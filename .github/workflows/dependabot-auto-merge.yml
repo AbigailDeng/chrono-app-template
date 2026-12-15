@@ -26,5 +26,5 @@ jobs:
             mutation($pr: ID!, $head: GitObjectID!) {
               enablePullRequestAutoMerge(input: {
                 pullRequestId: $pr, expectedHeadOid: $head, mergeMethod: MERGE
-              }) { pullRequest { id headRefOid autoMergeRequest { enabledAt } } }
+              }) { pullRequest { id headRefOid } }
             }' -f pr="$PR_ID" -f head="$HEAD_SHA"
