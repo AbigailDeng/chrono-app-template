@@ -522,7 +522,7 @@ pub fn display_chars(value: &str) -> Vec<char> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant output@.len() <= 120, output@.len() <= value@.len(),
             output@ == value@.take(output@.len() as int),
-            chars@ == (output@.len() as int, value@),
+            vstd::std_specs::iter::IteratorSpec::remaining(&chars) == value@.skip(output@.len() as int),
         decreases 120 - output@.len(),
     ))]
     while output.len() < 120 {

@@ -24,7 +24,7 @@ The application adopts published Copier versions through `template-answers.yml`.
 Start an integration branch from the latest application `dev` and substitute the exact stable tag selected for the update. Resolve managed files against the old release, the new release and the host. Keep the host’s repository binding, registered `check`, translations, and npm and Cargo dependency updates.
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.1.73 \
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.2.1 \
   --answers-file .chrono-harness/template-answers.yml
 mise run harness-setup
 ```
@@ -51,7 +51,9 @@ Initial setup uses Git, mise and system commands. It reads the GitHub repository
 
 The checkout adopts all upstream rules by default. Use `.chrono-harness/rules.json` to select rule IDs. Read the root instructions and the file registry for the current host. [English working instructions](../CLAUDE.en.md) · [Generated guide](../CLAUDE.md) · [File registry](FILEMAP.json)
 
-Run `mise exec -- chrono-pr pr-reminders` to view local reminders. Use `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` to query GitHub for a specific candidate. The origin supplies the repository. The platform event or remote HEAD determines the target branch. Configure required checks and timeouts in `.chrono-harness/pr-policy.json`.
+Use `mise exec -- chrono-pr pr-status --pr NUMBER --head-sha SHA` to query GitHub for a specific candidate. When this repository has other local PR reminders, PR commands include a single line on stderr. No separate lookup is needed.
+
+The origin supplies the repository. The platform event or remote HEAD determines the target branch. Configure required checks and timeouts in `.chrono-harness/pr-policy.json`.
 
 Open a GitHub issue to use the included roadmap. Issue and milestone workflows follow the current repository default branch. A `version` entry in `.chrono-harness/release.json` groups issues by release.
 

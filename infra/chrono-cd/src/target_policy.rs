@@ -55,12 +55,15 @@ pub fn hash_service_prefix(length: usize, reserved_prefix: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
-    r == (dns_name && name != "admin" && name != "api" && name != "www"
-        && name != "chrono-cd" && name != "nyx" && name != "nyx-api" && name != "gateway")))]
+    r == (dns_name && name@ != "admin"@ && name@ != "api"@ && name@ != "www"@
+        && name@ != "chrono-cd"@ && name@ != "nyx"@ && name@ != "nyx-api"@ && name@ != "gateway"@)))]
 pub fn app_name(name: &str, dns_name: bool) -> bool {
     dns_name
-        && !matches!(
-            name,
-            "admin" | "api" | "www" | "chrono-cd" | "nyx" | "nyx-api" | "gateway"
-        )
+        && name != "admin"
+        && name != "api"
+        && name != "www"
+        && name != "chrono-cd"
+        && name != "nyx"
+        && name != "nyx-api"
+        && name != "gateway"
 }
