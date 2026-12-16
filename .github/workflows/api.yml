@@ -2,6 +2,9 @@ name: API checks
 on:
   workflow_call:
     inputs:
+      image:
+        type: boolean
+        required: true
       release:
         type: boolean
         default: false
@@ -56,11 +59,13 @@ jobs:
           cargo test --locked
           cargo test --locked -- --ignored
       - id: build
+        if: inputs.image
         uses: ./.github/actions/candidate-image
         with:
           service: api
           release: ${{ inputs.release }}
       - name: Smoke-test the production image
+        if: inputs.image
         id: container
         env:
           IMAGE: ${{ steps.build.outputs.image }}
