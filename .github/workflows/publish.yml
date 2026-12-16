@@ -41,6 +41,7 @@ jobs:
     outputs:
       web: ${{ steps.delta.outputs.web }}
       api: ${{ steps.delta.outputs.api }}
+      api-image: ${{ steps.delta.outputs.api-image }}
       spec: ${{ steps.delta.outputs.spec }}
       publish: ${{ steps.delta.outputs.publish }}
     steps:
@@ -65,6 +66,7 @@ jobs:
         run: |
           web=true
           api=true
+          api_tests=false
           spec=true
           publish=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -102,6 +104,7 @@ jobs:
               selected=$(bash .chrono-harness/ci/app-jobs.sh "$base" "$GITHUB_SHA")
               web=$(jq -r .web <<< "$selected")
               api=$(jq -r .api <<< "$selected")
+              api_tests=$(jq -r '.apiTests | if type == "boolean" then . else error("missing API test selection") end' <<< "$selected")
               spec=$(jq -r .spec <<< "$selected")
             fi
             if [[ "$GITHUB_EVENT_NAME" == push && -n "$CD_PROJECT$CD_APP$CD_ORG" ]]; then
@@ -117,6 +120,8 @@ jobs:
               fi
             fi
           fi
+          echo "api-image=$api" >> "$GITHUB_OUTPUT"
+          if [[ "$api_tests" == true ]]; then api=true; fi
           printf 'web=%s\napi=%s\nspec=%s\npublish=%s\n' "$web" "$api" "$spec" "$publish" >> "$GITHUB_OUTPUT"
   files:
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
@@ -132,6 +137,7 @@ jobs:
     if: needs.select.outputs.api == 'true'
     uses: ./.github/workflows/api.yml
     with:
+      image: ${{ needs.select.outputs.api-image == 'true' }}
       release: ${{ needs.select.outputs.publish == 'true' }}
   spec:
     needs: select
@@ -269,7 +275,7 @@ jobs:
             for revision in $later; do
               base=$(git rev-parse "$revision^1")
               selected=$(bash .chrono-harness/ci/app-jobs.sh "$base" "$revision")
-              if jq -e 'any(.[]; . == true)' <<< "$selected" >/dev/null; then
+              if jq -e '.web or .api or .spec' <<< "$selected" >/dev/null; then
                 echo 'Deployment skipped. A later default-branch commit changed release inputs.' >> "$GITHUB_STEP_SUMMARY"
                 exit 0
               fi
