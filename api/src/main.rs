@@ -77,10 +77,11 @@ struct Application {
     actions: &'static [&'static permissions::Action],
     policy_cache: permissions::PolicyCache,
     presence: kameo::actor::ActorRef<presence::Presence>,
+    stream_shutdown: tokio::sync::watch::Sender<bool>,
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 3726adc31b30ea739d88fe765d907f2307d4c456bb9ed7c6e48c61ed50e17d06 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary a009f79f1d3c4be41b0aa01a689f5a2f04f431cdde6099c942baf6c9ff28a56e Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -130,12 +131,19 @@ impl Application {
             actions: permissions::ACTIONS,
             policy_cache: Default::default(),
             presence: presence::Presence::start(),
+            stream_shutdown: tokio::sync::watch::Sender::new(false),
             identity,
             store,
         }))
     }
 }
-// verus-boundary 46fcdc2546a5c3fe5ffc6f645f698ae0bc7027639096b00353ad0c86efd78880 Reads the matched Axum path, bounded method label, HTTP status and elapsed time; record_latency selects completed requests for the tracing sink.
+// verus-boundary c5fc9ba09fc24c77b6fe03038dc28fd9980194c2281b14371d1dc9fb8643ed91 Declares the Tokio task-local handle for the server-generated HTTP request ID.
+fn http_request_id() -> &'static tokio::task::LocalKey<String> {
+    tokio::task_local! { static ID: String; }
+    &ID
+}
+
+// verus-boundary 8f5728c4c95ffcdee711831f571ea019d6ff416ee807c84886e65ca8afeb504e Reads the matched Axum path, bounded method label, HTTP status and elapsed time; record_latency selects completed requests for the tracing sink.
 async fn request_latency(request: Request, next: Next) -> Response {
     let start = Instant::now();
     // Keep user-provided method tokens and unmatched paths out of the group keys.
@@ -147,11 +155,18 @@ async fn request_latency(request: Request, next: Next) -> Response {
     };
     let matched = request.extensions().get::<MatchedPath>().cloned();
     let route = matched.as_ref().map_or("unmatched", MatchedPath::as_str);
-    let response = next.run(request).await;
+    let request_id = mongodb::bson::Uuid::new().to_string();
+    let mut response = http_request_id()
+        .scope(request_id.clone(), next.run(request))
+        .await;
+    response
+        .headers_mut()
+        .insert("x-request-id", request_id.parse().expect("ASCII UUID"));
     let status = response.status();
     if runtime_policy::record_latency(route == "/api/healthz", status.as_u16()) {
         summer::tracing::info!(
             event = "http_request",
+            %request_id,
             method,
             route,
             status = status.as_u16(),
@@ -161,18 +176,23 @@ async fn request_latency(request: Request, next: Next) -> Response {
     response
 }
 
-// verus-boundary 40849afb59dc17c390ed38c0d4ec8e922c8894cc184fabf195a33f60c27fc663 Registers Axum routes, middleware and fixed response headers before handing the application to Summer.
+// verus-boundary e84b5ea9f15815844821f71ce8885b97754a008cfd2c67b7093d6cac2ddb21b4 Registers Axum routes, middleware and fixed response headers before handing the application to Summer.
 async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
-    let routes = catalog::routes()
+    // Login and logout must remain reachable even when the old session is invalid.
+    let browser = Router::new()
         .route("/api/auth/nyxid/login", get(auth::login))
         .route(auth::AUTHORIZE_PATH, get(auth::authorize))
         .route("/api/auth/nyxid/callback", get(auth::callback))
+        .route("/api/auth/nyxid/logout", post(auth::logout));
+    let operations = Router::new()
         .route("/api/auth/nyxid/session", get(auth::session))
-        .route("/api/auth/nyxid/logout", post(auth::logout))
         .route("/api/auth/nyxid/service", post(auth::service_setup::start))
-        .route("/api/v1/live/connections", get(presence::upgrade))
         .merge(discussions::routes())
-        .merge(permissions::routes())
+        .merge(permissions::routes());
+    let routes = catalog::routes()
+        .route("/api/v1/live/connections", get(presence::upgrade))
+        .merge(browser)
+        .merge(operations)
         .fallback(|| async { MISSING })
         .method_not_allowed_fallback(|| async { METHOD })
         .layer(axum::middleware::map_response(
@@ -198,8 +218,28 @@ async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
         .await?;
     Ok(summer_web::finalize_router(&runtime, ""))
 }
+// verus-boundary 287ac672966eeae3fa52ef76b23934100ad297486f37a2f2e1fd4ec0278a427a Forwards the shutdown signal to Axum and concurrently drains upgraded sockets with Tokio.
+async fn serve(
+    listener: tokio::net::TcpListener,
+    routes: Router,
+    app: &App,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    // An unfinished HTTP request must not delay the WebSocket close handshake.
+    let (stop, stopping) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, routes).with_graceful_shutdown(async move {
+        shutdown.await;
+        let _ = stop.send(());
+    });
+    let (result, ()) = tokio::join!(async { server.await }, async {
+        let _ = stopping.await;
+        presence::drain(&app.stream_shutdown).await;
+    });
+    result
+}
+
 #[tokio::main]
-// verus-boundary 07457f1783a9ec81beed0b5acfcb71c34120bc7260686763568dd07e8b6137c3 Loads the JSON deployment config, binds a Tokio TCP listener and serves the assembled Axum router.
+// verus-boundary b4529925c207ca187e332db45525c1e3626e4b17402a9165b4e0659a7b17b297 Loads the JSON deployment config, binds a Tokio TCP listener and serves the assembled Axum router.
 async fn main() -> std::result::Result<(), Box<dyn Error>> {
     let env = env::vars().collect::<Settings>();
     let config = std::fs::read_to_string(
@@ -207,11 +247,26 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
             .map(String::as_str)
             .unwrap_or("../app.config.json"),
     )?;
-    let app = Application::new(serde_json::from_str(&config)?, &env).await?;
-    let router = router(app).await?;
     let port = env.get("PORT").map_or(Ok(3001), |p| p.parse::<u16>())?;
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    println!("Chrono API listening on {}", listener.local_addr()?);
-    axum::serve(listener, router).await?;
+    let addr = listener.local_addr()?;
+    let app = Application::new(serde_json::from_str(&config)?, &env).await?;
+    let served = async {
+        let routes = router(app.clone()).await?;
+        println!("Chrono API listening on {addr}");
+        serve(
+            listener,
+            routes,
+            &app,
+            summer::signal::shutdown_signal("api"),
+        )
+        .await?;
+        Ok::<_, Box<dyn Error>>(())
+    }
+    .await;
+    let stopped = app.presence.stop_gracefully().await;
+    app.presence.wait_for_shutdown().await;
+    served?;
+    stopped.map_err(|_| "failed to stop Presence")?;
     Ok(())
 }
