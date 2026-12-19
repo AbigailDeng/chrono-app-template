@@ -50,6 +50,10 @@ Browser
 
 ### 扩展 API
 
+在 `operations` 组挂业务路由，各操作按资源核对身份。若需要恢复会话，先在该组准备身份，再执行依赖身份的检查。登录、回调和退出留在 `browser` 组。目录中的公开配置不依赖旧会话，`/api/v1/me` 仍自行核验代理身份。合并后统一加安全头与请求记录。
+
+排查失败时，按响应的 `X-Request-Id` 查找 `request_id`。服务端为每次请求生成新编号。公钥和组织资料 GET 首次等响应头满四秒时可用剩余时间补读一次，读取响应体仍受原八秒期限限制。部署重启时，先停止 HTTP 监听，再通知在线计数连接以 1012 关闭。单连接握手上限两秒，整体收尾上限三秒，之后等待 Presence 退出。
+
 API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，构建共享的 `Application`。Rust 入口将该实例登记到 summer-rs，通过 `WebPlugin` 装配 Axum 路由。公开接口 `GET /api/app` 用 `Component<App>` 取得共享配置。将新业务路由挂入现有路由树即可复用数据库和身份校验器。需要管理员分配授权的操作，同时登记到 `permissions::ACTIONS`。[服务装配](../api/src/main.rs) · [公开配置接口](../api/src/catalog.rs) · [组织操作](../api/src/permissions.rs)
 
 应用监听 `PORT`（默认 3001）并运行装配好的路由。端口绑定失败会使进程以错误状态退出。派生应用的后台任务可与 HTTP 服务一同运行。受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。

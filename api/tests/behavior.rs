@@ -443,6 +443,19 @@ async fn alias_login_begins_at_the_callback_origin() {
     let app = Application::new(defaults(), &settings()).await.unwrap();
     let mut headers = HeaderMap::new();
     headers.insert("host", "alias.example".parse().unwrap());
+    headers.insert("cookie", "__Host-chrono-session=stale".parse().unwrap());
+    expect(&app, M::GET, "/api/app", &headers, Value::Null, 200).await;
+    headers.insert("origin", ORIGIN.parse().unwrap());
+    let (status, reply, _) = call(
+        &app,
+        M::POST,
+        "/api/auth/nyxid/logout",
+        headers.clone(),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(reply[SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
     for (query, language) in [
         ("", "en"),
         ("?lang=zh", "zh"),
@@ -2312,7 +2325,9 @@ async fn request_latency_groups_only_safe_route_and_method_values() {
         .with_writer(move || writer.clone())
         .finish();
     async {
+        let mut ids = std::collections::HashSet::new();
         for (method, path, route, logged_method, status) in [
+            ("GET", "/api/app?private-query", "/api/app", "GET", 200),
             ("GET", "/api/app?private-query", "/api/app", "GET", 200),
             (
                 "GET",
@@ -2322,6 +2337,7 @@ async fn request_latency_groups_only_safe_route_and_method_values() {
                 401,
             ),
             ("PRIVATE", "/private-path", "unmatched", "OTHER", 404),
+            ("POST", "/api/app", "/api/app", "POST", 405),
             ("GET", "/api/healthz", "/api/healthz", "GET", 200),
         ] {
             output.0.lock().unwrap().clear();
@@ -2329,10 +2345,18 @@ async fn request_latency_groups_only_safe_route_and_method_values() {
                 .method(method)
                 .uri(path)
                 .header("authorization", "private-token")
+                .header("cookie", "session=private-cookie")
+                .header("x-request-id", "private-incoming-id")
                 .body(Body::empty())
                 .unwrap();
             let response = service.clone().oneshot(request).await.unwrap();
             assert_eq!(response.status().as_u16(), status);
+            let id = response.headers()["x-request-id"].to_str().unwrap();
+            assert!(!id.is_empty() && id != "private-incoming-id");
+            assert!(ids.insert(id.to_owned()));
+            assert_eq!(response.headers()["cache-control"], "no-store");
+            assert_eq!(response.headers()["referrer-policy"], "no-referrer");
+            assert_eq!(response.headers()["x-content-type-options"], "nosniff");
             let raw = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
             assert!(!raw.to_lowercase().contains("private"), "{raw}");
             let events: Vec<Value> = raw
@@ -2345,6 +2369,7 @@ async fn request_latency_groups_only_safe_route_and_method_values() {
             } else {
                 assert_eq!(events.len(), 1, "{raw}");
                 let fields = &events[0]["fields"];
+                assert_eq!(fields["request_id"], id);
                 assert_eq!(fields["route"], route);
                 assert_eq!(fields["method"], logged_method);
                 assert_eq!(fields["status"], status);

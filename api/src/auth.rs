@@ -708,15 +708,16 @@ pub async fn action_actor(
     }
     Ok(actor)
 }
-// verus-boundary b7ad7ba45d68f413430e014fbd3d23204882eef18624b4fbfb80afdf290d7800 Makes the bearer-authenticated HTTP request and translates the response with org_reply before decoding its JSON.
-async fn read_org(a: &App, path: &str, token: &str, membership: bool) -> Result<Value> {
-    let reply = a
-        .http
-        .get(a.org_base.join(path).map_err(|_| ORG_DOWN)?)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|_| ORG_DOWN)?;
+// verus-boundary a0ed6692884ca2bcbef480df12d375ee1c050a60654ac6ec6f319e0899aab0c6 Makes the bearer-authenticated HTTP request and translates the response with org_reply before decoding its JSON.
+async fn read_org(
+    a: &App,
+    operation: &'static str,
+    path: &str,
+    token: &str,
+    membership: bool,
+) -> Result<Value> {
+    let url = a.org_base.join(path).map_err(|_| ORG_DOWN)?;
+    let reply = identity::read_headers(&a.http, &url, Some(token), operation, ORG_DOWN).await?;
     match policy::org_reply(reply.status().as_u16(), membership) {
         policy::OrgReply::SignIn => Err(ORG_LOGIN),
         policy::OrgReply::NoMembership => Ok(Value::Null),
@@ -724,9 +725,9 @@ async fn read_org(a: &App, path: &str, token: &str, membership: bool) -> Result<
         policy::OrgReply::Unavailable => Err(ORG_DOWN),
     }
 }
-// verus-boundary 2fb7f25e13b87b9d4847918948fd94ddec205f926ec7bc688733f96ec7ca0e40 Fetches the provider's userinfo JSON and requires its subject to match the current user.
+// verus-boundary 51ba7c5666a9c688f80212908d2d36d3047f6a52c20e395da99dc8a1405db81c Fetches the provider's userinfo JSON and requires its subject to match the current user.
 async fn verify_userinfo(a: &App, user: &User, token: &str) -> Result<Value> {
-    let profile = read_org(a, "/oauth/userinfo", token, false).await?;
+    let profile = read_org(a, "userinfo", "/oauth/userinfo", token, false).await?;
     if profile["sub"] != user.subject {
         return Err(BAD);
     }
@@ -761,7 +762,7 @@ async fn introspect(a: &App, browser: &Browser, provider: &Provider, token: &str
         .map_err(|_| ORG_DOWN)
 }
 
-// verus-boundary ac7a18e239e046e96611024cf1c192896d1c45692848c12eea6919493d24e7dd Checks the headers, signed assertion, provider and delegation using grant_provider and delegation, then supplies fresh HTTP profile and membership facts to grant_administrator.
+// verus-boundary 130e8c85de79fd5ea55746c46a6368d8613dca4e12d21c81cfd891c515d9092f Checks the headers, signed assertion, provider and delegation using grant_provider and delegation, then supplies fresh HTTP profile and membership facts to grant_administrator.
 pub(crate) async fn grant_administrator<'a>(
     a: &'a App,
     h: &HeaderMap,
@@ -808,9 +809,10 @@ pub(crate) async fn grant_administrator<'a>(
     if !trusted_delegation {
         return Err(DENIED);
     }
-    let profile = read_org(a, "/api/v1/users/me", delegation, true).await?;
+    let profile = read_org(a, "profile", "/api/v1/users/me", delegation, true).await?;
     let membership = read_org(
         a,
+        "membership",
         &format!("/api/v1/orgs/{org}/members/{subject}/authorization"),
         delegation,
         true,
@@ -845,7 +847,7 @@ impl Actor {
         }
     }
 
-    // verus-boundary 33c34333dc5349958f30b985596f4038cf29930d5f3580b040c81987c5295e7b Fetches the named account over authenticated HTTP and passes the returned identity, owner, purpose and status into service_owner.
+    // verus-boundary 762ffa073a5499b4c1aedba12eb5446acb8e4968b1122387acb94fa8a9922d20 Fetches the named account over authenticated HTTP and passes the returned identity, owner, purpose and status into service_owner.
     pub(crate) async fn verify_service_account_owner(
         &self,
         a: &App,
@@ -855,6 +857,7 @@ impl Actor {
         let token = self.verified_token(a).await?;
         let account = read_org(
             a,
+            "service_account",
             &format!("/api/v1/admin/service-accounts/{subject}"),
             &token,
             true,
@@ -926,10 +929,17 @@ impl Actor {
         Ok(data)
     }
 
-    // verus-boundary 53bfaf797c0efbd288afd96d07cd88abee8a3c1f93081d3024d00f42a307a852 Checks delegated accounts with delegated_profile, loads browser grants when needed, and verifies other token subjects through provider userinfo.
+    // verus-boundary 54575d6d1e8f21869cb4a7062dbd06d862186faf0203d9c99d25a69ac8ee2fa2 Checks delegated accounts with delegated_profile, loads browser grants when needed, and verifies other token subjects through provider userinfo.
     async fn verified_token(&self, a: &App) -> Result<String> {
         if let Some(ProxyCredential::Delegated(token)) = &self.token {
-            let account = read_org(a, "/api/v1/users/me/authorization", token, true).await?;
+            let account = read_org(
+                a,
+                "authorization",
+                "/api/v1/users/me/authorization",
+                token,
+                true,
+            )
+            .await?;
             if !policy::delegated_profile(
                 account["id"] == self.user.subject,
                 account["is_active"] == true,
@@ -946,9 +956,16 @@ impl Actor {
         verify_userinfo(a, &self.user, &token).await?;
         Ok(token)
     }
-    // verus-boundary ad8af210925785b3c3d77da73b97dfba1dff204fd63c5574ee716c1772477aec Parses the organizations API response, validates each identifier and role and serializes the public rows.
+    // verus-boundary e3376cbeea4083cdd4cf510762a32f13310bc2be0380ca7669fa1026b4848135 Parses the organizations API response, validates each identifier and role and serializes the public rows.
     pub async fn organizations(&self, a: &App) -> Result<Vec<Value>> {
-        let data = read_org(a, "/api/v1/orgs", &self.verified_token(a).await?, false).await?;
+        let data = read_org(
+            a,
+            "orgs",
+            "/api/v1/orgs",
+            &self.verified_token(a).await?,
+            false,
+        )
+        .await?;
         data["orgs"]
             .as_array()
             .ok_or(ORG_DOWN)?
@@ -967,7 +984,7 @@ impl Actor {
             })
             .collect()
     }
-    // verus-boundary 0eb1dde63ac481c8354a266ac812a115a33ef23dcd570e0f8a87b92cf98273b4 Checks org_id, returns the signed_viewer result when applicable, otherwise fetches the named live membership and decodes its role.
+    // verus-boundary 0905de223e948523b86b232787bb8c9d1fb6e265e05d50c2ddd51e2cd404f0e3 Checks org_id, returns the signed_viewer result when applicable, otherwise fetches the named live membership and decodes its role.
     pub async fn role(&self, a: &App, id: &str) -> Result<Option<String>> {
         if !org_id(id) {
             return Ok(None);
@@ -983,6 +1000,7 @@ impl Actor {
         }
         let row = read_org(
             a,
+            "org_role",
             &format!("/api/v1/orgs/{id}/authorization"),
             &self.verified_token(a).await?,
             true,
@@ -1008,3 +1026,186 @@ fn role(row: &Value) -> Result<&str> {
 #[cfg(test)]
 #[path = "../tests/behavior.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+mod identity_reads {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    async fn with_provider(routes: Router, check: impl AsyncFnOnce(Url)) {
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!("http://{}/", socket.local_addr().unwrap())).unwrap();
+        tokio::select! {
+            result = axum::serve(socket, routes) => panic!("provider exited: {result:?}"),
+            () = check(url) => {}
+        }
+    }
+
+    async fn app_for(url: &Url, settings: &Settings) -> App {
+        let config = json!({"name":"Studio","permissionNamespace":"fixture","layout":"focus","theme":"nyx"});
+        let mut app = Application::new(config, settings).await.unwrap();
+        Arc::get_mut(&mut app).unwrap().org_base = url.clone();
+        app
+    }
+
+    #[tokio::test]
+    async fn stalled_jwks_read_recovers_once_for_concurrent_callers() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let routes = Router::new().route(
+            "/keys",
+            get(move || {
+                let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+                async move {
+                    if first {
+                        std::future::pending::<()>().await;
+                    }
+                    tests::jwks().await
+                }
+            }),
+        );
+        with_provider(routes, async |url| {
+            let uri = url.join("keys").unwrap();
+            let http = reqwest::Client::builder()
+                .timeout(Duration::from_secs(8))
+                .build()
+                .unwrap();
+            let keys = Keys::new();
+            let claims = json!({"sub":"user","iss":"issuer","aud":"service","exp":now()+60});
+            let token = tests::signed_with_kid(&claims, "test");
+            let verify = || keys.claims(&http, &uri, "issuer", "service", &token, true);
+            let start = Instant::now();
+            let results = futures_util::future::join_all((0..8).map(|_| verify())).await;
+            let elapsed = start.elapsed();
+            assert!(
+                (Duration::from_secs(4)..Duration::from_secs(5)).contains(&elapsed),
+                "{elapsed:?}"
+            );
+            for result in results {
+                assert_eq!(result.unwrap()["sub"], "user");
+            }
+            assert_eq!(verify().await.unwrap()["sub"], "user");
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn userinfo_stops_on_denial_and_logs_a_stall_under_the_response_id() {
+        use std::io::{self, Write};
+        use summer::tracing::instrument::WithSubscriber;
+        use tower::ServiceExt;
+
+        #[derive(Clone, Default)]
+        struct Capture(Arc<std::sync::Mutex<Vec<u8>>>);
+        impl Write for Capture {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                self.0.lock().unwrap().write(buf)
+            }
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let routes = Router::new().route(
+            "/oauth/userinfo",
+            get(move |headers: HeaderMap| {
+                let n = count.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    assert_eq!(headers["authorization"], "Bearer private-token");
+                    match n {
+                        0 => StatusCode::UNAUTHORIZED,
+                        1 => StatusCode::FORBIDDEN,
+                        2 => StatusCode::SERVICE_UNAVAILABLE,
+                        _ => std::future::pending().await,
+                    }
+                }
+            }),
+        );
+        with_provider(routes, async |url| {
+            let app = app_for(&url, &Settings::new()).await;
+            let user = User { subject: "user".into(), name: None };
+            for expected in [ORG_LOGIN, ORG_DOWN, ORG_DOWN] {
+                let err = verify_userinfo(&app, &user, "private-token").await.unwrap_err();
+                assert_eq!(err.1, expected.1);
+            }
+            assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+            let service = Router::new()
+                .route("/", get(move || async move {
+                    verify_userinfo(&app, &user, "private-token").await.map(Json)
+                }))
+                .layer(axum::middleware::from_fn(crate::request_latency));
+            let output = Capture::default();
+            let writer = output.clone();
+            let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
+            let start = Instant::now();
+            let response = service.oneshot(Request::new(axum::body::Body::empty()))
+                .with_subscriber(subscriber).await.unwrap();
+            let elapsed = start.elapsed();
+            assert_eq!(response.status(), ORG_DOWN.0);
+            assert!((Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed), "{elapsed:?}");
+            assert_eq!(calls.load(Ordering::SeqCst), 5);
+
+            let id = response.headers()["x-request-id"].to_str().unwrap();
+            let raw = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+            assert!(!raw.contains("private-token") && !raw.contains(url.as_str()) && !raw.contains("/oauth/userinfo"));
+            let events: Vec<Value> = raw.lines()
+                .map(|line| serde_json::from_str::<Value>(line).unwrap())
+                .filter(|e| e["fields"]["event"] == "identity_read")
+                .collect();
+            assert_eq!(events.len(), 2);
+            for (i, event) in events.iter().enumerate() {
+                let fields = &event["fields"];
+                assert_eq!(fields["request_id"], id);
+                assert_eq!(fields["operation"], "userinfo");
+                assert_eq!(fields["attempt"], i + 1);
+                assert_eq!(fields["retry"], i == 0);
+            }
+            assert_eq!(events[0]["fields"]["outcome"], "header_timeout");
+        }).await;
+    }
+
+    #[tokio::test]
+    async fn slow_token_exchange_and_introspection_are_each_posted_once() {
+        let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = calls.clone();
+        let routes = Router::new().fallback(move |method: Method, uri: axum::http::Uri| {
+            seen.lock().unwrap().push(format!("{method} {uri}"));
+            async {
+                tokio::time::sleep(Duration::from_millis(4200)).await;
+                StatusCode::UNAUTHORIZED
+            }
+        });
+        with_provider(routes, async |url| {
+            let settings = Settings::from([
+                ("PUBLIC_BASE_URL".into(), "https://app.example".into()),
+                ("NYXID_OAUTH_CLIENT_ID".into(), "client".into()),
+                ("NYXID_OAUTH_CLIENT_SECRET".into(), "secret".into()),
+                ("NYXID_OAUTH_ENCRYPTION_KEY".into(), STANDARD.encode([7; 32])),
+            ]);
+            let app = app_for(&url, &settings).await;
+            let browser = app.browser.as_ref().unwrap();
+            let provider = browser.provider.get_or_init(|| async {
+                Provider {
+                    issuer: "https://id.example".into(),
+                    authorization_endpoint: url.join("authorize").unwrap(),
+                    token_endpoint: url.join("token").unwrap(),
+                    jwks_uri: url.join("keys").unwrap(),
+                    introspection_endpoint: Some(url.join("introspect").unwrap().to_string()),
+                }
+            }).await;
+            let (login, check) = tokio::join!(
+                exchange(&app, browser, "code", "verifier", "nonce", None),
+                introspect(&app, browser, provider, "token")
+            );
+            assert_eq!(login.unwrap_err().1, BAD.1);
+            assert_eq!(check.unwrap_err().1, ORG_DOWN.1);
+            let mut calls = calls.lock().unwrap();
+            calls.sort();
+            assert_eq!(&*calls, &["POST /introspect", "POST /token"]);
+        }).await;
+    }
+}

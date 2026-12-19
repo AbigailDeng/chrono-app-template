@@ -50,6 +50,10 @@ Derived sites compose their own navigation and product pages in `web/src/main.ts
 
 ### Extending the API
 
+Mount business routes in `operations` and authorize access to each resource. If an application restores sessions, restore them in this group before checks that need the identity. Keep login, callback and logout in `browser`. Public configuration works without a valid cookie. The catalog's `/api/v1/me` still verifies the proxy identity. Apply response headers and request logging after merging the groups.
+
+Look up the response's `X-Request-Id` as `request_id` in the logs. The server generates a fresh ID for each request. Key and organization GETs may retry once after four seconds without headers. Both attempts and the body share the original eight seconds. At shutdown the listener stops first, then live counters receive close code 1012. Each handshake has two seconds and the group has three seconds to drain before the process stops and waits for Presence.
+
 The API reads `APP_CONFIG_PATH` (default `../app.config.json`) and the deployment environment into one shared `Application`. The Rust entry point registers that instance with summer-rs and mounts its Axum routes with `WebPlugin`. The public `GET /api/app` handler reads the shared settings through `Component<App>`. Add a business route to the existing router to use the same database and identity verifier. Register its organization action in `permissions::ACTIONS` when the application needs an administrator-managed grant. [Service assembly](../api/src/main.rs) · [Public configuration handler](../api/src/catalog.rs) · [Organization actions](../api/src/permissions.rs)
 
 The host binds `PORT` (default 3001) and serves the finalized router. Bind errors propagate to the process exit. Application-specific workers can run alongside that server. Each protected operation verifies the caller with NyxID and reads the current MongoDB policy. Casbin reuses its compiled enforcer while the policy matches, so an administrator’s edit takes effect on the next request.

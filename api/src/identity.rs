@@ -47,6 +47,62 @@ pub fn ident(s: &str) -> bool {
         s.chars().any(|c| c.is_control() || c.is_whitespace()),
     )
 }
+
+// verus-boundary 5b3cffe7d28d7d8f231bb25ac05510ab811697683f9e813716249896bf28470a Executes timed identity GETs with Reqwest and Tokio, follows retry_identity_get and emits bounded tracing fields.
+pub(super) async fn read_headers(
+    http: &reqwest::Client,
+    url: &Url,
+    token: Option<&str>,
+    operation: &'static str,
+    unavailable: ApiError,
+) -> Result<reqwest::Response> {
+    use tokio::time::{timeout_at, Instant};
+    let start = Instant::now();
+    let deadline = start + Duration::from_secs(8);
+    let mut attempt = 1;
+    loop {
+        let until = if attempt == 1 {
+            start + Duration::from_secs(4)
+        } else {
+            deadline
+        };
+        let mut request = http.get(url.clone());
+        if let Some(token) = token {
+            request = request.bearer_auth(token);
+        }
+        // The outer timer covers headers only. Reqwest keeps the original deadline for the body.
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .ok_or(unavailable)?;
+        let result = timeout_at(until, request.timeout(remaining).send()).await;
+        let retry = policy::retry_identity_get(attempt, result.is_err(), Instant::now() < deadline);
+        if attempt > 1 || !matches!(&result, Ok(Ok(r)) if r.status().is_success()) {
+            let (outcome, http_status) = match &result {
+                Err(_) => ("header_timeout", None),
+                Ok(Err(e)) if e.is_timeout() => ("timeout", None),
+                Ok(Err(e)) if e.is_connect() => ("connect", None),
+                Ok(Err(_)) => ("transport", None),
+                Ok(Ok(r)) => ("response", Some(r.status().as_u16())),
+            };
+            let request_id = crate::http_request_id().try_with(Clone::clone).ok();
+            summer::tracing::info!(
+                event = "identity_read",
+                request_id,
+                operation,
+                attempt,
+                outcome,
+                retry,
+                http_status,
+                duration_ms = start.elapsed().as_millis() as u64
+            );
+        }
+        if !retry {
+            return result.ok().and_then(|r| r.ok()).ok_or(unavailable);
+        }
+        attempt = 2;
+    }
+}
+
 pub struct Keys {
     snapshot: RwLock<Option<(Instant, Arc<JwkSet>)>>,
     // A fetch holds this guard, never the snapshot lock. Its timestamp survives
@@ -96,7 +152,7 @@ impl Keys {
         Ok(set)
     }
 
-    // verus-boundary 28331913f33f359b42ef7a59846f712b776d258fd20f33844a426c80b360f90e Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
+    // verus-boundary aed4ee033f18ccc451dd6b6121d53a82cfc33ecc41169518fdbb1bedbf24948f Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
     pub async fn claims(
         &self,
         http: &reqwest::Client,
@@ -118,10 +174,8 @@ impl Keys {
         }
         let keys = self
             .key_set(kid, async {
-                http.get(uri.clone())
-                    .send()
-                    .await
-                    .map_err(|_| DOWN)?
+                read_headers(http, uri, None, "jwks", DOWN)
+                    .await?
                     .error_for_status()
                     .map_err(|_| DOWN)?
                     .json()
