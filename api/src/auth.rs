@@ -708,7 +708,7 @@ pub async fn action_actor(
     }
     Ok(actor)
 }
-// verus-boundary a0ed6692884ca2bcbef480df12d375ee1c050a60654ac6ec6f319e0899aab0c6 Makes the bearer-authenticated HTTP request and translates the response with org_reply before decoding its JSON.
+// verus-boundary 3088750dee74a29aa893f33a98cf1c67241e3aae267e336e7b7b45b4bc162205 Makes the bearer-authenticated HTTP request and translates the response with org_reply before decoding its JSON.
 async fn read_org(
     a: &App,
     operation: &'static str,
@@ -717,11 +717,12 @@ async fn read_org(
     membership: bool,
 ) -> Result<Value> {
     let url = a.org_base.join(path).map_err(|_| ORG_DOWN)?;
-    let reply = identity::read_headers(&a.http, &url, Some(token), operation, ORG_DOWN).await?;
-    match policy::org_reply(reply.status().as_u16(), membership) {
+    let (status, body) =
+        identity::read_headers(&a.http, &url, Some(token), operation, ORG_DOWN).await?;
+    match policy::org_reply(status.as_u16(), membership) {
         policy::OrgReply::SignIn => Err(ORG_LOGIN),
         policy::OrgReply::NoMembership => Ok(Value::Null),
-        policy::OrgReply::Read => reply.json().await.map_err(|_| ORG_DOWN),
+        policy::OrgReply::Read => body.await,
         policy::OrgReply::Unavailable => Err(ORG_DOWN),
     }
 }
@@ -1042,7 +1043,8 @@ mod identity_reads {
     }
 
     async fn app_for(url: &Url, settings: &Settings) -> App {
-        let config = json!({"name":"Studio","permissionNamespace":"fixture","layout":"focus","theme":"nyx"});
+        let config =
+            json!({"name":"Studio","permissionNamespace":"fixture","layout":"focus","theme":"nyx"});
         let mut app = Application::new(config, settings).await.unwrap();
         Arc::get_mut(&mut app).unwrap().org_base = url.clone();
         app
@@ -1090,8 +1092,7 @@ mod identity_reads {
         .await;
     }
 
-    #[tokio::test]
-    async fn userinfo_stops_on_denial_and_logs_a_stall_under_the_response_id() {
+    async fn logged_unavailable(service: Router, url: &Url) -> Vec<Value> {
         use std::io::{self, Write};
         use summer::tracing::instrument::WithSubscriber;
         use tower::ServiceExt;
@@ -1107,6 +1108,54 @@ mod identity_reads {
             }
         }
 
+        let output = Capture::default();
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .json()
+            .with_writer(move || writer.clone())
+            .finish();
+        let response = tokio::time::timeout(
+            Duration::from_secs(9),
+            service
+                .layer(axum::middleware::from_fn(crate::request_latency))
+                .oneshot(Request::new(axum::body::Body::empty()))
+                .with_subscriber(subscriber),
+        )
+        .await
+        .expect("identity read exceeded its budget")
+        .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let id = response.headers()["x-request-id"].to_str().unwrap();
+        let raw = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        assert!(
+            !raw.contains("private-")
+                && !raw.contains(url.as_str())
+                && !raw.contains("/oauth/userinfo")
+        );
+        let events: Vec<Value> = raw
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap()["fields"].take())
+            .filter(|fields| fields["event"] == "identity_read")
+            .collect();
+        for fields in &events {
+            assert_eq!(fields["request_id"], id);
+        }
+        events
+    }
+
+    fn userinfo_service(app: App, user: User) -> Router {
+        Router::new().route(
+            "/",
+            get(move || async move {
+                verify_userinfo(&app, &user, "private-token")
+                    .await
+                    .map(Json)
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn userinfo_stops_on_denial_and_logs_a_stall_under_the_response_id() {
         let calls = Arc::new(AtomicUsize::new(0));
         let count = calls.clone();
         let routes = Router::new().route(
@@ -1126,46 +1175,125 @@ mod identity_reads {
         );
         with_provider(routes, async |url| {
             let app = app_for(&url, &Settings::new()).await;
-            let user = User { subject: "user".into(), name: None };
+            let user = User {
+                subject: "user".into(),
+                name: None,
+            };
             for expected in [ORG_LOGIN, ORG_DOWN, ORG_DOWN] {
-                let err = verify_userinfo(&app, &user, "private-token").await.unwrap_err();
+                let err = verify_userinfo(&app, &user, "private-token")
+                    .await
+                    .unwrap_err();
                 assert_eq!(err.1, expected.1);
             }
             assert_eq!(calls.load(Ordering::SeqCst), 3);
 
-            let service = Router::new()
-                .route("/", get(move || async move {
-                    verify_userinfo(&app, &user, "private-token").await.map(Json)
-                }))
-                .layer(axum::middleware::from_fn(crate::request_latency));
-            let output = Capture::default();
-            let writer = output.clone();
-            let subscriber = tracing_subscriber::fmt().json().with_writer(move || writer.clone()).finish();
             let start = Instant::now();
-            let response = service.oneshot(Request::new(axum::body::Body::empty()))
-                .with_subscriber(subscriber).await.unwrap();
+            let events = logged_unavailable(userinfo_service(app, user), &url).await;
             let elapsed = start.elapsed();
-            assert_eq!(response.status(), ORG_DOWN.0);
-            assert!((Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed), "{elapsed:?}");
+            assert!(
+                (Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed),
+                "{elapsed:?}"
+            );
             assert_eq!(calls.load(Ordering::SeqCst), 5);
 
-            let id = response.headers()["x-request-id"].to_str().unwrap();
-            let raw = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
-            assert!(!raw.contains("private-token") && !raw.contains(url.as_str()) && !raw.contains("/oauth/userinfo"));
-            let events: Vec<Value> = raw.lines()
-                .map(|line| serde_json::from_str::<Value>(line).unwrap())
-                .filter(|e| e["fields"]["event"] == "identity_read")
-                .collect();
             assert_eq!(events.len(), 2);
-            for (i, event) in events.iter().enumerate() {
-                let fields = &event["fields"];
-                assert_eq!(fields["request_id"], id);
+            for (i, fields) in events.iter().enumerate() {
                 assert_eq!(fields["operation"], "userinfo");
                 assert_eq!(fields["attempt"], i + 1);
                 assert_eq!(fields["retry"], i == 0);
             }
-            assert_eq!(events[0]["fields"]["outcome"], "header_timeout");
-        }).await;
+            assert_eq!(events[0]["outcome"], "header_timeout");
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn malformed_jwks_body_is_logged_once_without_retry() {
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let routes = Router::new().route(
+            "/private-keys",
+            get(move || {
+                count.fetch_add(1, Ordering::SeqCst);
+                async { "private-body" }
+            }),
+        );
+        with_provider(routes, async |url| {
+            let uri = url.join("private-keys").unwrap();
+            let token = tests::signed_with_kid(&json!({"sub":"user"}), "test");
+            let service = Router::new().route(
+                "/",
+                get(move || async move {
+                    Keys::new()
+                        .claims(
+                            &reqwest::Client::new(),
+                            &uri,
+                            "issuer",
+                            "service",
+                            &token,
+                            true,
+                        )
+                        .await
+                        .map(Json)
+                }),
+            );
+            let events = logged_unavailable(service, &url).await;
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["operation"], "jwks");
+            assert_eq!(events[0]["attempt"], 1);
+            assert_eq!(events[0]["http_status"], 200);
+            assert_eq!(events[0]["outcome"], "body_decode");
+            assert_eq!(events[0]["retry"], false);
+        })
+        .await;
+    }
+
+    #[tokio::test]
+    async fn stalled_userinfo_body_after_retry_keeps_the_original_deadline() {
+        use futures_util::StreamExt;
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let routes = Router::new().route(
+            "/oauth/userinfo",
+            get(move || {
+                let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+                async move {
+                    if first {
+                        std::future::pending::<()>().await;
+                    }
+                    let partial = futures_util::stream::iter([Ok::<_, std::io::Error>(
+                        r#"{"sub":"private-body"#,
+                    )]);
+                    axum::body::Body::from_stream(partial.chain(futures_util::stream::pending()))
+                }
+            }),
+        );
+        with_provider(routes, async |url| {
+            let app = app_for(&url, &Settings::new()).await;
+            let user = User {
+                subject: "user".into(),
+                name: None,
+            };
+            let start = Instant::now();
+            let events = logged_unavailable(userinfo_service(app, user), &url).await;
+            let elapsed = start.elapsed();
+            assert!(
+                (Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed),
+                "{elapsed:?}"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            assert_eq!(events.len(), 2);
+            assert_eq!(events[0]["outcome"], "header_timeout");
+            assert_eq!(events[0]["retry"], true);
+            let last = events.last().unwrap();
+            assert_eq!(last["operation"], "userinfo");
+            assert_eq!(last["attempt"], 2);
+            assert_eq!(last["http_status"], 200);
+            assert_eq!(last["outcome"], "body_timeout");
+            assert_eq!(last["retry"], false);
+        })
+        .await;
     }
 
     #[tokio::test]
@@ -1184,19 +1312,25 @@ mod identity_reads {
                 ("PUBLIC_BASE_URL".into(), "https://app.example".into()),
                 ("NYXID_OAUTH_CLIENT_ID".into(), "client".into()),
                 ("NYXID_OAUTH_CLIENT_SECRET".into(), "secret".into()),
-                ("NYXID_OAUTH_ENCRYPTION_KEY".into(), STANDARD.encode([7; 32])),
+                (
+                    "NYXID_OAUTH_ENCRYPTION_KEY".into(),
+                    STANDARD.encode([7; 32]),
+                ),
             ]);
             let app = app_for(&url, &settings).await;
             let browser = app.browser.as_ref().unwrap();
-            let provider = browser.provider.get_or_init(|| async {
-                Provider {
-                    issuer: "https://id.example".into(),
-                    authorization_endpoint: url.join("authorize").unwrap(),
-                    token_endpoint: url.join("token").unwrap(),
-                    jwks_uri: url.join("keys").unwrap(),
-                    introspection_endpoint: Some(url.join("introspect").unwrap().to_string()),
-                }
-            }).await;
+            let provider = browser
+                .provider
+                .get_or_init(|| async {
+                    Provider {
+                        issuer: "https://id.example".into(),
+                        authorization_endpoint: url.join("authorize").unwrap(),
+                        token_endpoint: url.join("token").unwrap(),
+                        jwks_uri: url.join("keys").unwrap(),
+                        introspection_endpoint: Some(url.join("introspect").unwrap().to_string()),
+                    }
+                })
+                .await;
             let (login, check) = tokio::join!(
                 exchange(&app, browser, "code", "verifier", "nonce", None),
                 introspect(&app, browser, provider, "token")
@@ -1206,6 +1340,7 @@ mod identity_reads {
             let mut calls = calls.lock().unwrap();
             calls.sort();
             assert_eq!(&*calls, &["POST /introspect", "POST /token"]);
-        }).await;
+        })
+        .await;
     }
 }

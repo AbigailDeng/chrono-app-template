@@ -56,11 +56,11 @@ impl Message<Leave> for Presence {
 
 const RESTART_HANDSHAKE: Duration = Duration::from_secs(2);
 
-/// After Axum stops accepting upgrades, notify registered sockets and wait for
+/// As Axum starts shutting down, notify registered sockets and wait for
 /// their subscriptions to drop, allowing one extra second for actor cleanup.
-// verus-boundary d4f89f90172e746588065850dcb8081d4cf35482be3b47cfa93762f2d5ff90be Notifies registered WebSocket upgrades and awaits receiver release with a Tokio timeout.
-pub(super) async fn drain(shutdown: &watch::Sender<()>) {
-    shutdown.send_replace(());
+// verus-boundary 559fc4f58c53173f6ef57f681a91135501ed7cb21040cbd63450dba7c73eaeb6 Notifies registered WebSocket upgrades and awaits receiver release with a Tokio timeout.
+pub(super) async fn drain(shutdown: &watch::Sender<bool>) {
+    shutdown.send_replace(true);
     if time::timeout(
         RESTART_HANDSHAKE + Duration::from_secs(1),
         shutdown.closed(),
@@ -91,7 +91,7 @@ async fn restart(socket: &mut WebSocket) -> Result<(), axum::Error> {
     Ok(())
 }
 
-// verus-boundary 1bc53e45adaab0cd58620c5f0edda3592344fcc4145e6a13a1da84e6dd60eec3 Registers the Axum upgrade for shutdown and waits for Presence to release the subscription after streaming or restart.
+// verus-boundary 0b19a67bba1e94bed257a9dd825b08fd66a54cefde16bf253c782acbf507f54b Registers the Axum upgrade for shutdown and waits for Presence to release the subscription after streaming or restart.
 pub(super) async fn upgrade(State(app): State<App>, upgrade: WebSocketUpgrade) -> Response {
     let actor = app.presence.clone();
     // Register before Axum detaches the upgraded connection from HTTP shutdown.
@@ -103,7 +103,7 @@ pub(super) async fn upgrade(State(app): State<App>, upgrade: WebSocketUpgrade) -
             let mut subscription = None;
             tokio::select! {
                 biased;
-                _ = stopping.changed() => {
+                _ = async { let _ = stopping.wait_for(|stop| *stop).await; } => {
                     let _ = time::timeout(RESTART_HANDSHAKE, restart(&mut socket)).await;
                 }
                 _ = async {
@@ -199,7 +199,14 @@ mod tests {
         let app = crate::Application::new(config, &crate::Settings::new())
             .await
             .unwrap();
-        let mut routes = crate::router(app.clone()).await.unwrap();
+        let mut routes = crate::router(app.clone()).await.unwrap().route(
+            "/slow",
+            axum::routing::get(|| async {
+                axum::body::Body::from_stream(futures_util::stream::pending::<
+                    std::io::Result<String>,
+                >())
+            }),
+        );
         if stall_upgrade {
             // Delay on_upgrade until drain reaches its deadline and Presence has stopped.
             let delayed = app.clone();
@@ -218,12 +225,12 @@ mod tests {
         );
         let (stop, stopped) = oneshot::channel();
         let server = tokio::spawn(async move {
-            axum::serve(listener, routes)
-                .with_graceful_shutdown(async { stopped.await.unwrap() })
+            crate::serve(listener, routes, &app, async { stopped.await.unwrap() })
                 .await
                 .unwrap();
             if !stall_upgrade {
-                shutdown(&app).await;
+                app.presence.stop_gracefully().await.unwrap();
+                app.presence.wait_for_shutdown().await;
             }
             assert_eq!(app.stream_shutdown.receiver_count(), 0);
         });
@@ -277,6 +284,27 @@ mod tests {
         })
         .await
         .expect("restart or reconnect stalled");
+    }
+
+    #[tokio::test]
+    async fn unfinished_http_does_not_delay_restart() {
+        time::timeout(Duration::from_secs(3), async {
+            let (url, stop, server) = instance(false).await;
+            let (mut client, _) = connect_async(&url).await.unwrap();
+            snapshot(&mut client, 1).await;
+            let slow = url
+                .replace("ws://", "http://")
+                .replace("/api/v1/live/connections", "/slow");
+            let response = reqwest::get(slow).await.unwrap();
+            assert_eq!(response.status(), 200);
+            stop.send(()).unwrap();
+            expect_restart(&mut client).await;
+            client.flush().await.unwrap();
+            drop(response);
+            server.await.unwrap();
+        })
+        .await
+        .expect("HTTP drain blocked the WebSocket close");
     }
 
     #[tokio::test]

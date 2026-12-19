@@ -48,14 +48,14 @@ pub fn ident(s: &str) -> bool {
     )
 }
 
-// verus-boundary 5b3cffe7d28d7d8f231bb25ac05510ab811697683f9e813716249896bf28470a Executes timed identity GETs with Reqwest and Tokio, follows retry_identity_get and emits bounded tracing fields.
-pub(super) async fn read_headers(
+// verus-boundary 88bf361bc1abec200847261c87aa8ccffb008e82bf3db6314f793be24e07fdbe Executes timed identity GETs with Reqwest and Tokio, follows retry_identity_get and emits bounded tracing fields.
+pub(super) async fn read_headers<T: serde::de::DeserializeOwned>(
     http: &reqwest::Client,
     url: &Url,
     token: Option<&str>,
     operation: &'static str,
     unavailable: ApiError,
-) -> Result<reqwest::Response> {
+) -> Result<(StatusCode, impl std::future::Future<Output = Result<T>>)> {
     use tokio::time::{timeout_at, Instant};
     let start = Instant::now();
     let deadline = start + Duration::from_secs(8);
@@ -70,20 +70,12 @@ pub(super) async fn read_headers(
         if let Some(token) = token {
             request = request.bearer_auth(token);
         }
-        // The outer timer covers headers only. Reqwest keeps the original deadline for the body.
         let remaining = deadline
             .checked_duration_since(Instant::now())
             .ok_or(unavailable)?;
         let result = timeout_at(until, request.timeout(remaining).send()).await;
         let retry = policy::retry_identity_get(attempt, result.is_err(), Instant::now() < deadline);
-        if attempt > 1 || !matches!(&result, Ok(Ok(r)) if r.status().is_success()) {
-            let (outcome, http_status) = match &result {
-                Err(_) => ("header_timeout", None),
-                Ok(Err(e)) if e.is_timeout() => ("timeout", None),
-                Ok(Err(e)) if e.is_connect() => ("connect", None),
-                Ok(Err(_)) => ("transport", None),
-                Ok(Ok(r)) => ("response", Some(r.status().as_u16())),
-            };
+        let record = move |outcome: &'static str, http_status: Option<u16>| {
             let request_id = crate::http_request_id().try_with(Clone::clone).ok();
             summer::tracing::info!(
                 event = "identity_read",
@@ -95,11 +87,51 @@ pub(super) async fn read_headers(
                 http_status,
                 duration_ms = start.elapsed().as_millis() as u64
             );
+        };
+        let response = match result {
+            Err(_) => {
+                record("header_timeout", None);
+                if retry {
+                    attempt = 2;
+                    continue;
+                }
+                return Err(unavailable);
+            }
+            Ok(Err(e)) => {
+                let outcome = if e.is_timeout() {
+                    "timeout"
+                } else if e.is_connect() {
+                    "connect"
+                } else {
+                    "transport"
+                };
+                record(outcome, None);
+                return Err(unavailable);
+            }
+            Ok(Ok(response)) => response,
+        };
+        let status = response.status();
+        if !status.is_success() {
+            record("response", Some(status.as_u16()));
         }
-        if !retry {
-            return result.ok().and_then(|r| r.ok()).ok_or(unavailable);
-        }
-        attempt = 2;
+        // Callers decide whether to read the body. It cannot restart the clock or trigger a retry.
+        return Ok((status, async move {
+            let response = response.error_for_status().map_err(|_| unavailable)?;
+            let outcome = match timeout_at(deadline, response.json()).await {
+                Ok(Ok(value)) => {
+                    if attempt > 1 && status.is_success() {
+                        record("response", Some(status.as_u16()));
+                    }
+                    return Ok(value);
+                }
+                Err(_) => "body_timeout",
+                Ok(Err(e)) if e.is_timeout() => "body_timeout",
+                Ok(Err(e)) if e.is_decode() => "body_decode",
+                Ok(Err(_)) => "body_transport",
+            };
+            record(outcome, Some(status.as_u16()));
+            Err(unavailable)
+        }));
     }
 }
 
@@ -152,7 +184,7 @@ impl Keys {
         Ok(set)
     }
 
-    // verus-boundary aed4ee033f18ccc451dd6b6121d53a82cfc33ecc41169518fdbb1bedbf24948f Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
+    // verus-boundary cb3a5671d780a0b4c2ac58ce955c9d9a1a1e3ffe7159af9389762311d75c1ed8 Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
     pub async fn claims(
         &self,
         http: &reqwest::Client,
@@ -174,13 +206,8 @@ impl Keys {
         }
         let keys = self
             .key_set(kid, async {
-                read_headers(http, uri, None, "jwks", DOWN)
-                    .await?
-                    .error_for_status()
-                    .map_err(|_| DOWN)?
-                    .json()
-                    .await
-                    .map_err(|_| DOWN)
+                let (_, body) = read_headers(http, uri, None, "jwks", DOWN).await?;
+                body.await
             })
             .await?;
         let mut matching = keys.keys.iter().filter(|k| {

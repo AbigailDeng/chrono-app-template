@@ -77,11 +77,11 @@ struct Application {
     actions: &'static [&'static permissions::Action],
     policy_cache: permissions::PolicyCache,
     presence: kameo::actor::ActorRef<presence::Presence>,
-    stream_shutdown: tokio::sync::watch::Sender<()>,
+    stream_shutdown: tokio::sync::watch::Sender<bool>,
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 14a84aba75cf565f35dca585516050c51028c94f75df19fa7c445a0be8803542 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary a009f79f1d3c4be41b0aa01a689f5a2f04f431cdde6099c942baf6c9ff28a56e Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -131,7 +131,7 @@ impl Application {
             actions: permissions::ACTIONS,
             policy_cache: Default::default(),
             presence: presence::Presence::start(),
-            stream_shutdown: tokio::sync::watch::Sender::new(()),
+            stream_shutdown: tokio::sync::watch::Sender::new(false),
             identity,
             store,
         }))
@@ -218,8 +218,28 @@ async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
         .await?;
     Ok(summer_web::finalize_router(&runtime, ""))
 }
+// verus-boundary 287ac672966eeae3fa52ef76b23934100ad297486f37a2f2e1fd4ec0278a427a Forwards the shutdown signal to Axum and concurrently drains upgraded sockets with Tokio.
+async fn serve(
+    listener: tokio::net::TcpListener,
+    routes: Router,
+    app: &App,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    // An unfinished HTTP request must not delay the WebSocket close handshake.
+    let (stop, stopping) = tokio::sync::oneshot::channel();
+    let server = axum::serve(listener, routes).with_graceful_shutdown(async move {
+        shutdown.await;
+        let _ = stop.send(());
+    });
+    let (result, ()) = tokio::join!(async { server.await }, async {
+        let _ = stopping.await;
+        presence::drain(&app.stream_shutdown).await;
+    });
+    result
+}
+
 #[tokio::main]
-// verus-boundary 602359217767f6bfb048c0f80af765e9d01b04f1ce34120a941a1a561d10c9c1 Loads the JSON deployment config, binds a Tokio TCP listener and serves the assembled Axum router.
+// verus-boundary b4529925c207ca187e332db45525c1e3626e4b17402a9165b4e0659a7b17b297 Loads the JSON deployment config, binds a Tokio TCP listener and serves the assembled Axum router.
 async fn main() -> std::result::Result<(), Box<dyn Error>> {
     let env = env::vars().collect::<Settings>();
     let config = std::fs::read_to_string(
@@ -234,13 +254,16 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
     let served = async {
         let routes = router(app.clone()).await?;
         println!("Chrono API listening on {addr}");
-        axum::serve(listener, routes)
-            .with_graceful_shutdown(summer::signal::shutdown_signal("api"))
-            .await?;
+        serve(
+            listener,
+            routes,
+            &app,
+            summer::signal::shutdown_signal("api"),
+        )
+        .await?;
         Ok::<_, Box<dyn Error>>(())
     }
     .await;
-    presence::drain(&app.stream_shutdown).await;
     let stopped = app.presence.stop_gracefully().await;
     app.presence.wait_for_shutdown().await;
     served?;
