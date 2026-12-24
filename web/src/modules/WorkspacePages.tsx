@@ -8,6 +8,7 @@ import { messages } from '../messages'
 import type { BrowserAccount } from '../useBrowserAccount'
 import { Badge, Button, Feedback } from '../ui/Controls'
 import { Activity, Notifications } from './Feeds'
+import { Tasks } from './Tasks'
 import { destination, recordVisit } from './metrics'
 import type { Inbox } from './useUpdates'
 import './modules.css'
@@ -133,6 +134,7 @@ export function WorkspacePage({ page, locale, account, config, inbox, metrics }:
       : !account.session || account.leaving ? <Feedback kind="loading">{t.loading}</Feedback>
       : !subject ? <Feedback kind="info">{t.signIn} <a href={pageHref(locale, 'account')}>{t.account}</a></Feedback>
       : page === 'notifications' ? <Notifications locale={locale} feed={inbox} />
+      : page === 'tasks' ? <Tasks key={subject} locale={locale} subject={subject} />
       : <Activity key={subject} locale={locale} subject={subject} personal={config.modules?.notifications ? inbox.personal : undefined} />}
   </main>
 }

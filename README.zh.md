@@ -33,7 +33,7 @@ mise run app-dev
 
 讨论和权限草稿只保存在当前页面内。切换语言会保留草稿，离开编辑页前会提示确认。如果权限保存失败，请先核对最新版本。重新应用会把修改带入编辑器，核对差异后需要再次保存。账号或组织变更、管理权限失效时会清除原权限草稿。
 
-按需开启通知中心、连接管理、活动记录与访问统计。四项默认关闭，配置、权限与回退见[工作区模块指南](docs/workspace.zh.md)。
+按需开启通知中心、连接管理、活动记录与访问统计。四项默认关闭，配置、权限与回退见[工作区模块指南](docs/workspace.zh.md)。[Agent 任务](docs/reports.zh.md)可提供组织讨论统计、独立审批和用量回执。任务默认关闭，初始无授权。
 
 ## 使用讨论区
 
@@ -51,7 +51,7 @@ mise run app-dev
 
 TruReturing Live 提供三种场景风格。**星穹**（`holo`）在螺旋星河中展示青色轨道站；**矩阵**（`matrix`）在雷达网格上绘制绿色二进制雨；**曜白**（`light`）以日光、刻度星盘和磨砂晶体构图。观测台控制台显示本应用的资源与实际配置。[上游视觉参考](https://github.com/the-omega-institute/trureturing-live/tree/d907967f27b7e7feda791f157aa1a583444b23c0#architecture--interactive-views) · [MIT 许可](web/public/trureturing-license.txt)
 
-在**界面工作室**可为任意布局选择上述风格，也可选 **NyxID**（紫色、黑曜石底）、**Metaverse CMA**（青柠色、石墨灰底）或 **ChronoAI**（品牌蓝、黑与白），然后切换桌面与手机预览。浏览器会记住草稿。点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json`，把 `name` 改为应用名并提交。首页按该文件显示给所有访客。线上默认值随下一次 API 镜像发布生效。
+在**界面工作室**可为任意布局选择上述风格，也可选 **NyxID**（紫色、黑曜石底）、**Metaverse CMA**（青柠色、石墨灰底）或 **ChronoAI**（品牌蓝、黑与白），然后填写应用名称，选择模块，切换桌面与手机预览。可以撤销修改或恢复当前部署的默认值。核对公开配置后点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json` 并提交。首页按该文件显示给所有访客。线上默认值随下一次 API 镜像发布生效。
 
 在**开发者中心 → 组件预览**切换六套配色，试用表单校验与等待状态。预览留在浏览器内，工作室草稿不受影响。在网页构建环境中设置 `VITE_COMPONENT_PREVIEW=false` 可隐藏预览。业务页面可直接复用[共享控件](web/src/ui/Controls.tsx)。按钮、输入框与标签改编自 [Untitled UI React 开源版](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base)，保留 [MIT 许可](web/public/untitled-ui-license.txt)。控件采用 React Aria、模板配色和 Lucide 图标。Tailwind 只在 `web/src/ui` 中扫描 `ui:` 前缀的工具类，未引入全局重置样式。
 
@@ -90,7 +90,7 @@ API 默认启用助手。设置 `NYX_ASSISTANT_ENABLED=false` 可以关闭挂件
 
 | 入口 | 修改内容 |
 | --- | --- |
-| [app.config.json](app.config.json) | 应用名称、默认布局和配色 |
+| [app.config.json](app.config.json) | 应用名称、布局、配色与模块开关 |
 | [web/src/AppPage.tsx](web/src/AppPage.tsx) | 首页内容、资源与操作入口 |
 | [web/src/Studio.tsx](web/src/Studio.tsx) 和 [styles.css](web/src/styles.css) | 外观选择器、通用布局、调色板和响应式样式 |
 | [api/src/main.rs](api/src/main.rs) | HTTP 接口。公开配置和健康探针开箱可用 |

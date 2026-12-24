@@ -16,7 +16,7 @@ import type { Device, ExamplePortal } from './examplePortalTools'
 import { Assistant } from './Assistant'
 import { Discussions } from './DiscussionsPage'
 import { DeveloperCenter } from './DeveloperCenter'
-import { configFile, isAppConfig, storedDraft } from './config'
+import { configFile, draftProblem, isAppConfig, publishedDefaults, storedDraft } from './config'
 import type { AppConfig } from './config'
 import { isDeveloperTopic, isPortalPath, languageLocation, navigateTo, pageHref, resolveRoute, watchNavigation } from './locale'
 import type { Locale, Page } from './locale'
@@ -64,6 +64,7 @@ function Application() {
   const links = resourceLinks(locale)
   const [device, setDevice] = useState<Device>('desktop')
   const [notice, setNotice] = useState('')
+  const [undoStack, setUndoStack] = useState<AppConfig[]>([])
   useEffect(() => {
     function changed() {
       setRoute(readRoute())
@@ -107,6 +108,7 @@ function Application() {
       try { saved = localStorage.getItem(draftKey) } catch { /* Browser storage is optional. */ }
       setBase(config)
       setDraft(storedDraft(saved, config))
+      setUndoStack([])
     }
     void load()
     return () => request.abort()
@@ -119,17 +121,31 @@ function Application() {
 
   function save(value: AppConfig) {
     setDraft(value)
-    try { localStorage.setItem(draftKey, JSON.stringify({ base, draft: value })) } catch { /* Preserve the current selection in memory. */ }
+    if (!base || draftProblem(value)) return
+    try {
+      localStorage.setItem(draftKey, JSON.stringify({ base: publishedDefaults(base), draft: publishedDefaults(value) }))
+    } catch { /* Preserve the current selection in memory. */ }
   }
 
   function navigate(page: Page) {
     navigateTo(pageHref(locale, page))
   }
 
-  function select(value: AppConfig) { save(value); setNotice('') }
-  function reset() { if (base) { save(base); setNotice('restored') } }
+  function select(value: AppConfig) {
+    if (draft) setUndoStack(previous => [...previous.slice(-29), draft])
+    save(value)
+    setNotice('')
+  }
+  function reset() { if (base) { select(base); setNotice('restored') } }
+  function undo() {
+    const previous = undoStack.at(-1)
+    if (!previous) return
+    setUndoStack(current => current.slice(0, -1))
+    save(previous)
+    setNotice('undone')
+  }
   function download() {
-    if (!draft) return
+    if (!draft || draftProblem(draft)) return
     const url = URL.createObjectURL(new Blob([configFile(draft)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
@@ -195,7 +211,7 @@ function Application() {
         <Button onPress={retryConfig}>{t.retry}</Button></main>
       : !base || !draft ? <main className="shell state-panel" role="status">{t.loading}</main>
       : isModule(page) ? <WorkspacePage locale={locale} config={base} account={account} page={page} inbox={inbox} metrics={metrics} />
-      : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} device={device} setDevice={setDevice} notice={notice} download={download} />
+      : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} undo={undoStack.length ? undo : undefined} device={device} setDevice={setDevice} notice={notice} download={download} />
       : <main className="shell overview"><div className="page-heading"><h2>{t.overview}</h2><span className="connected"><i />{t.connected}</span></div><AppPage config={base} locale={locale} /></main>)}
     <footer className="footer"><span>{t.template}</span><a href={links.source} target="_blank" rel="noreferrer">{t.source} <ArrowUpRight size={12} /></a></footer>
     {portal && (account.session || account.error) && <Assistant portal={portal}

@@ -31,5 +31,6 @@
   "connections": "Connections",
   "analytics": "Privacy",
   "tools": "Tools",
-  "unreadCount": "{count} unread"
+  "unreadCount": "{count} unread",
+  "tasks": "Agent tasks"
 }

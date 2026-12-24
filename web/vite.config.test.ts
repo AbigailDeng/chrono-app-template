@@ -128,3 +128,41 @@ test('module links, unread state, disabled routes, guests and denied feeds are l
     assert.match(table, /role="region" aria-label="List" tabindex="0"/i)
   }
 })
+
+test('Studio previews flags without publishing routes, and blocks invalid exports in both languages', async t => {
+  const { createServer: vite } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await vite({ server: { middlewareMode: true, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] } })
+  t.after(() => server.close())
+  const { Studio } = await server.ssrLoadModule('/src/Studio.tsx')
+  const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
+  const { WorkspacePage } = await server.ssrLoadModule('/src/modules/WorkspacePages.tsx')
+  const { messages } = await server.ssrLoadModule('/src/messages.ts')
+  const base = { name: 'Example', permissionNamespace: 'example', theme: 'light', layout: 'focus' }
+  const modules = { tasks: true, approvals: true, costs: true }
+  for (const locale of ['en', 'zh']) {
+    const copy = messages(locale, 'studio')
+    const page = 'tasks'
+    const studio = (changes: object) => renderToStaticMarkup(createElement(Studio, {
+      locale, draft: { ...base, ...changes }, device: 'mobile', notice: '', undo() {}, reset() {}, download() {},
+    }))
+    const draft = studio({ modules, name: 'Public draft', agentService: { id: 'secret-service' } })
+    assert.ok(draft.includes(copy.reviewFlow) && draft.includes(copy.showUsage) && draft.includes('Public draft'))
+    assert.ok(!draft.includes('secret-service'))
+    const invalid = studio({ modules: { costs: true } })
+    assert.ok(invalid.includes(copy.requiresTasks) && invalid.includes('role="alert"'))
+    assert.ok(!invalid.includes('<pre'))
+    assert.match(invalid, /<button[^>]*disabled[^>]*>[^]*?<\/button>/)
+    const nav = (flags: object) => renderToStaticMarkup(createElement(WorkspaceNavigation,
+      { page, locale, tools: null, modules: flags }))
+    assert.ok(!nav({}).includes('/' + locale + '/tasks'))
+    assert.ok(nav(modules).includes('/' + locale + '/tasks'))
+    const render = (flags: object, user: object | null) => renderToStaticMarkup(createElement(WorkspacePage,
+      { locale, page, config: { ...base, modules: flags }, account: { session: { user } } }))
+    assert.ok(render({}, { subject: 'member' }).includes(messages(locale, 'modules').disabledModule))
+    assert.ok(render(modules, null).includes('/' + locale + '/account'))
+    assert.ok(render(modules, { subject: 'member' }).includes(messages(locale, 'tasks').checking))
+  }
+})

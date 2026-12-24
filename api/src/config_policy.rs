@@ -102,3 +102,20 @@ pub fn discoverable_operation(alternatives: usize, supported: usize) -> bool {
 pub fn activity_metadata(notifications: bool, activity: bool) -> bool {
     notifications || activity
 }
+
+/// A subfeature is valid only with its parent and a fixed deployment tenant.
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (if tasks { organization } else { !approvals && !costs }),
+))]
+pub fn task_configuration(tasks: bool, approvals: bool, costs: bool, organization: bool) -> bool {
+    if tasks {
+        organization
+    } else {
+        !approvals && !costs
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(show => ensures show == (tasks == Some(true))))]
+pub fn task_module(tasks: Option<bool>) -> bool {
+    tasks.unwrap_or(false)
+}
