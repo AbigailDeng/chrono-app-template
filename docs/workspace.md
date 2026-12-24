@@ -1,0 +1,53 @@
+# Optional workspace modules
+
+[简体中文](workspace.zh.md) · [Back to setup](../README.md)
+
+Add the following `modules` object to the root of `app.config.json`, keep the site's other keys, and restart the API. Roll out the same config to all replicas. Omitted flags are off. Use a JSON boolean for each flag. The API rejects unknown module names. Links follow the published configuration. A bookmarked disabled route shows a return link without starting that module.
+
+```json
+{
+  "modules": {
+    "notifications": true,
+    "activity": true,
+    "connections": true,
+    "analytics": false
+  }
+}
+```
+
+## Data and access
+
+| Flag and page | Data and recovery |
+| --- | --- |
+| `notifications` · Inbox | Signed-in personal threads with replies, including your own. Open a thread to mark it read or toggle the envelope. Bulk actions and counts cover loaded threads, up to 200 conversations. Load older threads to include earlier pages. |
+| `activity` · Activity | One row per accessible thread. The time is the latest thread edit or reply update. Select a current organization to see its threads. Switching scopes clears the table. Lost access hides the data and gives you a retry and account link. |
+| `connections` · Connections | Check the public health endpoint with an eight-second timeout and recheck the current browser session. The service row shows the deployment binding. Follow the account and identity links to check an individual Agent Key with NyxID. |
+| `analytics` · Privacy | Offer session consent only on a correctly configured site. Enabling this flag alone sends no events. |
+
+The first two modules use `GET /api/v1/threads` with a pinned browser subject. A request loads up to 20 threads in creation order. The server applies the existing space check before projecting the optional `lastReplyAt` time. No discussion bodies are returned by the list. The inbox sorts replies within the loaded set. The activity view summarizes the current state, so a deletion can remove a row. It provides no permanent audit log. Refresh, returning to the tab or editing discussions in this page updates the data. Refresh loads the first batch.
+
+Inbox markers contain only thread ID, reply time and count. They are scoped to the permission namespace and subject in session storage. Each new reply revision can become unread again. Storage failure falls back to memory. Clear the tab's session storage to remove them. No server read receipt or cross-device sync is created.
+
+Reuse [DataTable](../web/src/modules/DataTable.tsx) by supplying authorized rows, a stable row key, translated labels, a search projection and column renderers with text or numeric sort values. It filters before sorting and paging, defaults to eight rows, and renders a focusable scroll region on small screens. Keep server cursors separate from local pages. Pass only fields the user may see.
+
+## Optional PostHog capture
+
+Use separate PostHog projects and Web builds. Set these **public build values** in Vite or pass their names as Docker build arguments. Only provide the selected environment's public ingestion key. Never supply a personal API key. Changing a value requires rebuilding Web.
+
+| Variable | QA build | Production build |
+| --- | --- | --- |
+| `VITE_ANALYTICS_ENV` | `qa` | `production` |
+| `VITE_POSTHOG_REGION` | `us` or `eu` | Region of the production project |
+| `VITE_POSTHOG_QA_ORIGIN`, `VITE_POSTHOG_QA_KEY` | Exact origin such as `https://qa.example.org` and QA project key | Unset |
+| `VITE_POSTHOG_PRODUCTION_ORIGIN`, `VITE_POSTHOG_PRODUCTION_KEY` | Unset | Exact HTTPS origin and production project key |
+
+An origin includes the scheme and optional port, without a path or trailing slash. Local loopback is allowed only for QA. A missing key, unsupported region, mismatched origin, duplicated pair of keys or origins within one build, or Do Not Track set to 1 prevents capture. Restrict any site Content Security Policy to the chosen ingestion region.
+
+After **Privacy → Allow for this session**, only visits to Inbox, Activity and Connections emit `workspace_module_viewed`. Each event carries the module, environment and a fresh random ID for the consent period. Person profiles and GeoIP enrichment are disabled. No cookies, referrer, URLs, account identifiers, thread titles, content, search terms, tasks, credentials or session recordings are included. PostHog still sees network metadata such as IP. Set the project's access and retention before enabling. Withdrawal, account change or reload stops future events and forgets the random ID. Withdrawal cannot delete a prior delivery.
+
+## Check a deployment
+
+1. Start with no flags. Check the absent links and zero analytics traffic. Toggle each flag separately. Sign in with a test account and reply in a personal thread.
+2. At 375 px, mark one notification, then all, and filter for unread. Add a reply and refresh. Check the new revision. In Activity try a second page, sort, search for an absent title, Tab to Clear search and press Enter. Repeat in the other language.
+3. Remove test organization access or inject a denied response. Check that previous rows disappear. Simulate a health failure and recover with **Check again**.
+4. With a test transport or an isolated QA project confirm zero requests before opting in, the exact event fields after consent and zero further requests after withdrawal. A QA build on the production origin must stay silent. To roll back, disable the flag and redeploy all API replicas.

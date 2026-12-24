@@ -45,6 +45,18 @@
       ]
     },
     {
+      "id": "app/workspace-modules",
+      "title": "Enable optional workspace tools",
+      "behavior": "The published configuration independently enables personal reply notifications, connection checks, scoped activity and privacy controls. Each starts disabled.",
+      "acceptance": [
+        "New reply versions become unread. Loaded notifications support individual and bulk read controls, with up to 200 markers in the tab.",
+        "The table filters, sorts and pages authorized rows. A scope change or permission failure hides previous data. Connections distinguish API health, session, configuration and key instructions.",
+        "An exact deployment origin and session consent are required before posting anonymous visits to a dedicated QA or production project. Revocation stops collection.",
+        "Both languages support narrow screens, keyboard operation, empty states and retry after failure."
+      ],
+      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4"]
+    },
+    {
       "id": "app/chrono-cd",
       "title": "Deploy with the derived repository’s images and identity",
       "behavior": "Maintainers publish their web and API images, then use chrono-cd to create and update a personal or organization-owned app.",

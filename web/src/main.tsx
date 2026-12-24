@@ -5,6 +5,8 @@ import { ArrowUpRight, CircleAlert } from 'lucide-react'
 import '@fontsource-variable/mona-sans/wght.css'
 import '@fontsource-variable/geist/wght.css'
 import { AppPage } from './AppPage'
+import { WorkspacePage, isModule, useAnalytics } from './modules/WorkspacePages'
+import { useInbox } from './modules/useUpdates'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { Studio } from './Studio'
@@ -52,6 +54,9 @@ function Application() {
   function retryConfig() { setError(null); setAttempt(value => value + 1) }
   const shell = useAccountShell(page, locale, base, true, error === null ? undefined : retryConfig)
   const { account, subject, serviceChat } = shell
+  const actor = account.leaving || account.error ? null : subject
+  const inbox = useInbox(base?.modules?.notifications ? actor : null, base?.permissionNamespace ?? '')
+  const metrics = useAnalytics(page, Boolean(base?.modules?.analytics), actor)
   const topic = isDeveloperTopic(page) ? page : undefined
   const section = topic ? 'developers' : page
   const title = shell.title ?? (topic ? messages(locale, 'developers')[topic] : t[page])
@@ -178,7 +183,7 @@ function Application() {
     event.preventDefault()
     navigateTo(link.pathname + link.search + link.hash)
   }}>
-    <WorkspaceNavigation locale={locale} page={page} fragment={location.hash} name={base?.name} title={title} tools={<>
+    <WorkspaceNavigation locale={locale} page={page} fragment={location.hash} modules={base?.modules} unread={inbox.count} name={base?.name} title={title} tools={<>
       <LanguageSwitcher locale={locale} label={t.language} onSelect={selectLanguage} />
       {shell.menu}
     </>} />
@@ -189,6 +194,7 @@ function Application() {
         <p>{typeof error === 'number' ? t.http.replace('{status}', String(error)) : t[error]}</p>
         <Button onPress={retryConfig}>{t.retry}</Button></main>
       : !base || !draft ? <main className="shell state-panel" role="status">{t.loading}</main>
+      : isModule(page) ? <WorkspacePage locale={locale} config={base} account={account} page={page} inbox={inbox} metrics={metrics} />
       : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} device={device} setDevice={setDevice} notice={notice} download={download} />
       : <main className="shell overview"><div className="page-heading"><h2>{t.overview}</h2><span className="connected"><i />{t.connected}</span></div><AppPage config={base} locale={locale} /></main>)}
     <footer className="footer"><span>{t.template}</span><a href={links.source} target="_blank" rel="noreferrer">{t.source} <ArrowUpRight size={12} /></a></footer>

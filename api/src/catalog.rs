@@ -61,6 +61,16 @@ impl AgentService {
         }
     }
 }
+/// Optional workspace surfaces. No module is active on a fresh deployment.
+#[derive(Clone, Default, Deserialize, Serialize, ToSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct Modules {
+    pub notifications: bool,
+    pub connections: bool,
+    pub activity: bool,
+    pub analytics: bool,
+}
+
 #[derive(Clone, Deserialize, Serialize, ToSchema)]
 pub struct AppConfig {
     #[schema(min_length = 1, max_length = 80)]
@@ -71,6 +81,8 @@ pub struct AppConfig {
     layout: Layout,
     #[schema(inline)]
     theme: Theme,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modules: Option<Modules>,
     #[serde(default)]
     assistant: bool,
     #[serde(
