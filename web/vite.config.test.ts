@@ -93,3 +93,38 @@ test('nested workspace pages link to localized parents and guests have no admin 
     await server.close()
   }
 })
+
+test('module links, unread state, disabled routes, guests and denied feeds are localized', async t => {
+  const { createServer: vite } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await vite({ server: { middlewareMode: true, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] } })
+  t.after(() => server.close())
+  const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
+  const { WorkspacePage } = await server.ssrLoadModule('/src/modules/WorkspacePages.tsx')
+  const { DataTable } = await server.ssrLoadModule('/src/modules/DataTable.tsx')
+  for (const locale of ['en', 'zh']) {
+    const page = 'notifications'
+    const modules = { notifications: true, analytics: true }
+    const account = { session: { user: { subject: 'member' } } }
+    const config = { modules }
+    const props = { locale, page, account, config, inbox: { rows: [], count: 0, error: 'forbidden' } }
+    const render = (changes = {}) => renderToStaticMarkup(createElement(WorkspacePage, { ...props, ...changes }))
+    const nav = renderToStaticMarkup(createElement(WorkspaceNavigation, { page, locale, tools: null, modules, unread: 2 }))
+    assert.match(nav, /class="nav-count"[^>]*>2</)
+    assert.ok(nav.includes('/' + locale + '/notifications'))
+    assert.ok(!nav.includes('/' + locale + '/connections'))
+    assert.ok(render({ config: {} }).includes(locale === 'en' ? 'disabled' : '未开启'))
+    assert.ok(render({ account: { session: { user: null } } }).includes('/' + locale + '/account'))
+    const denied = render()
+    assert.ok(denied.includes('role="alert"') && denied.includes(locale === 'en' ? 'Retry' : '重试'))
+    const metrics = render({ page: 'analytics', metrics: { accepted: false, stage: 'qa' } })
+    assert.ok(metrics.includes('PostHog') && metrics.includes(locale === 'en' ? 'Allow for' : '本次会话同意'))
+    const table = renderToStaticMarkup(createElement(DataTable, { locale, rows: [3, 10, 5], size: 2, rowKey: String,
+      searchText: String, columns: [{ label: 'Time', render: String, value: Number }], initialSort: 0, caption: 'List' }))
+    assert.match(table, /aria-sort="descending"/)
+    assert.match(table, /<td>10<\/td>.*<td>5<\/td>/)
+    assert.match(table, /role="region" aria-label="List" tabindex="0"/i)
+  }
+})

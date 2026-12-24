@@ -95,3 +95,10 @@ pub fn nyxid_security_alternative(schemes: usize, empty_proxy_scopes: bool) -> b
 pub fn discoverable_operation(alternatives: usize, supported: usize) -> bool {
     alternatives == 0 || supported > 0
 }
+
+#[cfg_attr(verus_keep_ghost, verus_spec(show => ensures
+    show == (notifications || activity),
+))]
+pub fn activity_metadata(notifications: bool, activity: bool) -> bool {
+    notifications || activity
+}

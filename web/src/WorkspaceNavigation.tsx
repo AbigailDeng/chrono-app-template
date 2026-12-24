@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ArrowUpRight, BookOpen, BookOpenText, ChevronRight, CircleUserRound, Command, LayoutDashboard,
+  ArrowUpRight, Bell, BookOpen, BookOpenText, Cable, ChevronRight, CircleUserRound, Command, History, LayoutDashboard, ShieldCheck,
   Menu, MessagesSquare, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, X,
 } from 'lucide-react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
 import { isDeveloperTopic, pageHref } from './locale'
+import type { Modules } from './config'
 import type { Locale, Page } from './locale'
 import { messages, resourceLinks } from './messages'
 import './workspace.css'
@@ -16,6 +17,12 @@ const sections = [
     { page: 'discussions', icon: MessagesSquare },
     { page: 'account', icon: CircleUserRound },
   ] },
+  { title: 'tools', links: [
+    { page: 'notifications', icon: Bell },
+    { page: 'activity', icon: History },
+    { page: 'connections', icon: Cable },
+    { page: 'analytics', icon: ShieldCheck },
+  ] },
   { title: 'resources', links: [
     { page: 'developers', icon: BookOpen },
     { page: 'studio', icon: SlidersHorizontal },
@@ -24,7 +31,8 @@ const sections = [
 
 const preference = 'chrono-app:compact-sidebar'
 
-export function WorkspaceNavigation({ page, locale, name, title, tools, fragment }: {
+export function WorkspaceNavigation({ page, locale, name, title, tools, fragment, modules, unread = 0 }: {
+  modules?: Modules; unread?: number
   page: Page; locale: Locale; name?: string; title: string; fragment?: string; tools: ReactNode
 }) {
   const t = messages(locale, 'shell')
@@ -61,16 +69,23 @@ export function WorkspaceNavigation({ page, locale, name, title, tools, fragment
         {mobile && <button type="button" aria-label={t.closeNav} onClick={() => setOpen(false)}><X size={19} /></button>}
       </div>
       <nav aria-label={t.nav}>
-        {sections.map(section => <div key={section.title} className="workspace-group">
-          {!short && <strong>{t[section.title]}</strong>}
-          {section.links.map(({ page: id, icon: Icon }) => {
-            const label = id === 'account' ? accountTitle : t[id]
-            return <a key={id} aria-label={label} title={short ? label : undefined} href={pageHref(locale, id)}
-              onClick={() => setOpen(false)} aria-current={page === id ? 'page' : parent === id ? 'location' : undefined}>
-              <Icon size={18} aria-hidden="true" />{!short && label}
-            </a>
-          })}
-        </div>)}
+        {sections.map(section => {
+          const links = section.title === 'tools' ? section.links.filter(link => modules?.[link.page]) : section.links
+          if (!links.length) return null
+          return <div key={section.title} className="workspace-group">
+            {!short && <strong>{t[section.title]}</strong>}
+            {links.map(({ page: id, icon: Icon }) => {
+              const label = id === 'account' ? accountTitle : t[id]
+              const hasCount = id === 'notifications' && unread > 0
+              const name = hasCount ? label + ' · ' + t.unreadCount.replace('{count}', String(unread)) : label
+              return <a key={id} aria-label={name} title={short ? name : undefined} href={pageHref(locale, id)}
+                onClick={() => setOpen(false)} aria-current={page === id ? 'page' : parent === id ? 'location' : undefined}>
+                <Icon size={18} aria-hidden="true" />{!short && label}
+                {hasCount && <span className="nav-count" aria-hidden="true">{short ? '' : unread}</span>}
+              </a>
+            })}
+          </div>
+        })}
       </nav>
       <div className="workspace-bottom">
         <a href={resourceLinks(locale).docs} target="_blank" rel="noreferrer" aria-label={t.docs} title={short ? t.docs : undefined}>

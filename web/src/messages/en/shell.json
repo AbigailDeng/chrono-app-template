@@ -25,5 +25,11 @@
   "openNav": "Open navigation",
   "closeNav": "Close navigation",
   "expandNav": "Expand sidebar",
-  "collapseNav": "Collapse sidebar"
+  "collapseNav": "Collapse sidebar",
+  "notifications": "Inbox",
+  "activity": "Activity",
+  "connections": "Connections",
+  "analytics": "Privacy",
+  "tools": "Tools",
+  "unreadCount": "{count} unread"
 }

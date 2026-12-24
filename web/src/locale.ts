@@ -1,3 +1,4 @@
+import { moduleKeys } from './config.ts'
 import { confirmDiscard } from './drafts.ts'
 import { localeSource, permissionBookmark, restoreBookmark } from './browserPolicy.ts'
 import registry from '../../locales.json' with { type: 'json' }
@@ -6,7 +7,7 @@ export type Locale = string
 export const { defaultLocale, locales } = registry
 export const developerTopics = ['quickstart', 'identity', 'architecture', 'deployment'] as const
 export type DeveloperTopic = typeof developerTopics[number]
-export const portalPages = ['overview', 'discussions', 'developers', 'studio', 'account', 'admin', 'permission-guide', ...developerTopics] as const
+export const portalPages = ['overview', 'discussions', 'developers', 'studio', 'account', 'admin', 'permission-guide', ...developerTopics, ...moduleKeys] as const
 export type Page = typeof portalPages[number]
 
 export function isDeveloperTopic(value: string): value is DeveloperTopic {
