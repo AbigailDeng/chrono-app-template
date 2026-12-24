@@ -3,6 +3,7 @@ import type { Device } from './examplePortalTools'
 import {
   ArrowLeft, Download, Monitor, RotateCcw, Smartphone, SquareDashed,
 } from 'lucide-react'
+import { Button } from './ui/Controls'
 import { AppPage } from './AppPage'
 import { layouts, themes } from './config'
 import type { AppConfig } from './config'
@@ -22,7 +23,7 @@ export function Studio({ draft, update, reset, locale, device, setDevice, notice
   return <main className="shell studio">
     <div className="page-heading">
       <div><a className="back-link" href={pageHref(locale, 'overview')}><ArrowLeft size={13} /> {t.overview}</a><h1>{t.title}</h1></div>
-      <button className="primary-button" onClick={download}><Download size={16} /> {t.export}</button>
+      <Button onPress={download} iconLeading={<Download size={16} aria-hidden="true" />}>{t.export}</Button>
     </div>
     <p className="studio-intro">{t.intro}</p>
     <div className="studio-grid">

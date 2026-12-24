@@ -35,6 +35,12 @@ Open **Nyx Assistant**, choose **Text only** or **Text and voice calls**, then a
 
 The API enables the widget by default. Set `NYX_ASSISTANT_ENABLED=false` to turn it off. The browser loads the SDK from the app’s own bundle and uses the official SDK relay. Dependabot checks SDK release tags, web npm packages, Rust crates and GitHub Actions daily. The web lockfile pins the SDK commit. [Web dependencies](web/package.json) · [SDK releases](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases)
 
+## Use the workspace
+
+Collapse the sidebar on desktop or open the navigation drawer on a small screen. Press Escape to return. The account page separates browser sign-in, service setup and Assistant Key verification. The organization permissions link appears after the app confirms administrator access.
+
+Discussion and permission drafts live in memory on the current page. Switching languages keeps edits intact. Leaving the editor prompts you to confirm. If a policy save fails, check the current version first. Applying your edits updates the editor. Review the differences and save again to publish. A change of account, organization or administrator access clears the old permission draft.
+
 ## Try the discussion spaces
 
 Open **Discussions** to browse public threads without signing in. Sign in on the **Account** page to start a personal discussion, change its visibility or reply to a public thread, including one published by another organization. In the organization space, members can start internal threads. An administrator controls publication. Comments added to a restricted thread keep their original audience until they are removed. The API enforces that rule on every write. [Live discussions](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/discussions) · [Permissions and storage](api/README.md#discussion-spaces)
@@ -52,6 +58,8 @@ Open **Discussions** to browse public threads without signing in. Sign in on the
 TruReturing Live contributes three scene styles. **Holo** (`holo`) pairs a cyan orbital station with spiral stars. **Matrix** (`matrix`) draws green binary rain over a radar grid. **Light** (`light`) shows an engraved astrolabe and frosted geometry in daylight. The portal uses its own resources and app configuration in the observatory console. [Upstream visual reference](https://github.com/the-omega-institute/trureturing-live/tree/d907967f27b7e7feda791f157aa1a583444b23c0#architecture--interactive-views) · [MIT license](web/public/trureturing-license.txt)
 
 Open **Interface studio** and combine any layout with a TruReturing style, **NyxID** (violet on obsidian), **Metaverse CMA** (lime on graphite) or **ChronoAI** (brand blue, black and white). Preview desktop and mobile sizes. The browser keeps the draft. Use **Export config** to replace the repository's `app.config.json`, set `name` to your app's name and commit. The next API image publishes these defaults for all visitors. [Try the studio](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/studio)
+
+Open **Developer Center → Component preview** to try six palettes, field validation and pending actions locally. This example sends no data and leaves the Studio draft untouched. To omit the preview, set `VITE_COMPONENT_PREVIEW=false` in the web build environment. Reuse [the shared controls](web/src/ui/Controls.tsx) in other pages. They adapt the button, input and badge from [Untitled UI React](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base) under its [MIT license](web/public/untitled-ui-license.txt). The React Aria controls use the template’s colors and Lucide icons. Tailwind scans only `web/src/ui` for `ui:` utilities with Preflight omitted.
 
 New pages inherit the active palette, text color and font. Use the same CSS variables in your components, for example `background: var(--panel)` and `color: var(--fg)`. To apply your brand across the app, add a rule after the preset layer in [theme.css](web/src/theme.css).
 

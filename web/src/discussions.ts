@@ -69,6 +69,11 @@ export function canPublish(context: DiscussionContext | null, feed: Feed): boole
   return context.organizations.some(org => org.id === feed.orgId && org.role === 'admin')
 }
 
+export function hasThreadDraft(thread: Pick<Thread, 'title' | 'body'> | undefined, initial: Visibility,
+  input: Pick<Thread, 'title' | 'body' | 'visibility'>): boolean {
+  return input.title !== (thread?.title ?? '') || input.body !== (thread?.body ?? '') || input.visibility !== initial
+}
+
 export const limits = { title: 160, body: 16_000, comment: 2_000 } as const
 export function overLimit(value: string, limit: number): boolean { return [...value.trim()].length > limit }
 
