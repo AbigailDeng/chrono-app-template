@@ -40,7 +40,8 @@
         "All thirty combinations can be selected, previewed and exported, including on narrow screens. Refreshing restores the draft.",
         "Observatory places resource navigation and app defaults beside a panoramic scene. Holo renders an orbital station and stars, Matrix renders binary rain and a radar grid, and Light renders an astrolabe and frosted geometry.",
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
-        "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components."
+        "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
+        "The Developer Center previews open-source controls in all six palettes without changing the deployed theme, Studio draft or export. Derived applications can disable the preview at build time."
       ]
     },
     {

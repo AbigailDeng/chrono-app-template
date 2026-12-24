@@ -18,6 +18,7 @@ import type { AppConfig } from './config'
 import { isDeveloperTopic, isPortalPath, languageLocation, navigateTo, navigationEvent, pageHref, resolveRoute } from './locale'
 import type { Locale, Page } from './locale'
 import { resourceLinks, messages } from './messages'
+import { Button } from './ui/Controls'
 import './styles.css'
 import './navigation.css'
 import './corporate.css'
@@ -197,10 +198,10 @@ function Application() {
     </div></header>
     {shell.content ?? (page === 'discussions' ? <Discussions key={account.lastConfirmedSubject} locale={locale} pathname={location.pathname}
       sessionNotice={account.leaving ? 'signingOut' : account.session ? '' : account.error || 'checking'} />
-      : section === 'developers' ? <DeveloperCenter locale={locale} topic={topic} onLanguage={selectLanguage} />
+      : section === 'developers' ? <DeveloperCenter locale={locale} theme={theme} topic={topic} onLanguage={selectLanguage} />
       : error !== null ? <main className="shell state-panel" role="alert"><CircleAlert size={25} /><h1>{t.unavailable}</h1>
         <p>{typeof error === 'number' ? t.http.replace('{status}', String(error)) : t[error]}</p>
-        <button className="primary-button" onClick={() => { setError(null); setAttempt(attempt + 1) }}>{t.retry}</button></main>
+        <Button onPress={() => { setError(null); setAttempt(attempt + 1) }}>{t.retry}</Button></main>
       : !base || !draft ? <main className="shell state-panel" role="status">{t.loading}</main>
       : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} device={device} setDevice={setDevice} notice={notice} download={download} />
       : <main className="shell overview"><div className="page-heading"><h2>{t.overview}</h2><span className="connected"><i />{t.connected}</span></div><AppPage config={base} locale={locale} /></main>)}

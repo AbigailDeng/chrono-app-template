@@ -45,6 +45,8 @@ TruReturing Live 提供三种场景风格。**星穹**（`holo`）在螺旋星�
 
 在**界面工作室**可为任意布局选择上述风格，也可选 **NyxID**（紫色、黑曜石底）、**Metaverse CMA**（青柠色、石墨灰底）或 **ChronoAI**（品牌蓝、黑与白），然后切换桌面与手机预览。浏览器会记住草稿。点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json`，把 `name` 改为应用名并提交。首页按该文件显示给所有访客。线上默认值随下一次 API 镜像发布生效。
 
+在**开发者中心 → 组件预览**切换六套配色，试用表单校验与等待状态。预览留在浏览器内，工作室草稿不受影响。在网页构建环境中设置 `VITE_COMPONENT_PREVIEW=false` 可隐藏预览。业务页面可直接复用[共享控件](web/src/ui/Controls.tsx)。按钮、输入框与标签改编自 [Untitled UI React 开源版](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base)，保留 [MIT 许可](web/public/untitled-ui-license.txt)。控件采用 React Aria、模板配色和 Lucide 图标。Tailwind 只在 `web/src/ui` 中扫描 `ui:` 前缀的工具类，未引入全局重置样式。
+
 新增页面会继承当前配色、文字颜色和字体。自己的组件也可以写 `background: var(--panel)` 和 `color: var(--fg)` 来使用这些颜色。要为整站换品牌色，在主题文件的预设层之后添加下面的规则。[主题文件](web/src/theme.css)
 
 ```css

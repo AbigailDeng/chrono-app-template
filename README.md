@@ -53,6 +53,8 @@ TruReturing Live contributes three scene styles. **Holo** (`holo`) pairs a cyan 
 
 Open **Interface studio** and combine any layout with a TruReturing style, **NyxID** (violet on obsidian), **Metaverse CMA** (lime on graphite) or **ChronoAI** (brand blue, black and white). Preview desktop and mobile sizes. The browser keeps the draft. Use **Export config** to replace the repository's `app.config.json`, set `name` to your app's name and commit. The next API image publishes these defaults for all visitors. [Try the studio](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/studio)
 
+Open **Developer Center → Component preview** to try six palettes, field validation and pending actions locally. This example sends no data and leaves the Studio draft untouched. To omit the preview, set `VITE_COMPONENT_PREVIEW=false` in the web build environment. Reuse [the shared controls](web/src/ui/Controls.tsx) in other pages. They adapt the button, input and badge from [Untitled UI React](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base) under its [MIT license](web/public/untitled-ui-license.txt). The React Aria controls use the template’s colors and Lucide icons. Tailwind scans only `web/src/ui` for `ui:` utilities with Preflight omitted.
+
 New pages inherit the active palette, text color and font. Use the same CSS variables in your components, for example `background: var(--panel)` and `color: var(--fg)`. To apply your brand across the app, add a rule after the preset layer in [theme.css](web/src/theme.css).
 
 ```css
