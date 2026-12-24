@@ -35,6 +35,12 @@ Open **Nyx Assistant**, choose **Text only** or **Text and voice calls**, then a
 
 The API enables the widget by default. Set `NYX_ASSISTANT_ENABLED=false` to turn it off. The browser loads the SDK from the app’s own bundle and uses the official SDK relay. Dependabot checks SDK release tags, web npm packages, Rust crates and GitHub Actions daily. The web lockfile pins the SDK commit. [Web dependencies](web/package.json) · [SDK releases](https://github.com/ChronoAIProject/nyx-assistant-sdk/releases)
 
+## Use the workspace
+
+Collapse the sidebar on desktop or open the navigation drawer on a small screen. Press Escape to return. The account page separates browser sign-in, service setup and Assistant Key verification. The organization permissions link appears after the app confirms administrator access.
+
+Discussion and permission drafts live in memory on the current page. Switching languages keeps edits intact. Leaving the editor prompts you to confirm. If a policy save fails, check the current version first. Applying your edits updates the editor. Review the differences and save again to publish. A change of account, organization or administrator access clears the old permission draft.
+
 ## Try the discussion spaces
 
 Open **Discussions** to browse public threads without signing in. Sign in on the **Account** page to start a personal discussion, change its visibility or reply to a public thread, including one published by another organization. In the organization space, members can start internal threads. An administrator controls publication. Comments added to a restricted thread keep their original audience until they are removed. The API enforces that rule on every write. [Live discussions](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/discussions) · [Permissions and storage](api/README.md#discussion-spaces)

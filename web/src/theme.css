@@ -118,12 +118,10 @@
 }
 
 :root:is([data-theme='holo'], [data-theme='matrix'], [data-theme='light']) {
-  .portal-brand, .panel-label, .connected, .config-source, .header-menu-trigger {
+  .workspace-brand, .panel-label, .connected, .config-source, .header-menu-trigger {
     font-family: var(--font-mono);
   }
 
-  .portal-brand { font-size: 20px; letter-spacing: .04em; }
-  .portal-label { font-family: var(--font); }
   .topbar { background: linear-gradient(var(--panel), var(--bg)); }
   .connected {
     padding: 5px 10px;
@@ -145,5 +143,5 @@
   }
 }
 
-:root[data-theme='matrix'] .portal-brand { text-shadow: 0 0 8px rgb(34 255 122 / 48%); }
+:root[data-theme='matrix'] .workspace-brand { text-shadow: 0 0 8px rgb(34 255 122 / 48%); }
 .swatches:is(.swatch-holo, .swatch-matrix, .swatch-light) i:nth-child(2) { background: var(--gold); }

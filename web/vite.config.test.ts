@@ -63,3 +63,33 @@ test('component preview renders each palette and can be excluded from the portal
     }
   }
 })
+
+test('nested workspace pages link to localized parents and guests have no admin entry', async () => {
+  const { createServer: vite } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await vite({
+    server: { middlewareMode: true, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  try {
+    const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
+    const { PermissionsPage } = await server.ssrLoadModule('/src/PermissionsPage.tsx')
+    for (const locale of ['zh', 'en']) {
+      for (const [page, parent] of [['identity', 'developers'], ['permission-guide', 'account']]) {
+        const html = renderToStaticMarkup(createElement(WorkspaceNavigation, { locale, page, title: 'Guide', tools: null }))
+        assert.ok(html.includes('href="/' + locale + '/' + parent + '" aria-current="location"'))
+        assert.ok(html.includes('aria-current="page" title="Guide"'))
+        assert.ok(html.includes('aria-haspopup="dialog"'))
+        assert.ok(!html.includes('href="/' + locale + '/admin"'))
+      }
+      const account = { error: '', leaving: false, session: { enabled: true, user: null } }
+      const guest = renderToStaticMarkup(createElement(PermissionsPage, { locale, account }))
+      assert.ok(guest.includes('href="/' + locale + '/account"'))
+      assert.ok(!guest.includes('permission-editor'))
+      assert.ok(guest.includes(locale === 'zh' ? '管理员' : 'administrator'))
+    }
+  } finally {
+    await server.close()
+  }
+})
