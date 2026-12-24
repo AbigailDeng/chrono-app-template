@@ -404,7 +404,8 @@ async fn workspace_modules_are_explicit_and_typed() {
             assert_eq!(
                 result["modules"],
                 json!({
-                    "notifications":true,"activity":false,"connections":false,"analytics":false
+                    "notifications":true,"activity":false,"connections":false,"analytics":false,
+                    "tasks":false,"approvals":false,"costs":false
                 })
             );
         } else {
@@ -1750,7 +1751,7 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
     );
     let mut app = Application::new(defaults(), &env).await.unwrap();
     let state = Arc::get_mut(&mut app).unwrap();
-    state.actions = &[
+    state.actions = vec![
         &READ,
         &WRITE,
         &permissions::CREATE_THREAD,
@@ -2130,7 +2131,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     };
     let path = action_path(&ACTION, TARGET);
     let mut disabled = Application::new(defaults(), &env).await.unwrap();
-    Arc::get_mut(&mut disabled).unwrap().actions = &[&ACTION];
+    Arc::get_mut(&mut disabled).unwrap().actions = vec![&ACTION];
     expect(
         &disabled,
         M::GET,
@@ -2150,7 +2151,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     );
     let mut app = Application::new(defaults(), &env).await.unwrap();
     let state = Arc::get_mut(&mut app).unwrap();
-    state.actions = &[&ACTION, &OTHER_ACTION];
+    state.actions = vec![&ACTION, &OTHER_ACTION];
     state.org_base = upstream.url.clone();
     state
         .identity
@@ -2536,3 +2537,6 @@ async fn workspace_feed_reports_reply_activity_only_inside_the_authorized_space(
             .is_none()
     );
 }
+
+#[path = "reports.rs"]
+mod reports;

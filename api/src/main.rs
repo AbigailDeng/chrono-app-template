@@ -12,6 +12,7 @@ mod replay;
 mod replay_bridge;
 mod runtime_policy;
 mod store;
+mod tasks;
 
 use axum::{
     extract::{MatchedPath, Request, State},
@@ -74,14 +75,14 @@ struct Application {
     browser: Option<auth::Browser>,
     org_base: url::Url,
     organization_id: Option<String>,
-    actions: &'static [&'static permissions::Action],
+    actions: Vec<&'static permissions::Action>,
     policy_cache: permissions::PolicyCache,
     presence: kameo::actor::ActorRef<presence::Presence>,
     stream_shutdown: tokio::sync::watch::Sender<bool>,
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary a009f79f1d3c4be41b0aa01a689f5a2f04f431cdde6099c942baf6c9ff28a56e Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary cd38da32b4b5ba5694226701d80aad9d3d78bc7983def0224dcca25261e67be5 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the client, stores, actors and registered actions using task_configuration and task_module.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -119,6 +120,22 @@ impl Application {
             }
             OrganizationConfig::InvalidOrganization => return Err("invalid NYXID_ORG_ID".into()),
         }
+        if let Some(m) = &config.modules {
+            if !config_policy::task_configuration(
+                m.tasks,
+                m.approvals,
+                m.costs,
+                organization_id.is_some(),
+            ) {
+                return Err(
+                    "approvals and costs require tasks, and tasks require NYXID_ORG_ID".into(),
+                );
+            }
+        }
+        let mut actions = permissions::ACTIONS.to_vec();
+        if config.tasks_enabled() {
+            actions.push(&permissions::DISCUSSION_REPORT);
+        }
         let store = store::Store::new(env).await?;
         let identity = identity::Verifier::new(env, &store, agent_service.as_ref())?;
         Ok(Arc::new(Self {
@@ -128,7 +145,7 @@ impl Application {
             browser,
             org_base,
             organization_id,
-            actions: permissions::ACTIONS,
+            actions,
             policy_cache: Default::default(),
             presence: presence::Presence::start(),
             stream_shutdown: tokio::sync::watch::Sender::new(false),
@@ -176,7 +193,7 @@ async fn request_latency(request: Request, next: Next) -> Response {
     response
 }
 
-// verus-boundary e84b5ea9f15815844821f71ce8885b97754a008cfd2c67b7093d6cac2ddb21b4 Registers Axum routes, middleware and fixed response headers before handing the application to Summer.
+// verus-boundary eda5946735db11e344ae9595e6851669f8a888a3cdad8ab1ee0708fda47ae892 Registers Axum routes including verified task_module opt-in, middleware and fixed response headers for Summer.
 async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
     // Login and logout must remain reachable even when the old session is invalid.
     let browser = Router::new()
@@ -189,6 +206,11 @@ async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
         .route("/api/auth/nyxid/service", post(auth::service_setup::start))
         .merge(discussions::routes())
         .merge(permissions::routes());
+    let operations = if app.config.tasks_enabled() {
+        operations.merge(tasks::routes())
+    } else {
+        operations
+    };
     let routes = catalog::routes()
         .route("/api/v1/live/connections", get(presence::upgrade))
         .merge(browser)

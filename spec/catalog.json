@@ -57,6 +57,19 @@
       "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4"]
     },
     {
+      "id": "app/organization-reports",
+      "title": "Configure and run organization discussion reports",
+      "behavior": "The published tasks flag enables a local report in the browser and NyxID API. Optional approval and cost details depend on tasks. No action grant is added automatically.",
+      "acceptance": [
+        "Disabled deployments expose no task route, discovery operation or new permission. Enabling tasks requires the deployment organization.",
+        "Browser and proxy requests enforce current grants, ownership and separate reviewer identity. Service accounts need their own scope and explicit grant and cannot review.",
+        "A retry with the same principal, request ID and range returns the retained receipt. Denials carry a request ID. Only one state change commits per transition. Failure, rejection and cancellation have history and no actual usage.",
+        "The owner can run an eligible report once. A successful aggregate counts only organization threads and replies. Optional usage distinguishes the estimate from the completed local report and external fees.",
+        "Studio previews, validates, undoes, resets and exports public configuration only. It never activates tasks or exports credentials or sessions."
+      ],
+      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/5"]
+    },
+    {
       "id": "app/chrono-cd",
       "title": "Deploy with the derived repository’s images and identity",
       "behavior": "Maintainers publish their web and API images, then use chrono-cd to create and update a personal or organization-owned app.",
