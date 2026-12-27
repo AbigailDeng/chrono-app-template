@@ -17,14 +17,16 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 
 | 调用方的要求 | 打开的真实代码 |
 | --- | --- |
-| 外部步骤中断后要查证再继续 | [RecoverableWorkflow 的 `worker` 和 `write_failure`](../../../app-runtime/examples/workflow.rs) 选择 `PauseUntilReconciled`。从 `ordered_batch` 看重启续作。 |
-| 重新领取后必须拒绝旧持有者提交 | [ExclusiveJob 的 `exclusive`](../../../app-runtime/examples/commands.rs) 选择 `PauseWritesOnLostOwnership`。到期或失联时允许停写，接管期间可能重复计算。 |
-| 按访问合并回源，过期公钥不得放行 | [API 的 `Keys::new` 和 `key_set`](../../../api/src/identity.rs) 给 OnDemandRefresh 传 `RejectExpired`。[可重建读示例](../../../app-runtime/examples/refresh.rs) 另演示业务允许的 `ServeLastSuccessUpTo`。 |
+| 外部步骤中断后要查证再继续 | [RecoverableWorkflow 的 `worker` 和 `write_failure`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/workflow.rs) 选择 `PauseUntilReconciled`。从 `ordered_batch` 看重启续作。 |
+| 重新领取后必须拒绝旧持有者提交 | [ExclusiveJob 的 `exclusive`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 选择 `PauseWritesOnLostOwnership`。到期或失联时允许停写，接管期间可能重复计算。 |
+| 按访问合并回源，过期公钥不得放行 | [API 的 `Keys::new` 和 `key_set`](../../../api/src/identity.rs) 给 OnDemandRefresh 传 `RejectExpired`。[可重建读示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/refresh.rs) 另演示业务允许的 `ServeLastSuccessUpTo`。 |
 | 无人访问仍按窗口更新，只需最近完整值 | [PeriodicSnapshot 的 `main` 和 `exercise`](../../../app-runtime/examples/periodic.rs) 选 `SkipIntermediateWithin` 和 `Audience::Always`，由 Summer 注册，首次 GET 前已发布。 |
-| 返回时预订已提交 | [DurableCommand 的 `submit` 和 `synchronous`](../../../app-runtime/examples/commands.rs) 选 `WaitForCommitOrReportUnknown`，确认后返回提交版本。 |
-| 允许先受理预订、稍后查询 | [QueuedCommand 的 `queued` 和 `worker`](../../../app-runtime/examples/commands.rs) 选 `AcceptRedeliveryAndDelayedVisibility`，先给消息 ID。看 `handoff` 对照同一输入的两种回执。 |
+| 返回时预订已提交 | [DurableCommand 的 `submit` 和 `synchronous`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 选 `WaitForCommitOrReportUnknown`，确认后返回提交版本。 |
+| 允许先受理预订、稍后查询 | [QueuedCommand 的 `queued` 和 `worker`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 选 `AcceptRedeliveryAndDelayedVisibility`，先给消息 ID。看 `handoff` 对照同一输入的两种回执。 |
 
 模板的 [API](../../../api/Cargo.toml) 和[示例包](../../../app-runtime/Cargo.toml)是两个独立的 Cargo 使用方。`app-runtime/` 只放 `app-runtime-examples` 的清单、锁文件、示例和指南。Rust 用 `chrono_app_runtime` 导入[公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9)。读实现时先核对两个清单中的 `rev` 和各自锁文件里的提交号，再从该版本的[库入口](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/lib.rs)进入。只启用业务需要的功能，默认使用按需刷新。
+
+库仓四个例子解释枚举、确认、反例和容量。应用接入先看模板 [Summer 看板](../../../app-runtime/examples/periodic.rs)和[异步发货标签](../../../app-runtime/examples/summer_jobs.rs)。看板在第一次 HTTP 请求前就发布结果。发货标签通过组件共享依赖，202 只代表队列已受理，打印结果要另查，确认丢失时先查原凭据。不要把库内的故障注入或压力工具复制到业务 API。
 
 实际运行按[示例说明](../../../app-runtime/README.zh.md#运行和停止)准备隔离服务。逐笔保留的事件不能用只发布最新值的快照代替。把声明与实测分开，验收同时核对提交次数、最终版本和可读时间。
 
@@ -69,7 +71,7 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 
 ## 把 SPEC 的判断落到生产代码
 
-公共库仓维护六种方案的代码、库测试、编译失败反例及按需刷新、定时快照、命令、流程四项严格 Verus 验证。模板负责 API、示例及真实存储行为。升级时先核对固定提交的库仓结果，再验证模板使用方，保留两处回执。
+公共库仓维护六种方案的代码、库测试、编译失败反例及按需刷新、定时快照、命令、流程四项严格 Verus 验证。模板负责 API、Summer 应用演示及其真实存储行为。升级时先核对固定提交的库仓结果，再验证模板使用方，保留两处回执。
 
 为每项 Rust 业务判断找出 HTTP、actor 或恢复任务实际调用的生产函数，把 SPEC 允许的结果和边界写入该函数的 Verus 后置条件。例如，若旧审核结果只有在仓库、候选版本和检查身份全部匹配时才能复用，契约须分别表达这些必要条件。JSON 解码层把观察值交给有契约的函数。将函数纳入已登记的证明根，用项目严格 Verus 操作验证，并记录生产函数名、操作与结果。用行为测试另外核对外部 I/O，例如重启后从 Mongo 找回待办、陈旧事件引发零次外部写入，或缓存到期后的首次 GET 确实回源。[Rust 业务验证](../../../.chrono-harness/USAGE.zh.md#rust-verus)
 

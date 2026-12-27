@@ -94,15 +94,11 @@ check_contract redis replay::tests::redis_replicas_claim_live_assertions_and_rej
 check_contract authenticated auth::tests::redis_proxy_validates_signature_claims_and_single_use
 
 check_contract clients auth::tests::summer_shares_the_configured_clients_without_changing_the_claim_provider
-for example in commands workflow; do
-    case $example in
-        commands) test_name=reservation_with_interruptions ;;
-        workflow) test_name=recover_external_effects ;;
-    esac
-    rc=0
-    runtime_test --example "$example" -- --ignored --exact "$test_name" --show-output >"$run/$example.log" 2>&1 || rc=$?
-    printf '%s\n' "$rc" >"$run/$example.exit"
-    [ "$rc" -eq 0 ] || exit "$rc"
-    grep -Fx "    $test_name" "$run/$example.log"
-    grep -E '^test result: ok[.] 1 passed; 0 failed;' "$run/$example.log"
-done
+# The application demonstrates one HTTP receipt, an interrupted consumer,
+# and recovery of the same effect through the shared Summer components.
+rc=0
+runtime_test --example summer_jobs -- --ignored --exact application_job_recovery --show-output >"$run/summer_jobs.log" 2>&1 || rc=$?
+printf '%s\n' "$rc" >"$run/summer_jobs.exit"
+[ "$rc" -eq 0 ] || exit "$rc"
+grep -Fx '    application_job_recovery' "$run/summer_jobs.log"
+grep -E '^test result: ok[.] 1 passed; 0 failed;' "$run/summer_jobs.log"

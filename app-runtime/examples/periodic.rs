@@ -1,6 +1,6 @@
 //! Run explicitly with --features periodic --example periodic.
 //! One actor per API replica. Shared publication also needs a durable ownership
-//! check at the destination, as in the commands example's exclusive operation.
+//! check at the destination. This board serves one replica's latest view.
 use axum::{http::StatusCode, routing::get, Router};
 use chrono_app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
 use std::{
@@ -123,4 +123,9 @@ async fn exercise(
     let (served, checked) = tokio::join!(server, run);
     served?;
     checked
+}
+
+#[test]
+fn publishes_before_the_first_http_request() -> Result<(), Box<dyn Error>> {
+    main()
 }
