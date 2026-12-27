@@ -295,5 +295,167 @@ async fn application_job_recovery() -> WorkResult {
     let dropped = db.drop().await;
     deleted?;
     dropped?;
-    result??
+    let completed = result?.map_err(|_| "shipping recovery timeout")?;
+    completed?;
+    drain_and_reconcile_unconfirmed_acknowledgements().await
+}
+
+// Lose access to the original stream between a durable print and XACK.
+// RENAME keeps the exact pending entry and consumer group for recovery.
+async fn interrupt_ack(
+    labels: Arc<Labels>,
+    mut conn: MultiplexedConnection,
+    held: &str,
+    during_stop: bool,
+) -> WorkResult {
+    use chrono_kameo_es::messaging::FailureKind;
+    use tokio::sync::Notify;
+    let gate = Arc::new(Notify::new());
+    let stopping = Notify::new();
+    let stop = Notify::new();
+    let mut failures = vec![];
+    let stream = labels.stream.clone();
+    let worker = Consumer {
+        group: GROUP,
+        consumer: "interrupted",
+        min_idle: IDLE,
+        max_in_flight: NonZeroUsize::MIN,
+    };
+    let callback_done = Arc::new(Notify::new());
+    let done = callback_done.clone();
+    let before = pending(&mut conn, &stream).await?.ids.len();
+    let losing = labels.queue.consume(
+        worker,
+        async {
+            stop.notified().await;
+            stopping.notify_one();
+        },
+        |job| {
+            let labels = labels.clone();
+            let gate = gate.clone();
+            let done = done.clone();
+            async move {
+                deliver(labels, job).await?;
+                done.notify_one();
+                gate.notified().await;
+                Ok(())
+            }
+        },
+        |failure| failures.push(failure),
+    );
+    let interrupt = async {
+        callback_done.notified().await;
+        if during_stop {
+            stop.notify_one();
+            stopping.notified().await;
+        }
+        redis::cmd("RENAMENX")
+            .arg(&stream)
+            .arg(held)
+            .query_async::<bool>(&mut conn)
+            .await
+            .map(|renamed| assert!(renamed))?;
+        gate.notify_one();
+        Ok::<_, chrono_app_runtime::summer::WorkError>(())
+    };
+    let (result, interrupted) = tokio::join!(losing, interrupt);
+    interrupted?;
+    assert_eq!(result.is_ok(), during_stop);
+    assert_eq!(failures.len(), 1);
+    assert!(matches!(failures[0].reason, FailureKind::Acknowledge));
+    let retained = pending(&mut conn, held).await?;
+    assert_eq!(retained.ids.len(), before + 1);
+    assert!(retained.ids.iter().any(|row| row.id == failures[0].id));
+    assert!(
+        redis::cmd("RENAMENX")
+            .arg(held)
+            .arg(&stream)
+            .query_async::<bool>(&mut conn)
+            .await?
+    );
+    println!(
+        "stopping={during_stop} ack=failed retained={} read_failure={}",
+        retained.ids.len(),
+        result.is_err()
+    );
+    Ok(())
+}
+
+async fn drain_and_reconcile_unconfirmed_acknowledgements() -> WorkResult {
+    let url = env::var("TEST_REDIS_URL")?;
+    let mut opts = ClientOptions::parse(env::var("TEST_MONGODB_URI")?).await?;
+    let mut events = observe(&mut opts);
+    let db = mongodb::Client::with_options(opts)?
+        .database(&format!("drain_{}", ObjectId::new().to_hex()));
+    let tenant = "batch";
+    let mut conn = redis::Client::open(url.as_str())?
+        .get_multiplexed_async_connection()
+        .await?;
+    let labels = Arc::new(Labels::connect(&db, tenant, &url, false).await?);
+    let stream = labels.stream.clone();
+    let held = format!("{stream}:retained");
+    let keys = [stream.clone(), held.clone()];
+    let mut cleanup = conn.clone();
+    let test_db = db.clone();
+    let run = async move {
+        labels.prepare().await?;
+        for key in 1..=32 {
+            let (_, Json(receipt)) =
+                submit(Component(labels.clone()), Path(Shipment::new(key).unwrap()))
+                    .await
+                    .map_err(|_| "admission failed")?;
+            assert_eq!(receipt["shipment"], key);
+        }
+        for during_stop in [true, false] {
+            interrupt_ack(labels.clone(), conn.clone(), &held, during_stop).await?;
+        }
+        // The replacement must respect the original nonzero idle threshold.
+        tokio::time::sleep(IDLE).await;
+        let start_at = std::time::Instant::now();
+        let replacement = Labels::connect(&test_db, tenant, &url, false).await?;
+        let (_, mut running) = start(replacement).await?;
+        let ready = start_at.elapsed();
+        events.wait_for(|e| e == "32/Completed").await?;
+        let elapsed = start_at.elapsed();
+        let stopping = std::time::Instant::now();
+        running.shutdown().await?;
+        let stopped = stopping.elapsed();
+        assert_eq!(pending(&mut conn, &stream).await?.ids.len(), 0);
+        assert_eq!(labels.printer.count_documents(doc! {}).await?, 32);
+        assert_eq!(
+            labels
+                .printer
+                .count_documents(doc! {"shipment":"1"})
+                .await?,
+            1
+        );
+        assert_eq!(
+            labels
+                .printer
+                .count_documents(doc! {"shipment":"2"})
+                .await?,
+            1
+        );
+        for key in 1..=32 {
+            assert_eq!(
+                labels.workflow.progress(&key.to_string()).await?.phase,
+                Phase::Completed
+            );
+        }
+        println!(
+            "backlog=32 effects=32 pending=0 ready_us={} completed_us={} stop_us={}",
+            ready.as_micros(),
+            elapsed.as_micros(),
+            stopped.as_micros()
+        );
+        WorkResult::Ok(())
+    };
+    let result = tokio::spawn(tokio::time::timeout(Duration::from_secs(40), run)).await;
+    let deleted = redis::cmd("DEL")
+        .arg(&keys)
+        .query_async::<u64>(&mut cleanup)
+        .await;
+    db.drop().await?;
+    deleted?;
+    result?.map_err(|_| "reclaim timeout")?
 }

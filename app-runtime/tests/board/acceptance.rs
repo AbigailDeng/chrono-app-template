@@ -79,3 +79,70 @@ async fn failed_initial_load_never_serves_a_cold_view() -> WorkResult {
     assert!(app.try_get_component::<View>()?.get().is_none());
     Ok(())
 }
+
+#[tokio::test]
+async fn in_flight_request_finishes_after_worker_failure_stops_admission() -> WorkResult {
+    timeout(Duration::from_secs(6), async {
+        let app = mount(|| async { Some(7) }).await?;
+        let running = Running::start(&app, LIMIT, LIMIT).await?;
+        let board = app
+            .try_get_component::<View>()?
+            .get()
+            .unwrap()
+            .upgrade()
+            .unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let addr = listener.local_addr()?;
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let start = entered.clone();
+        let end = release.clone();
+        let routes = Router::new().route(
+            "/",
+            get(move || async move {
+                start.notify_one();
+                end.notified().await;
+                "finished"
+            }),
+        );
+        let (wait_for_signal, stopped_waiting) = oneshot::channel::<()>();
+        let server = host::serve(listener, routes, running, async move {
+            let _owner = wait_for_signal;
+            std::future::pending().await
+        });
+        let client = async {
+            let mut conn = TcpStream::connect(addr).await?;
+            conn.write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                .await?;
+            entered.notified().await;
+            board.shutdown().await;
+            // A connection that raced with shutdown may finish the TCP handshake.
+            // It must never run an additional handler after the listener closes.
+            assert!(stopped_waiting.await.is_err());
+            if let Ok(mut late) = TcpStream::connect(addr).await {
+                let mut reply = Vec::new();
+                if late
+                    .write_all(b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+                    .await
+                    .is_ok()
+                {
+                    let result =
+                        timeout(Duration::from_secs(1), late.read_to_end(&mut reply)).await?;
+                    assert!(result.is_err() || reply.is_empty(), "{reply:?}");
+                }
+            }
+            release.notify_one();
+            let mut body = String::new();
+            conn.read_to_string(&mut body).await?;
+            assert!(body.starts_with("HTTP/1.1 200 ") && body.ends_with("finished"));
+            Ok::<_, WorkError>(())
+        };
+        let (stopped, response) = tokio::join!(server, client);
+        response?;
+        let err = stopped.unwrap_err().to_string();
+        assert!(err.contains("board exited"), "{err}");
+        assert!(TcpStream::connect(addr).await.is_err());
+        Ok(())
+    })
+    .await?
+}
