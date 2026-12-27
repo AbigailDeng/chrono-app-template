@@ -105,3 +105,23 @@ for problem in owner socket kubeconfig digest context endpoint label uid empty n
     [ "$rc" = 2 ] || { echo "Preflight missed $problem" >&2; exit 1; }
 done
 printf 'Lab target checks passed.\n'
+
+# The API can keep Ready=True across a VM stop. Require two new heartbeats
+# per node. Unrelated events, stale lease deletion and EOF cannot satisfy it.
+kubectl() {
+    [ "$*" = 'get leases -n kube-node-lease --watch-only --output-watch-events --request-timeout=180s -o jsonpath={.type} {.object.metadata.name}{"\n"}' ] || return 99
+    for round in 1 2; do
+        for id in server-0 agent-0 agent-1 agent-2; do
+            if [ "$id" = agent-2 ] && [ "$round" = 2 ] && [ "$scenario" = stale ]; then
+                printf 'DELETED k3d-chrono-app-lab-agent-2\nMODIFIED other\n'
+            else
+                printf 'MODIFIED k3d-chrono-app-lab-%s\n' "$id"
+            fi
+        done
+    done
+}
+scenario=stale
+if wait_for_heartbeats; then exit 1; fi
+scenario=live
+wait_for_heartbeats
+printf 'Fresh node heartbeat checks passed.\n'
