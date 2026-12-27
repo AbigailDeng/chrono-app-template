@@ -1,6 +1,6 @@
 //! Run with TEST_MONGODB_URI set to a disposable local MongoDB. Only the randomly
 //! named database created here is touched. The external service is in memory.
-use app_runtime::workflow::{
+use chrono_app_runtime::workflow::{
     Effect, Evidence, Operation, Phase, Progress, RecoverableWorkflow, WorkflowTradeoff,
 };
 use mongodb::{

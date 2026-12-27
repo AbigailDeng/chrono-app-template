@@ -3,12 +3,10 @@ WORKDIR /build/api
 COPY locales.json ../
 COPY api/Cargo.toml api/Cargo.lock ./
 COPY api/src ./src
-COPY app-runtime/Cargo.toml ../app-runtime/
-COPY app-runtime/src ../app-runtime/src
 ARG LAB_CA=0
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/build/api/target,sharing=locked \
-    touch src/main.rs ../app-runtime/src/lib.rs && \
+    touch src/main.rs && \
     case "$LAB_CA" in 0) set -- ;; 1) set -- --features lab-ca ;; *) exit 2 ;; esac && \
     cargo build --release --locked "$@" && cp target/release/chrono-app-api /out-api
 

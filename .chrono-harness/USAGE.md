@@ -77,7 +77,9 @@ For every Rust business decision, identify the outcomes its caller can observe o
 
 Bind the production source to its proof root and test plan in `.chrono-harness/FILEMAP.json`. Register the Verus operation with `--no-cheating` and `--no-external-by-default` in `.chrono-harness/projects.json` and schedule it in the production project or script’s test plan. Reuse an existing operation when its proof root covers the function. Run `mise exec -- chrono-harness check` on the committed candidate. Report each changed production function, the business outcome it guarantees, its verification operation and the observed passing result.
 
-The [runtime](../app-runtime/README.md) and [lab load generator](../docs/reliability-lab.md) use `app-runtime` and `lab-load` scopes. `mise run app-dev lab-selftest` checks command boundaries offline. Run live writes only in the dedicated lab.
+The public [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) repository owns the library sources, tests, compile-fail cases and four strict Verus checks covering refresh, periodic snapshots, commands and workflows. This template tests the [API caller](../api/src/identity.rs) and the [app-runtime-examples package](../app-runtime/README.md) against the same pinned Git revision. The examples exercise storage and recovery. When updating the dependency, check both consumers’ manifests and lockfiles and verify the library’s own results at that revision.
+
+The [lab load generator](../docs/reliability-lab.md) uses the `lab-load` scope. `mise run app-dev lab-selftest` checks command boundaries offline. Run live writes only in the dedicated lab.
 
 The API and deployment test plans invoke the installed `chrono-judge-registration rust-contracts .chrono-harness/config.json` with the `api` and `deploy-spec` unit arguments respectively. Changes to project, plan or file registrations select `validate.rust-contract-inventory` for the complete inventory. When adding a Rust production unit, schedule its scoped contract check in its normal test plan and register the matching test edges for its production source files.
 

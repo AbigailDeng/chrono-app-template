@@ -22,13 +22,11 @@ on:
 permissions:
   contents: read
 jobs:
-  check-api:
-    outputs:
-      artifact: ${{ steps.archive.outputs.artifact-id }}
-      digest: ${{ steps.build.outputs.digest }}
+  check-runtime:
+    if: inputs.runtime
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    services:
+    services: &stores
       redis:
         image: redis:8.6.2-alpine
         ports:
@@ -42,31 +40,53 @@ jobs:
           --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
           --health-interval 5s --health-retries 12 --health-timeout 3s
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - &rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.97.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          workspaces: |
-            api
-            app-runtime
-      - name: Enable Redis append-only persistence
+          workspaces: app-runtime
+      - &redis-aof
+        name: Enable Redis append-only persistence
         run: docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET appendonly yes appendfsync always
       - name: Check runtime contracts and exercise Redis and MongoDB
-        if: inputs.runtime
         working-directory: app-runtime
         env:
           TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/
           TEST_MONGODB_URI: mongodb://127.0.0.1:${{ job.services.mongodb.ports['27017'] }}
         run: |
+          runtime_source() {
+            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" |
+              jq -er '[.packages[].dependencies[] | select(.name == "chrono-app-runtime") | .source] | select(length == 1) | .[0] | select(test("^git\\+https://github.com/ChronoAIProject/chrono-app-runtime\\?rev=[0-9a-f]{40}$"))'
+          }
+          example_source=$(runtime_source Cargo.toml)
+          api_source=$(runtime_source ../api/Cargo.toml)
+          test "$example_source" = "$api_source"
           cargo fmt --check
           cargo clippy --locked --all-features --all-targets -- -D warnings
           cargo test --locked --all-features
           cargo test --locked --all-features -- --ignored
+  check-api:
+    if: inputs.tests || inputs.image
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      digest: ${{ steps.build.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services: *stores
+    steps:
+      - *checkout
+      - *rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: api
+      - *redis-aof
       - name: Check and test the Rust API
         if: inputs.tests
         working-directory: api

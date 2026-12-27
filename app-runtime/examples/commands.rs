@@ -8,7 +8,7 @@
 //! In production derive tenant from the authenticated principal. Give the
 //! publisher only its command stream, the writer the journal and notification
 //! stream, and the query service read-only access to the projection.
-use app_runtime::{
+use chrono_app_runtime::{
     command_policy::Decision,
     commands::{
         Committed, DurableCommand, DurableWriter, ExclusiveJob, History, QueuedCommand, Request,
@@ -628,7 +628,7 @@ async fn reservation_with_interruptions() -> StoreResult<()> {
 
 #[test]
 fn a_retry_is_not_a_second_transition() {
-    use app_runtime::command_policy::decide;
+    use chrono_app_runtime::command_policy::decide;
     use Decision::*;
     assert_eq!(decide(0, 0, None), Append);
     assert_eq!(decide(2, 0, Some((1, true))), Replay(1));

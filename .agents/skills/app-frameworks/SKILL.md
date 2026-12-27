@@ -1,6 +1,6 @@
 ---
 name: app-frameworks
-description: 分析应用需求、设计架构或接入定时、异步、幂等和独占操作时使用。按业务回执选择现有 API、app-runtime 六种方案或 chrono-kameo-es 原生能力。
+description: 分析应用需求、设计架构或接入定时、异步、幂等和独占操作时使用。按业务回执选择现有 API、chrono-app-runtime 六种方案或 chrono-kameo-es 原生能力。
 ---
 
 # 在模板中接入应用功能
@@ -24,13 +24,15 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 | 返回时预订已提交 | [DurableCommand 的 `submit` 和 `synchronous`](../../../app-runtime/examples/commands.rs) 选 `WaitForCommitOrReportUnknown`，确认后返回提交版本。 |
 | 允许先受理预订、稍后查询 | [QueuedCommand 的 `queued` 和 `worker`](../../../app-runtime/examples/commands.rs) 选 `AcceptRedeliveryAndDelayedVisibility`，先给消息 ID。看 `handoff` 对照同一输入的两种回执。 |
 
+模板的 [API](../../../api/Cargo.toml) 和[示例包](../../../app-runtime/Cargo.toml)是两个独立的 Cargo 使用方。`app-runtime/` 只放 `app-runtime-examples` 的清单、锁文件、示例和指南。Rust 用 `chrono_app_runtime` 导入[公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9)。读实现时先核对两个清单中的 `rev` 和各自锁文件里的提交号，再从该版本的[库入口](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/lib.rs)进入。只启用业务需要的功能，默认使用按需刷新。
+
 实际运行按[示例说明](../../../app-runtime/README.zh.md#运行和停止)准备隔离服务。逐笔保留的事件不能用只发布最新值的快照代替。把声明与实测分开，验收同时核对提交次数、最终版本和可读时间。
 
 ## 新建与更新
 
-新建应用默认启用 **Summer、MongoDB 和 Redis**。[首次托管创建](../../../infra/chrono-cd/src/release.rs)需 `redis.enabled`、可用配额和就绪实例。[API 连接](../../../api/src/store.rs)支持 `REDIS_CA_FILE`，但 v0.7.0 的 [RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 只接收 URL 和流键。需要专用 CA 或无法确认刷盘、保留和切主条件时，保留原处理路径，不承诺可靠入队，不关闭 TLS 验证。
+新建应用默认启用 **Summer、MongoDB 和 Redis**。[首次托管创建](../../../infra/chrono-cd/src/release.rs)需 `redis.enabled`、可用配额和就绪实例。[API 连接](../../../api/src/store.rs)支持 `REDIS_CA_FILE`，但 chrono-kameo-es v0.7.0 的 [RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 只接收 URL 和流键。需要专用 CA 或无法确认刷盘、保留和切主条件时，保留原处理路径，不承诺可靠入队，不关闭 TLS 验证。
 
-更新旧应用按[零采用、单模块切换和回退](../../../app-runtime/README.zh.md#新建更新和撤回)走。先保留原配置、存储绑定、消费者和业务代码，仅分发库与示例。原来只用 MongoDB 的应用仍可继续运行。只切目标模块，其他模块用原输入复验。回退前停收、排空并核对原回执和未决结果。新增 Redis 连接不会自动切换[一次性断言的存储](../../../api/src/replay.rs)。
+更新旧应用按[零采用、单模块切换和回退](../../../app-runtime/README.zh.md#新建更新和回退)走。零采用可以保留原代码、清单、锁文件、存储绑定、消费者和镜像。已采用[模板 #297](https://github.com/ChronoAIProject/chrono-app-template/pull/297) 中的本地库时，先在独立检出试用新示例，保留旧 API 仍需的目录。选择切换时只改目标调用、对应依赖和锁文件，按旧配置复验未切换模块。回退前停收、排空并核对原回执和未决结果。新增 Redis 连接不会自动切换[一次性断言的存储](../../../api/src/replay.rs)。
 
 ## 从需求到可验收的架构
 
@@ -42,7 +44,7 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 
 ## 逐项分析 chrono-kameo-es 的 DEMO
 
-从宿主 [API 锁文件](../../../api/Cargo.lock) 和 [运行库锁文件](../../../app-runtime/Cargo.lock) 核对来源。模板的两个锁均指向 v0.7.0 的 `9102cd16f0f6a793662aabfd758453daec76dc47`。旧应用按自己的锁和既有绑定核对，不能直接套用新版消息协议。前端另查 `web/package-lock.json`。
+从宿主 [API 锁文件](../../../api/Cargo.lock) 和 [示例锁文件](../../../app-runtime/Cargo.lock) 核对来源。两个锁中的 `chrono-kameo-es` 均指向 v0.7.0 的 `9102cd16f0f6a793662aabfd758453daec76dc47`。旧应用按自己的锁和既有绑定核对，不能直接套用新版消息协议。前端另查 `web/package-lock.json`。
 
 在依赖仓的固定提交按[运行条件和场景白名单](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md)复现。无参 `cargo run --locked --example order` 无需数据库。`cargo run --locked --example order_cluster -- tournament` 需要带专用库名的 `MONGODB_URI`，`realtime` 还要提供 `REDIS_URL`。先查[订单分派](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/support/business_policy.rs)和[集群子命令](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order_cluster.rs)，再沿对应入口读到以下结果。
 
@@ -60,12 +62,14 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 
 ## 框架接入位置
 
-- [API 主入口](../../../api/src/main.rs) 通过 Summer 的 `add_component` 登记共享实例，在现有 Axum 路由核对身份、HTTP 状态和 OpenAPI。复用 [MongoDB 连接与索引初始化](../../../api/src/store.rs)。普通条件写看[讨论](../../../api/src/discussions.rs)，一次性领取看 [ReplayGuard](../../../api/src/replay.rs)，第二次领取必须拒绝。
+- [API 主入口](../../../api/src/main.rs) 通过 Summer 的 `add_component` 登记共享实例，在现有 Axum 路由核对身份、HTTP 状态和 OpenAPI。复用 [MongoDB 连接与索引初始化](../../../api/src/store.rs)。[讨论](../../../api/src/discussions.rs)按已读可见性保护写入。同版编辑只允许一次成功时看[权限的 `Policy::save`](../../../api/src/permissions.rs)。一次性领取看 [ReplayGuard](../../../api/src/replay.rs)，第二次领取必须拒绝。
 - 只需独立的版本化查询文档时，查[MongoCrud](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/crud.md)和[MongoProjection](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/projection.rs)。用最低版本读取、乱序更新和漏通知补建验证结果。固定版本缓存按权限域与版本隔离，按业务期限失效，核对冷读、热读和回源次数。
 - [在线连接](../../../api/src/presence.rs) 用 Kameo 和 Tokio `watch` 发布当前值，重连先读最新快照。页面可见性、跨标签协调和卸载取消由 [Web 客户端](../../../web/src/LiveConnections.tsx) 所在的前端处理。只需限制并发时用原生信号量与超时，阻塞计算隔离执行，取消时归还许可。指标与日志沿用宿主的关停期限。
-- 例如每十分钟更新本机榜单，参照[定时示例](../../../app-runtime/examples/periodic.rs)传入周期、允许的最大年龄、时钟与加载器。业务只要求有人订阅才更新时才选 `Audience::WhileSubscribed`。验收包括冷启动、时钟回拨、无人访问、慢加载、恢复与 `shutdown().await`。见[定时测试](../../../app-runtime/tests/periodic.rs)和[架构与数据](../../../docs/architecture.zh.md#business-design)。
+- 例如每十分钟更新本机榜单，参照[定时示例](../../../app-runtime/examples/periodic.rs)传入周期、允许的最大年龄、时钟与加载器。业务只要求有人订阅才更新时才选 `Audience::WhileSubscribed`。验收包括冷启动、时钟回拨、无人访问、慢加载、恢复与 `shutdown().await`。需要逐个核对变化对象时调用 `board.invalidate(Change::Key(key)).await`，收到确认只代表登记了变更。见[定时测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/tests/periodic.rs)和[架构与数据](../../../docs/architecture.zh.md#business-design)。
 
 ## 把 SPEC 的判断落到生产代码
+
+公共库仓维护六种方案的代码、库测试、编译失败反例及按需刷新、定时快照、命令、流程四项严格 Verus 验证。模板负责 API、示例及真实存储行为。升级时先核对固定提交的库仓结果，再验证模板使用方，保留两处回执。
 
 为每项 Rust 业务判断找出 HTTP、actor 或恢复任务实际调用的生产函数，把 SPEC 允许的结果和边界写入该函数的 Verus 后置条件。例如，若旧审核结果只有在仓库、候选版本和检查身份全部匹配时才能复用，契约须分别表达这些必要条件。JSON 解码层把观察值交给有契约的函数。将函数纳入已登记的证明根，用项目严格 Verus 操作验证，并记录生产函数名、操作与结果。用行为测试另外核对外部 I/O，例如重启后从 Mongo 找回待办、陈旧事件引发零次外部写入，或缓存到期后的首次 GET 确实回源。[Rust 业务验证](../../../.chrono-harness/USAGE.zh.md#rust-verus)
 

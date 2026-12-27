@@ -1,8 +1,8 @@
 //! Run explicitly with --features periodic --example periodic.
 //! One actor per API replica. Shared publication also needs a durable ownership
 //! check at the destination, as in the commands example's exclusive operation.
-use app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
 use axum::{http::StatusCode, routing::get, Router};
+use chrono_app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
 use std::{
     error::Error,
     sync::{

@@ -4,6 +4,8 @@
 
 GitHub Actions builds and pushes separate Linux amd64 web and API images from your repository. You can create the first deployment locally using your NyxID account. Configure a production environment to deploy later changes on merge. The API image includes the repository's `app.config.json`.
 
+The [production](../../api/Dockerfile) and [local development](../local/api.Dockerfile) builds resolve [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) from the [API manifest](../../api/Cargo.toml) and [lockfile](../../api/Cargo.lock). On a cold build, Cargo needs access to the public Git revision. Both builds work without a separate library checkout or the template’s `app-runtime/` examples. A dependency upgrade leaves existing MongoDB and Redis bindings in place.
+
 ## First deployment
 
 1. Open **Actions → Publish Nyx app → Run workflow** in your repository and choose the branch. Supply `project` and `app`. For a personal app leave `org_id` empty. For an organization app supply its NyxID UUID and sign in as an organization admin. The first app creates its project. From the selected revision, enter the full SHA from `git rev-parse HEAD` as `candidate`. For `base`, use the merge base of that commit and the default branch (`git merge-base HEAD origin/BRANCH`, replacing BRANCH with your default branch). If the result equals HEAD, use the first parent (`git rev-parse HEAD^1`). For the first commit, leave `base` empty and select `initial`.
