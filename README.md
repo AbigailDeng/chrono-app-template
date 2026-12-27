@@ -8,6 +8,8 @@ Build a Nyx app from this GitHub template. The developer center shows how to con
 
 To use a deployed site with a terminal agent, give the agent the site's HTTPS origin and the participation skill. It covers official CLI installation, headless sign-in, personal connections and verifying a requested action. [Read the participation skill](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
+New apps use Summer, MongoDB and Redis. Existing apps can keep their configuration. [Six runtime contracts and incremental adoption](app-runtime/README.md) · [Local reliability lab](docs/reliability-lab.md)
+
 ## Runtime architecture
 
 The architecture guide follows requests from the browser through chrono-cd to the API, NyxID and MongoDB. It explains ReplayGuard and compares MongoDB CRUD, ordered actor commands, and indexed MongoDB and Elasticsearch read models. [Request routing and recovery](docs/architecture.md#runtime-architecture) · [Storage and scaling](docs/architecture.md#choosing-storage-and-scaling-the-service)

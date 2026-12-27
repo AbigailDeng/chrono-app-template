@@ -75,6 +75,8 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref :current: --answers
 
 在 `.chrono-harness/FILEMAP.json` 将生产源码绑定到证明根及其测试计划，在 `.chrono-harness/projects.json` 登记带 `--no-cheating` 和 `--no-external-by-default` 的 Verus 操作，并在该生产项目或脚本的测试计划中调度它。已有证明根覆盖该函数时可复用同一操作。对已提交的候选运行 `mise exec -- chrono-harness check`。交付时给出变更的生产函数、它保证的业务结果、对应的操作及实际通过的验证结果。
 
+[运行库](../app-runtime/README.zh.md)和[实验发压工具](../docs/reliability-lab.zh.md)分别使用 `app-runtime` 和 `lab-load` 作用域。实验脚本的命令边界用 `mise run app-dev lab-selftest` 离线验证。真实服务的写入只在独立实验环境运行。
+
 API 和部署规范的测试计划分别用已安装的 `chrono-judge-registration rust-contracts .chrono-harness/config.json api` 和 `deploy-spec` 作用域检查生产函数。变更项目、测试计划或文件登记时，`validate.rust-contract-inventory` 会核对完整登记。新增 Rust 生产单元时，在其正常测试计划中登记该单元的契约检查，并为其生产源码登记相应的测试边。
 
 看到 `missing a production Verus ensures contract` 时，从诊断中的文件、行号和函数名找到判断。可以在生产函数上使用 `#[cfg_attr(verus_keep_ghost, verus_spec(...))]`，也可以在 `verus! { ... }` 中直接写 `ensures`。看到 `register the production source` 时，核对该函数所在源码、证明根、Verus 操作及测试计划之间的登记关系。

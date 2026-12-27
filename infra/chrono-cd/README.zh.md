@@ -18,6 +18,10 @@
 
 所有 API 副本共用同一 Redis 或 MongoDB 存储领取一次性断言。现有部署先发布双写过渡镜像，核实所有 API Pod 已使用该摘要，等待旧断言过期，再发布独立键镜像。回滚时沿用相同的过渡摘要和有效期窗口。[升级与回滚步骤](../../api/README.zh.md#断言状态恢复)
 
+## Redis
+
+首次创建需 `redis.enabled`、实例配额和平台容量。清单使用 `noeviction`，API 绑定 `REDIS_URL` 和 `REDIS_CA_FILE`。创建受拒先核对权限或配额。实例未就绪时核对 `addons.redis.state` 并使用原 generation 只读复验。禁止为更新重建资源。连接成功无法证明支持可靠队列。启用前见[取舍和恢复](../../app-runtime/README.zh.md)。
+
 ## MongoDB
 
 首次创建的规格自动申请 `mongodb` 托管插件。chrono-cd 为该应用开通独立数据库和只能访问该库的用户，将连接 URI 和库名通过 `MONGODB_URI`、`MONGODB_DATABASE` 注入 API 容器。网页通过 HTTP 访问 API。GitHub 无需保存数据库连接凭据。
