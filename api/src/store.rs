@@ -7,7 +7,44 @@ use mongodb::{
     },
     Client, Collection, Database, IndexModel,
 };
+use redis::{
+    aio::{ConnectionManager, ConnectionManagerConfig},
+    Client as RedisClient,
+};
 use tokio::sync::OnceCell;
+
+// verus-boundary eae17817fdf5fa6dddb2af657c3064cb9bfad23dd1bbbe55522e616bf5e8d993 Opens the configured Redis TLS client and builds a bounded, lazy connection manager shared by the site's Redis consumers.
+fn redis_connection(
+    url: &str,
+    ca_file: Option<&str>,
+    timeout: Duration,
+) -> redis::RedisResult<ConnectionManager> {
+    let client = match ca_file {
+        Some(path) => RedisClient::build_with_tls(
+            url,
+            redis::TlsCertificates {
+                client_tls: None,
+                root_cert: Some(std::fs::read(path)?),
+            },
+        )?,
+        None => RedisClient::open(url)?,
+    };
+    if matches!(
+        client.get_connection_info().addr(),
+        redis::ConnectionAddr::TcpTls { insecure: true, .. }
+    ) {
+        return Err((
+            redis::ErrorKind::InvalidClientConfig,
+            "Redis TLS certificate verification is required",
+        )
+            .into());
+    }
+    let config = ConnectionManagerConfig::new()
+        .set_connection_timeout(Some(timeout))
+        .set_response_timeout(Some(timeout))
+        .set_number_of_retries(0);
+    ConnectionManager::new_lazy_with_config(client, config)
+}
 
 // verus-boundary d89b448e858773aeda92112d59bda7623a872c412bbb974abd83fda22217d273 Decodes the MongoDB duplicate-key code from the driver's command and write error variants.
 pub(crate) fn duplicate_key(error: &mongodb::error::Error) -> bool {
@@ -20,6 +57,7 @@ pub(crate) fn duplicate_key(error: &mongodb::error::Error) -> bool {
 
 pub struct Store {
     pub db: Database,
+    pub redis: Option<ConnectionManager>,
     threads: OnceCell<Collection<Document>>,
     grants: OnceCell<Collection<Document>>,
 }
@@ -38,7 +76,7 @@ impl Store {
                 .build(),
         )
     }
-    // verus-boundary 45b06355e57e2b63030db1cde6d78957efd1e8c4119ec3e7f77cd0a4bfcebed3 Parses MongoDB options, configures the driver and uses configured_database to select the explicit or URI database before applying the app default.
+    // verus-boundary 419be25d91731808b549dd54136d110569756c77d86b48fc0b3c3ff73d23d07b Parses MongoDB options, configures the driver and uses configured_database to select the explicit or URI database before applying the app default. Builds the lazy Redis manager selected by redis_endpoint.
     pub async fn new(env: &Settings) -> std::result::Result<Self, Box<dyn Error>> {
         let mut opts = ClientOptions::parse(
             env.get("MONGODB_URI")
@@ -55,8 +93,23 @@ impl Store {
             .map(|name| client.database(name));
         let db = crate::runtime_policy::configured_database(configured, client.default_database())
             .unwrap_or_else(|| client.database("chrono_app"));
+        let redis = runtime_policy::redis_endpoint(
+            env.get("REDIS_URL").map(String::as_str),
+            env.get("EVENT_STORE_PROVIDER")
+                .is_some_and(|provider| provider == "redis"),
+            "redis://127.0.0.1:26379/",
+        )
+        .map(|url| {
+            redis_connection(
+                url,
+                env.get("REDIS_CA_FILE").map(String::as_str),
+                Duration::from_secs(4),
+            )
+        })
+        .transpose()?;
         Ok(Self {
             db,
+            redis,
             threads: OnceCell::new(),
             grants: OnceCell::new(),
         })

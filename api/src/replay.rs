@@ -5,10 +5,6 @@ use mongodb::{
     options::{IndexOptions, ReturnDocument},
     Collection, IndexModel,
 };
-use redis::{
-    aio::{ConnectionManager, ConnectionManagerConfig},
-    Client,
-};
 use tokio::sync::OnceCell;
 
 struct MongoClaims {
@@ -91,39 +87,6 @@ if redis.call('SET', KEYS[1], '1', 'NX', 'EXAT', ARGV[1]) then return 1 end
 return 0
 "#;
 
-// verus-boundary ad9b62787168e54fb1ea60f051dc945944d27df2d98b6bf9202c2439dacf3bb6 Opens the configured Redis TLS client and builds a bounded, lazy connection manager shared by the site's Redis consumers.
-fn redis_connection(
-    url: &str,
-    ca_file: Option<&str>,
-    timeout: Duration,
-) -> redis::RedisResult<ConnectionManager> {
-    let client = match ca_file {
-        Some(path) => Client::build_with_tls(
-            url,
-            redis::TlsCertificates {
-                client_tls: None,
-                root_cert: Some(std::fs::read(path)?),
-            },
-        )?,
-        None => Client::open(url)?,
-    };
-    if matches!(
-        client.get_connection_info().addr(),
-        redis::ConnectionAddr::TcpTls { insecure: true, .. }
-    ) {
-        return Err((
-            redis::ErrorKind::InvalidClientConfig,
-            "Redis TLS certificate verification is required",
-        )
-            .into());
-    }
-    let config = ConnectionManagerConfig::new()
-        .set_connection_timeout(Some(timeout))
-        .set_response_timeout(Some(timeout))
-        .set_number_of_retries(0);
-    ConnectionManager::new_lazy_with_config(client, config)
-}
-
 struct RedisClaims {
     connection: redis::aio::ConnectionManager,
     database: String,
@@ -142,18 +105,15 @@ pub struct ReplayGuard {
 }
 
 impl ReplayGuard {
-    // verus-boundary 0779e15eec2777ff3542b8a4d8e36f353abbd8ba7e6aa93047634e5b640eea6b Parses the provider and replica acknowledgements, opens the selected MongoDB or Redis client and its journaled provider binding.
+    // verus-boundary 2ed72bcef3a67603d4a002b864fa36c7296fda1461ea9d8413b506559e70dfe2 Parses the provider and replica acknowledgements, reuses the selected MongoDB or Redis client and its journaled provider binding.
     pub fn new(store: &store::Store, env: &Settings) -> std::result::Result<Self, Box<dyn Error>> {
         let backend = match env.get("EVENT_STORE_PROVIDER").map(String::as_str) {
             None | Some("mongo") => Backend::Mongo(MongoClaims::new(store)),
             Some("redis") => {
-                let url = env.get("REDIS_URL");
-                let connection = redis_connection(
-                    url.map(String::as_str)
-                        .unwrap_or("redis://127.0.0.1:26379/"),
-                    env.get("REDIS_CA_FILE").map(String::as_str),
-                    Duration::from_secs(4),
-                )?;
+                let connection = store
+                    .redis
+                    .clone()
+                    .ok_or("Redis provider requires an endpoint")?;
                 Backend::Redis(RedisClaims {
                     connection,
                     database: store.db.name().to_owned(),

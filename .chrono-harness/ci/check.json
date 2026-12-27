@@ -32,6 +32,12 @@
     "registration_config": ".chrono-harness/config.json",
     "facts_config": ".chrono-harness/config.json",
     "units": {
+      "app-runtime": {
+        "tests": [
+          "test:app-runtime-tests"
+        ],
+        "report_path": ".chrono-harness/state/app-runtime/check.json"
+      },
       "api": {
         "tests": [
           "test:api-tests"

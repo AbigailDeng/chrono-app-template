@@ -41,6 +41,8 @@ jobs:
     outputs:
       web: ${{ steps.delta.outputs.web }}
       api: ${{ steps.delta.outputs.api }}
+      runtime-tests: ${{ steps.delta.outputs.runtime-tests }}
+      api-tests: ${{ steps.delta.outputs.api-tests }}
       api-image: ${{ steps.delta.outputs.api-image }}
       spec: ${{ steps.delta.outputs.spec }}
       publish: ${{ steps.delta.outputs.publish }}
@@ -67,6 +69,7 @@ jobs:
           web=true
           api=true
           api_tests=false
+          runtime_tests=true
           spec=true
           publish=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
@@ -105,6 +108,7 @@ jobs:
               web=$(jq -r .web <<< "$selected")
               api=$(jq -r .api <<< "$selected")
               api_tests=$(jq -r '.apiTests | if type == "boolean" then . else error("missing API test selection") end' <<< "$selected")
+              runtime_tests=$(jq -r '.runtimeTests | if type == "boolean" then . else error("missing runtime test selection") end' <<< "$selected")
               spec=$(jq -r .spec <<< "$selected")
             fi
             if [[ "$GITHUB_EVENT_NAME" == push && -n "$CD_PROJECT$CD_APP$CD_ORG" ]]; then
@@ -122,6 +126,9 @@ jobs:
           fi
           echo "api-image=$api" >> "$GITHUB_OUTPUT"
           if [[ "$api_tests" == true ]]; then api=true; fi
+          echo "api-tests=$api" >> "$GITHUB_OUTPUT"
+          echo "runtime-tests=$runtime_tests" >> "$GITHUB_OUTPUT"
+          if [[ "$runtime_tests" == true ]]; then api=true; fi
           printf 'web=%s\napi=%s\nspec=%s\npublish=%s\n' "$web" "$api" "$spec" "$publish" >> "$GITHUB_OUTPUT"
   files:
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
@@ -137,6 +144,8 @@ jobs:
     if: needs.select.outputs.api == 'true'
     uses: ./.github/workflows/api.yml
     with:
+      runtime: ${{ needs.select.outputs.runtime-tests == 'true' }}
+      tests: ${{ needs.select.outputs.api-tests == 'true' }}
       image: ${{ needs.select.outputs.api-image == 'true' }}
       release: ${{ needs.select.outputs.publish == 'true' }}
   spec:
