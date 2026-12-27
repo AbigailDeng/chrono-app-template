@@ -84,13 +84,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
-name = "app-runtime"
-version = "0.1.0"
-dependencies = [
- "tokio",
-]
-
-[[package]]
 name = "arc-swap"
 version = "1.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -495,11 +488,11 @@ dependencies = [
 name = "chrono-app-api"
 version = "0.1.0"
 dependencies = [
- "app-runtime",
  "aws-lc-rs",
  "axum",
  "base64 0.23.1",
  "casbin",
+ "chrono-app-runtime",
  "chrono-kameo-es",
  "futures-util",
  "jsonwebtoken",
@@ -520,6 +513,14 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "validator",
+]
+
+[[package]]
+name = "chrono-app-runtime"
+version = "0.1.0"
+source = "git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9#3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9"
+dependencies = [
+ "tokio",
 ]
 
 [[package]]

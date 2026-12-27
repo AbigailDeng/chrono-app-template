@@ -8,7 +8,7 @@ for invalid in "" "sha256:" "$actual" "sha256:${actual}0" "sha256:${actual%?}" "
 done
 git() {
     case "$*" in
-        "diff --quiet old new -- .dockerignore api/Dockerfile api/Cargo.toml api/Cargo.lock api/src app-runtime/Cargo.toml app-runtime/src app.config.json locales.json web docs/architecture.md docs/architecture.zh.md docs/quickstart.md docs/quickstart.zh.md docs/identity.md docs/identity.zh.md docs/deployment.md docs/deployment.zh.md")
+        "diff --quiet old new -- .dockerignore api/Dockerfile api/Cargo.toml api/Cargo.lock api/src app.config.json locales.json web docs/architecture.md docs/architecture.zh.md docs/quickstart.md docs/quickstart.zh.md docs/identity.md docs/identity.zh.md docs/deployment.md docs/deployment.zh.md")
             return "$status" ;;
         *) return 99 ;;
     esac
@@ -105,3 +105,35 @@ for problem in owner socket kubeconfig digest context endpoint label uid empty n
     [ "$rc" = 2 ] || { echo "Preflight missed $problem" >&2; exit 1; }
 done
 printf 'Lab target checks passed.\n'
+
+# The API can keep Ready=True across a VM stop. Require two new heartbeats
+# per node. Unrelated events, stale lease deletion and EOF cannot satisfy it.
+kubectl() {
+    [ "$*" = 'get leases -n kube-node-lease --watch-only --output-watch-events --request-timeout=180s -o jsonpath={.type} {.object.metadata.name}{"\n"}' ] || return 99
+    for round in 1 2; do
+        for id in server-0 agent-0 agent-1 agent-2; do
+            if [ "$id" = agent-2 ] && [ "$round" = 2 ] && [ "$scenario" = stale ]; then
+                printf 'DELETED k3d-chrono-app-lab-agent-2\nMODIFIED other\n'
+            else
+                printf 'MODIFIED k3d-chrono-app-lab-%s\n' "$id"
+            fi
+        done
+    done
+}
+docker() {
+    case "$*" in
+        "inspect -f {{.State.Status}} {{.State.StartedAt}} k3d-chrono-app-lab-"*)
+            if [ "$scenario" = restart ] && [ "$4" = k3d-chrono-app-lab-agent-2 ]; then
+                printf 'restarting old'
+            else
+                printf 'running boot'
+            fi ;;
+        *) return 99 ;;
+    esac
+}
+for scenario in stale restart; do
+    if wait_for_heartbeats; then echo "Accepted $scenario" >&2; exit 1; fi
+done
+scenario=live
+wait_for_heartbeats
+printf 'Fresh node heartbeat checks passed.\n'

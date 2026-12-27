@@ -1,6 +1,6 @@
-# app-runtime 选型和接入
+# chrono-app-runtime 选型和接入
 
-[English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [功能开关](Cargo.toml) · [依赖锁](Cargo.lock)
+[English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [示例清单](Cargo.toml) · [示例锁文件](Cargo.lock) · [公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9)
 
 先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](examples/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
 
@@ -18,7 +18,7 @@
 
 ## 六种方案的调用与回执
 
-表中链接指向完整示例。把业务参数、类型和导入与调用一起复制。Rust 路径从 `app_runtime` 开始。[默认模块](src/lib.rs) 只启用按需刷新，其他模块按表中功能名启用。引入库不会启动后台任务。
+表中链接指向完整示例。把业务参数、类型和导入与调用一起复制。Rust 导入路径从 `chrono_app_runtime` 开始。[默认模块](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/lib.rs) 只启用按需刷新，其他模块按表中功能名启用。引入库不会启动后台任务。
 
 | 入口和功能 | 选择和必填输入 | 返回值、代价和使用边界 |
 |---|---|---|
@@ -31,13 +31,15 @@
 
 ### 新鲜度、授权和变更通知
 
-- [按需刷新](src/refresh.rs) 取消后保留尝试时间。允许回源失败或冷却时返回旧值，才选 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。上限按上次成功起算，含上限本身。正常命中仍由 `fresh` 判断，硬性年龄上限须同时写进该判断。[验签策略](../api/src/auth_policy.rs) 在缺键且缓存已满 5 秒时刷新，满 300 秒必须重新取，重试冷却 5 秒。固定版本文件把授权域、用户、资源和版本放进实例键，读取前和回传前核对原访问期限。命中不能续期。
-- [定时快照](src/periodic.rs) 在有人观看时用 `board.subscribe()` 持有订阅。选 `Audience::WhileSubscribed` 时，最后一个订阅释放后不再启动空读，重新订阅后等下一个窗口或变更通知。加载器设置 I/O 超时，返回 `Some((revision, complete_view))` 或失败时的 `None`。年龄按本机成功发布时间算。
-- 全局版本覆盖整份视图时用 `board.invalidate(Change::Revision(revision)).await`。每个对象都要核对时用 `board.invalidate(Change::Key(key)).await`。成功只表示已登记变更。加载期间同键合并，异键分别保留，超过 64 个不同待查键转为 `Scope::All`。即使收到 `Scope::Keys` 也要返回完整替换视图。[边界用例](tests/periodic.rs) 覆盖 64 和 65 个键。
+- [按需刷新](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/refresh.rs) 取消后保留尝试时间。允许回源失败或冷却时返回旧值，才选 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。上限按上次成功起算，含上限本身。正常命中仍由 `fresh` 判断，硬性年龄上限须同时写进该判断。[验签策略](../api/src/auth_policy.rs) 在缺键且缓存已满 5 秒时刷新，满 300 秒必须重新取，重试冷却 5 秒。固定版本文件把授权域、用户、资源和版本放进实例键，读取前和回传前核对原访问期限。命中不能续期。
+- [定时快照](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/periodic.rs) 在有人观看时用 `board.subscribe()` 持有订阅。选 `Audience::WhileSubscribed` 时，最后一个订阅释放后不再启动空读，重新订阅后等下一个窗口或变更通知。加载器设置 I/O 超时，返回 `Some((revision, complete_view))` 或失败时的 `None`。年龄按本机成功发布时间算。
+- 全局版本覆盖整份视图时用 `board.invalidate(Change::Revision(revision)).await`。每个对象都要核对时用 `board.invalidate(Change::Key(key)).await`。成功只表示已登记变更。加载期间同键合并，异键分别保留，超过 64 个不同待查键转为 `Scope::All`。即使收到 `Scope::Keys` 也要返回完整替换视图。[边界用例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/tests/periodic.rs) 覆盖 64 和 65 个键。
 
 ## 运行和停止
 
-从仓库根目录进入 `app-runtime/`，使用 rustup 的 Rust 1.97.0。普通测试、`refresh` 和 `periodic` 不需要外部服务。后两个示例需要主机可访问的**可丢弃实例**。[本地应用集群](../infra/local/compose.yaml) 的 MongoDB 和 Redis 端口留在容器网络内。
+从模板根目录进入 `app-runtime/`，使用 rustup 的 Rust 1.97.0。本目录是独立示例包 `app-runtime-examples`。Cargo 按锁文件获取公共库，首次构建需要能访问依赖源。下列测试检查示例的行为。公共库自己的测试和证明在库仓执行。
+
+普通测试、`refresh` 和 `periodic` 不需要外部服务。后两个示例需要主机可访问的**可丢弃实例**。[本地应用集群](../infra/local/compose.yaml) 的 MongoDB 和 Redis 端口留在容器网络内。
 
 - `commands` 需要 `TEST_MONGODB_URI` 和 `TEST_REDIS_URL`。Redis 7.2+ 必须支持 Streams、`CONFIG GET`、AOF、`WAITAOF` 和 `noeviction`。示例会拒绝 `TEST_REDIS_CA_FILE` 和关闭证书校验的 URL。
 - `workflow` 只需要 `TEST_MONGODB_URI`，允许在测试库建索引和执行 `collMod`。两个示例会清理自己创建的临时数据库或键，生产服务账号无需示例的清理权限。
@@ -75,7 +77,9 @@ cargo +1.97.0 run --locked --features workflow --example workflow
 
 ## 架构决定与恢复
 
-本仓同一提交分发路径依赖和示例，避免各模块重复实现刷新锁和冷却，也省去单独发布的版本协商。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。应用负责身份、业务模型和运行配置。
+[chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 在独立公共仓库维护六种方案的实现、库测试、编译失败反例和四项严格 Verus 验证。模板维护 API、示例和真实存储行为验收。应用负责身份、业务模型和运行配置。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。
+
+[API 清单](../api/Cargo.toml)和[示例清单](Cargo.toml)在 `chrono-app-runtime` 依赖中用 `rev` 固定库仓 `main` 上已合入的同一提交。两者独立构建，分别维护 [API 锁文件](../api/Cargo.lock)和[示例锁文件](Cargo.lock)。升级时核对两个清单和两份锁文件中解析出的完整提交号一致，检查对应库版本的验证结果，再复验调用方。构建无需在旁边检出库仓，也不依赖共享 Cargo 工作区。
 
 ```text
 Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionManager
@@ -88,11 +92,11 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
   +-> 到期记录 -> 流程尝试 -> 远端查证 -> 下一步、暂停或完成
 ```
 
-- [Summer 入口](../api/src/main.rs) 在已有 Tokio 运行时装配组件。[公钥](../api/src/identity.rs) 是 API 已接入的按需刷新。其他路径按业务显式启用。本机 actor 串行无法排除另一副本。[独占发布](src/commands.rs) 在同一文档上校验服务端时间、持有者、代次和结果缺失。加载与发布分开，可重放的判断禁止发外部请求。
-- [锁定版本 0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47) 的 [StorageScenario 示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs) 展示固定存储组合。[RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 使用 JSON。按应用、环境、租户、协议版本和用途分流，保持写组与投影组名称稳定、实例名独立。示例用一次性库名隔离。`booking-writers`、`booking-projection` 的示例每次处理一项，接管等待 30 秒。按实际负载的最长处理时间、暂停和网络尾延迟重测。阻塞读使用独立连接。
+- [Summer 入口](../api/src/main.rs) 在已有 Tokio 运行时装配组件。[公钥](../api/src/identity.rs) 是 API 已接入的按需刷新。其他路径按业务显式启用。本机 actor 串行无法排除另一副本。[独占发布](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/commands.rs) 在同一文档上校验服务端时间、持有者、代次和结果缺失。加载与发布分开，可重放的判断禁止发外部请求。
+- [chrono-kameo-es 0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47) 的 [StorageScenario 示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs) 展示固定存储组合。[RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 使用 JSON。按应用、环境、租户、协议版本和用途分流，保持写组与投影组名称稳定、实例名独立。示例用一次性库名隔离。`booking-writers`、`booking-projection` 的示例每次处理一项，接管等待 30 秒。按实际负载的最长处理时间、暂停和网络尾延迟重测。阻塞读使用独立连接。
 - 持久提交后发通知再确认命令，[投影](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/projection.rs) 写成后确认通知。三次投递耗尽后保留原 ID 与待确认原件。补前置或修复输入后按业务键查证并关联新旧 ID。示例每条流只有预订和撤回两项。实际历史应覆盖整个重试窗口，要求完整重放时保留所有事件，超过文档容量前拆分聚合。
 - [保留与容量](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/stream-retention.md) 取决于所有必要组的未读和待确认下界。确认不会释放全部空间。只有已安全消费且满足恢复和保留要求的前缀才可裁剪。按实测每笔字节数、到达率和最长停机时间留预算，扣除既有保留、消费组和 AOF 余量。空间不足拒绝新受理，恢复速率必须高于到达率。
-- [流程](src/workflow.rs) 按应用、租户和提供方配额分域，用作用域和业务键标识进度，按版本条件更新。外部幂等键固定到操作和步骤，尝试号只用于追踪。重启和到期扫描用 `run.due().await?`，与收件分开，不同键有界并发。`run.defer_scope(deadline).await?` 只延长冷却，暂停未来准入。已发出的请求仍须查证。只有确认原请求已终止且无效果，或原键幂等窗口足够覆盖重放时才可重发。仅对已确认且业务允许撤销的步骤补偿。
+- [流程](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/src/workflow.rs) 按应用、租户和提供方配额分域，用作用域和业务键标识进度，按版本条件更新。外部幂等键固定到操作和步骤，尝试号只用于追踪。重启和到期扫描用 `run.due().await?`，与收件分开，不同键有界并发。`run.defer_scope(deadline).await?` 只延长冷却，暂停未来准入。已发出的请求仍须查证。只有确认原请求已终止且无效果，或原键幂等窗口足够覆盖重放时才可重发。仅对已确认且业务允许撤销的步骤补偿。
 
 ## 新建、更新和回退
 
@@ -100,14 +104,16 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
 
 [API 连接](../api/src/store.rs) 支持 `REDIS_URL` 和 `REDIS_CA_FILE`。[消息连接](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 仅收 URL，不能传入专用 CA。若需要专用信任根，或刷盘、保留和故障切换尚未验证，保留原处理路径，不能承诺持久受理或关闭证书校验。仅增加连接不会切换断言提供者。
 
-**更新已有应用。** 从固定模板提交和干净工作树开始。下列路径均相对仓库根目录。先比较同名文件，相同则跳过，冲突停下保留原件。再次应用仍按同样规则检查。
+**更新已有应用。** 可以不改任何业务代码。先记录当前版本、清单、锁文件、配置、原始数据与回执。在干净工作树按固定模板提交比较同名文件，跳过相同内容，遇到自定义冲突保留原件。再次应用遵循同样规则。
 
-1. **只带入库。** 将模板跟踪的 `app-runtime/` 原样映射到宿主 `app-runtime/`，包括清单、锁文件、源码、示例、测试和指南。合并库自己的登记，暂不加到旧 API 的编译或测试依赖。保留原应用源码、Cargo 两文件、镜像、配置、环境、身份权限、数据、消费组和部署绑定。按上文单独验证库，再核对原业务仍可用。
-2. **只切一个模块。** 在宿主 `api/Cargo.toml` 增加 `app-runtime = { path = "../app-runtime" }`，核对 `api/Cargo.lock` 差异。默认只依赖 Tokio。按下表同步构建输入，只改目标调用，例如验签取钥匙。用原配置验证改动前后的行为，同时核对未切换模块。选消息时单独启用 `commands` 并核对 Git 来源，不能在不同来源的 Kameo 或 ES 类型之间直接传值。
-3. **混用和回退。** 旧协议继续由旧实例处理。先验能力，改写入口前停收并排空旧处理器，再只对一个作用域开新写。回退先停新写，保留能解码新消息的处理器直到两个组都没有未读、在途、待确认和未决结果。按原键核对提交版本和查询后恢复旧入口。v0.5.1 只能接管原格式。断言沿用[桥接窗口](../api/README.zh.md#断言状态恢复)。撤销单模块改动后复验原数据和其他模块，保留已确认结果。
+[模板 #297 的指南](https://github.com/ChronoAIProject/chrono-app-template/blob/fd531a85a1d93ba6f9c077868bc8f1b08a72577e/app-runtime/README.zh.md#新建更新和回退)和[旧样本实测](https://github.com/ChronoAIProject/chrono-app-template/issues/288#issuecomment-8120622077)记录了库与应用同仓时的升级和回退。已经采用该版本的应用可以继续使用原代码、依赖、构建输入和锁文件。只想试新版时，在独立模板检出中按上文运行示例，避免覆盖仍由旧 API 使用的同名目录。
+
+1. **零采用。** 不接入新功能时，应用无需新增依赖。也可按下表单独引入示例，在宿主的 `app-runtime/` 目录中运行。保持旧 API 代码、两份 Cargo 文件、镜像、权限、数据、消费组和部署绑定不变。分别核对仅用 MongoDB 和已经配置 Redis 的旧环境。
+2. **只切一个模块。** 从[模板 API 清单](../api/Cargo.toml)复制 `chrono-app-runtime` 的 Git 依赖到宿主 `api/Cargo.toml`，核对更新后的 `api/Cargo.lock`。例如只让模块 A 用 `chrono_app_runtime::refresh` 取公钥。默认库只直接依赖 Tokio。保留 B 的原实现，用相同输入比较 A 和 B 的访问权限、回执和原数据。需要消息时才启用 `commands`，核对 Kameo 和 ES 的依赖来源及协议。
+3. **混用和回退。** 旧协议继续由旧实例处理。先验能力，改写入口前停收并排空旧处理器，再只对一个作用域开新写。回退先停新写，保留能解码新消息的处理器直到两个组都没有未读、在途、待确认和未决结果。按原键核对提交版本和查询后恢复旧入口。`chrono-kameo-es` v0.5.1 只能接管原格式。断言沿用[桥接窗口](../api/README.zh.md#断言状态恢复)。恢复该模块原来的调用、清单、锁文件和相关构建输入，复验原数据和其他模块，保留已确认结果。
 
 | 阶段 | 从模板合并到宿主同路径的内容 |
 |---|---|
-| 库的登记 | [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的库和测试项目，以及 [.gitignore](../.gitignore) 的目标目录 |
-| 库的 CI | [api.yml](../.github/workflows/api.yml) 和 [publish.yml](../.github/workflows/publish.yml) 中的运行时测试选择、输入、服务及执行步骤。保留宿主其他作业 |
-| 单模块采用 | [生产镜像](../api/Dockerfile)、[开发镜像](../infra/local/api.Dockerfile) 和 [白名单](../.dockerignore) 从仓库根包含 `app-runtime/Cargo.toml` 和 `app-runtime/src/`。在登记中补上实际启用模块的 API 编译与测试依赖 |
+| 可选的独立示例 | 复制 `app-runtime/` 的清单、锁文件、`examples/` 和双语指南。合并 [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的示例检查，以及 [.gitignore](../.gitignore) 的目标目录 |
+| 示例的 CI | [api.yml](../.github/workflows/api.yml) 和 [publish.yml](../.github/workflows/publish.yml) 中的示例测试选择、输入、服务及执行步骤。保留宿主其他作业 |
+| 单模块采用 | [生产镜像](../api/Dockerfile)和[开发镜像](../infra/local/api.Dockerfile)按 API 清单和锁文件获取 Git 依赖。只有在所有旧调用方完成迁移和验收后，才撤下旧库的镜像复制步骤、[构建上下文](../.dockerignore)例外及对应本地登记。保留宿主其他检查 |

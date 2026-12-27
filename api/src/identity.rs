@@ -2,7 +2,7 @@ use super::*;
 use crate::auth_policy as policy;
 use crate::replay::ReplayGuard;
 use crate::replay_bridge::ReplayScope;
-use app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
+use chrono_app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
 use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
 use mongodb::bson::doc;
 use url::Url;

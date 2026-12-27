@@ -73,6 +73,7 @@ start_cluster() {
     check_namespace
     kubectl config set-context --current --namespace=chrono-app-lab
     kubectl apply -f "$lab/isolation.yaml"
+    wait_for_heartbeats || fail 'missing fresh heartbeats from all four nodes'
     kubectl wait node --all --for=condition=Ready --timeout=180s
     kubectl get nodes -o json | jq -e '
         (.items|length)==4 and ([.items[]|select(.metadata.labels["lab-role"]=="worker")]|length)==3'

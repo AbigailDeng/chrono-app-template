@@ -3,13 +3,11 @@ WORKDIR /build/api
 COPY locales.json ../
 COPY api/Cargo.toml api/Cargo.lock ./
 COPY api/src ./src
-COPY app-runtime/Cargo.toml ../app-runtime/
-COPY app-runtime/src ../app-runtime/src
 # Files from a different worktree can predate the cached Cargo executable.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/build/api/target,sharing=locked \
-    touch src/main.rs ../app-runtime/src/lib.rs && \
+    touch src/main.rs && \
     CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --features local-cluster && \
     cp target/debug/chrono-app-api /out-api
 

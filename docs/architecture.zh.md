@@ -8,7 +8,9 @@
 
 ## 业务设计从默认部署开始
 
-**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](https://github.com/ChronoAIProject/chrono-app-template/blob/dev/app-runtime/README.zh.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](../app-runtime/README.zh.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+
+[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。示例按各自的运行命令选择功能，启动 API 不会运行示例。
 
 例如，用户提交讨论回复时，API 校验权限，按话题条件更新 MongoDB，命中并写成后返回 201。换副本或重启后仍可从同一文档读回。一次性代理断言另有跨副本判重需求，ReplayGuard 按签发方、受众、服务和断言编号在默认 MongoDB 中领取唯一记录，得到多数派日志确认后才接受。两条路径都可以在模板默认配置上验收。[讨论读写](../api/src/discussions.rs) · [断言重放保护](../api/src/replay.rs)
 
@@ -136,4 +138,4 @@ db.discussionThreads.find(
 
 **自动扩缩容由部署平台执行。** Kubernetes 配置了资源请求和 Metrics API 后，可以用 HPA 按 CPU 扩缩 API 副本。投影 worker 可以按队列积压量或最旧任务等待时间扩缩。副本上限要计入数据库连接预算。模板当前所在的 chrono-cd 租户环境使用固定副本数。平台内部环境支持 `autoscaling: {min_replicas, max_replicas, cpu_utilization}`。本项目尚未测量生产吞吐或自动扩容阈值。[Kubernetes Pod 水平自动扩缩容](https://kubernetes.io/zh-cn/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/)
 
-存储、快照及两种投影实现都在独立 Rust 库中。[独立库和可运行的 Kameo 订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47)
+事件存储、快照及两种投影由 `chrono-kameo-es` 实现。`chrono-app-runtime` 的 `commands` 功能使用其中的事件日志和消息流，分别给出提交版本和受理凭条。[独立库和可运行的 Kameo 订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47)

@@ -9,8 +9,6 @@
     "api-tests",
     "deploy-spec",
     "deploy-spec-tests",
-    "app-runtime",
-    "app-runtime-tests",
     "lab-load",
     "lab-load-tests"
   ],
@@ -273,11 +271,29 @@
             "rust-contracts",
             ".chrono-harness/config.json"
           ]
+        },
+        "runtime_examples": {
+          "operation": "test.app-runtime",
+          "tool": "rustup",
+          "argv": [
+            "run",
+            "--install",
+            "1.97.0",
+            "cargo",
+            "test",
+            "--locked",
+            "--manifest-path",
+            "app-runtime/Cargo.toml",
+            "--target-dir",
+            ".chrono-harness/state/app-runtime/cargo",
+            "--all-features"
+          ]
         }
       },
       "test_groups": {
         "api-tests": "execute",
-        "rust-contract-inventory": "rust_contract_inventory"
+        "rust-contract-inventory": "rust_contract_inventory",
+        "app-runtime-tests": "runtime_examples"
       }
     },
     {
@@ -407,155 +423,6 @@
             "infra/chrono-cd/Cargo.toml",
             "--target-dir",
             ".chrono-harness/state/deploy-spec/cargo"
-          ]
-        }
-      }
-    },
-    {
-      "id": "app-runtime",
-      "kind": "production",
-      "root": "app-runtime",
-      "language": "rust",
-      "test_project": "app-runtime-tests",
-      "actions": {
-        "build": {
-          "operation": "build.app-runtime",
-          "tool": "rustup",
-          "argv": [
-            "run",
-            "--install",
-            "1.97.0",
-            "cargo",
-            "build",
-            "--locked",
-            "--manifest-path",
-            "app-runtime/Cargo.toml",
-            "--target-dir",
-            ".chrono-harness/state/app-runtime/cargo"
-          ]
-        },
-        "rust_contracts": {
-          "operation": "validate.app-runtime-rust-contracts",
-          "tool": "chrono-judge-registration",
-          "argv": [
-            "rust-contracts",
-            ".chrono-harness/config.json",
-            "app-runtime"
-          ]
-        },
-        "verify_refresh": {
-          "operation": "verify.runtime-refresh",
-          "tool": "verus",
-          "argv": [
-            "--crate-type=lib",
-            "--no-cheating",
-            "--no-external-by-default",
-            "--num-threads",
-            "2",
-            "--output-json",
-            "--compile",
-            "--emit=link=.chrono-harness/state/app-runtime/verify.runtime-refresh.rlib,dep-info=.chrono-harness/state/app-runtime/verify.runtime-refresh.rlib.d",
-            "app-runtime/src/refresh_policy.rs",
-            "-o",
-            ".chrono-harness/state/app-runtime/verify.runtime-refresh.rlib",
-            "-Zchecksum-hash-algorithm=sha256"
-          ],
-          "output_contract": {
-            "version": "0.2026.12.06.d8ac11a",
-            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
-          }
-        },
-        "verify_command": {
-          "operation": "verify.runtime-command",
-          "tool": "verus",
-          "argv": [
-            "--crate-type=lib",
-            "--no-cheating",
-            "--no-external-by-default",
-            "--num-threads",
-            "2",
-            "--output-json",
-            "--compile",
-            "--emit=link=.chrono-harness/state/app-runtime/verify.runtime-command.rlib,dep-info=.chrono-harness/state/app-runtime/verify.runtime-command.rlib.d",
-            "app-runtime/src/command_policy.rs",
-            "-o",
-            ".chrono-harness/state/app-runtime/verify.runtime-command.rlib",
-            "-Zchecksum-hash-algorithm=sha256"
-          ],
-          "output_contract": {
-            "version": "0.2026.12.06.d8ac11a",
-            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
-          }
-        },
-        "verify_periodic": {
-          "operation": "verify.runtime-periodic",
-          "tool": "verus",
-          "argv": [
-            "--crate-type=lib",
-            "--no-cheating",
-            "--no-external-by-default",
-            "--num-threads",
-            "2",
-            "--output-json",
-            "--compile",
-            "--emit=link=.chrono-harness/state/app-runtime/verify.runtime-periodic.rlib,dep-info=.chrono-harness/state/app-runtime/verify.runtime-periodic.rlib.d",
-            "app-runtime/src/periodic_policy.rs",
-            "-o",
-            ".chrono-harness/state/app-runtime/verify.runtime-periodic.rlib",
-            "-Zchecksum-hash-algorithm=sha256"
-          ],
-          "output_contract": {
-            "version": "0.2026.12.06.d8ac11a",
-            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
-          }
-        },
-        "verify_workflow": {
-          "operation": "verify.runtime-workflow",
-          "tool": "verus",
-          "argv": [
-            "--crate-type=lib",
-            "--no-cheating",
-            "--no-external-by-default",
-            "--num-threads",
-            "2",
-            "--output-json",
-            "--compile",
-            "--emit=link=.chrono-harness/state/app-runtime/verify.runtime-workflow.rlib,dep-info=.chrono-harness/state/app-runtime/verify.runtime-workflow.rlib.d",
-            "app-runtime/src/workflow_policy.rs",
-            "-o",
-            ".chrono-harness/state/app-runtime/verify.runtime-workflow.rlib",
-            "-Zchecksum-hash-algorithm=sha256"
-          ],
-          "output_contract": {
-            "version": "0.2026.12.06.d8ac11a",
-            "commit": "d8ac11accc6e2977d3f2b528d81cca437b47f18f"
-          }
-        }
-      },
-      "manifest": "app-runtime/Cargo.toml",
-      "lockfile": "app-runtime/Cargo.lock"
-    },
-    {
-      "id": "app-runtime-tests",
-      "kind": "test",
-      "language": "rust",
-      "tests_for": "app-runtime",
-      "actions": {
-        "execute": {
-          "operation": "test.app-runtime",
-          "tool": "rustup",
-          "argv": [
-            "run",
-            "--install",
-            "1.97.0",
-            "cargo",
-            "test",
-            "--locked",
-            "--manifest-path",
-            "app-runtime/Cargo.toml",
-            "--target-dir",
-            ".chrono-harness/state/app-runtime/cargo",
-            "--all-features"
           ]
         }
       }

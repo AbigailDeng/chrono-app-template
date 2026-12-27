@@ -1,5 +1,5 @@
 [package]
-name = "app-runtime"
+name = "app-runtime-examples"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.97"
@@ -7,15 +7,12 @@ publish = false
 
 [features]
 default = []
-periodic = ["dep:kameo", "dep:futures-util"]
-workflow = ["dep:mongodb", "dep:serde"]
-commands = ["dep:chrono-kameo-es", "dep:kameo", "dep:mongodb", "dep:redis", "dep:serde", "dep:serde_json"]
-
-[lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
+periodic = ["chrono-app-runtime/periodic"]
+workflow = ["chrono-app-runtime/workflow", "dep:mongodb"]
+commands = ["chrono-app-runtime/commands", "dep:chrono-kameo-es", "dep:kameo", "dep:mongodb", "dep:redis", "dep:serde", "dep:serde_json"]
 
 [dependencies]
-futures-util = { version = "0.3", default-features = false, features = ["std"], optional = true }
+chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9" }
 tokio = { version = "1", features = ["sync", "time"] }
 kameo = { version = "0.22", default-features = false, features = ["macros"], optional = true }
 chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.7.0", optional = true }
@@ -30,14 +27,10 @@ summer = "0.7.2"
 summer-web = { version = "0.7.3", default-features = false }
 axum = "0.8"
 
-[[test]]
-path = "tests/periodic.rs"
-name = "periodic"
-required-features = ["periodic"]
-
 [[example]]
 name = "periodic"
 path = "examples/periodic.rs"
+test = true
 required-features = ["periodic"]
 
 [[example]]

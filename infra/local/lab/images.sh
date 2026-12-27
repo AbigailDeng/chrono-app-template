@@ -1,7 +1,7 @@
 #!/bin/sh
 # Keep the source list identical for the build context and later evidence.
 image_sources() {
-    "$@" .dockerignore api/Dockerfile api/Cargo.toml api/Cargo.lock api/src app-runtime/Cargo.toml app-runtime/src app.config.json locales.json web docs/architecture.md docs/architecture.zh.md docs/quickstart.md docs/quickstart.zh.md docs/identity.md docs/identity.zh.md docs/deployment.md docs/deployment.zh.md
+    "$@" .dockerignore api/Dockerfile api/Cargo.toml api/Cargo.lock api/src app.config.json locales.json web docs/architecture.md docs/architecture.zh.md docs/quickstart.md docs/quickstart.zh.md docs/identity.md docs/identity.zh.md docs/deployment.md docs/deployment.zh.md
 }
 
 same_sources() {
