@@ -94,3 +94,27 @@ pub fn scoped_service(count: u32, registered: bool) -> bool {
 pub fn scoped_operation(count: u32, identified: bool, duplicate: bool) -> bool {
     count == 1 && identified && !duplicate
 }
+
+pub enum CreateHint {
+    CheckGrant,
+    CheckQuota,
+    Other,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(h => ensures
+    (h is CheckGrant) == (create && (status == 400 || status == 501)),
+    (h is CheckQuota) == (create && status == 409 && quota),
+    (h is Other) == (!create || (status != 400 && status != 501 && (status != 409 || !quota))),
+))]
+pub fn create_hint(create: bool, status: u16, quota: bool) -> CreateHint {
+    match (create, status, quota) {
+        (true, 400 | 501, _) => CreateHint::CheckGrant,
+        (true, 409, true) => CreateHint::CheckQuota,
+        _ => CreateHint::Other,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (!bound || ready)))]
+pub fn redis_available(bound: bool, ready: bool) -> bool {
+    !bound || ready
+}

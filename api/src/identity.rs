@@ -2,10 +2,9 @@ use super::*;
 use crate::auth_policy as policy;
 use crate::replay::ReplayGuard;
 use crate::replay_bridge::ReplayScope;
+use app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
 use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
 use mongodb::bson::doc;
-use std::time::Instant;
-use tokio::sync::{Mutex, RwLock};
 use url::Url;
 pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity");
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
@@ -138,53 +137,31 @@ pub(super) async fn read_headers<T: serde::de::DeserializeOwned>(
     }
 }
 
-pub struct Keys {
-    snapshot: RwLock<Option<(Instant, Arc<JwkSet>)>>,
-    // A fetch holds this guard, never the snapshot lock. Its timestamp survives
-    // a failed or cancelled fetch, so waiters also share the retry cooldown.
-    last_attempt: Mutex<Option<Instant>>,
-}
+pub struct Keys(OnDemandRefresh<JwkSet>);
 
 impl Keys {
-    // verus-boundary b2e3c827588d877574b0620806b7b46db227e85afe033c6e5f4dcd1ea1faf40c Creates an empty JWKS snapshot and a separate Tokio refresh mutex.
+    // verus-boundary 3e190fc364196c982bbe62ffcaf752b7e6abc657ab2fac4f4190c3fa4a8b2294 Creates a JWKS cache with an explicit fail-closed refresh strategy.
     pub fn new() -> Self {
-        Self {
-            snapshot: RwLock::new(None),
-            last_attempt: Mutex::new(None),
-        }
+        Self(OnDemandRefresh::new(RefreshTradeoff::RejectExpired))
     }
 
-    // verus-boundary a13e349425658da040340ef33bf8d78fce9c649d43f8cecbf1c32b74be5edc26 Reads the cached snapshot time and key presence and applies refresh_jwks before sharing the set.
-    async fn cached(&self, kid: Option<&str>) -> Option<Arc<JwkSet>> {
-        let snapshot = self.snapshot.read().await;
-        let (at, set) = snapshot.as_ref()?;
-        let missing = kid.is_some_and(|id| set.find(id).is_none());
-        (!policy::refresh_jwks(at.elapsed().as_secs(), missing)).then(|| set.clone())
-    }
-
-    // verus-boundary db90812e4643f4d66e586c94681e5e14b4ff316288c5b91cb3cc0bae266a83a2 Rechecks the snapshot after acquiring the refresh guard, applies jwks_retry_ready, awaits the provider and publishes its result.
+    // verus-boundary 851bcf625da76906f2be2e55bb4c91258ca4d6a65f5d9ba6393cca949ddbee8d Supplies key presence and monotonic elapsed seconds to refresh_jwks and jwks_retry_ready and maps cooldown to the existing HTTP 503 response.
     async fn key_set(
         &self,
         kid: Option<&str>,
         fetch: impl std::future::Future<Output = Result<JwkSet>>,
     ) -> Result<Arc<JwkSet>> {
-        if let Some(set) = self.cached(kid).await {
-            return Ok(set);
-        }
-        let mut last_attempt = self.last_attempt.lock().await;
-        if let Some(set) = self.cached(kid).await {
-            return Ok(set);
-        }
-        if !policy::jwks_retry_ready(last_attempt.map(|at| at.elapsed().as_secs())) {
-            return Err(DOWN);
-        }
-        *last_attempt = Some(Instant::now());
-        let result = fetch.await;
-        let at = Instant::now();
-        *last_attempt = Some(at);
-        let set = Arc::new(result?);
-        *self.snapshot.write().await = Some((at, set.clone()));
-        Ok(set)
+        self.0
+            .get_or_refresh(
+                |set, age| {
+                    let missing = kid.is_some_and(|id| set.find(id).is_none());
+                    !policy::refresh_jwks(age.as_secs(), missing)
+                },
+                |last| policy::jwks_retry_ready(last.map(|age| age.as_secs())),
+                fetch,
+                DOWN,
+            )
+            .await
     }
 
     // verus-boundary cb3a5671d780a0b4c2ac58ce955c9d9a1a1e3ffe7159af9389762311d75c1ed8 Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
@@ -375,13 +352,18 @@ mod key_tests {
         let fixture: JwkSet = serde_json::from_value(jwks().await.0).unwrap();
         let mut rotated = fixture.clone();
         rotated.keys[0].common.key_id = Some("next".into());
-        let old = Instant::now() - Duration::from_secs(5);
+        tokio::time::pause();
         cache
             .key_set(Some("test"), async { Ok(fixture) })
             .await
             .unwrap();
-        cache.snapshot.write().await.as_mut().unwrap().0 = old;
-        *cache.last_attempt.lock().await = Some(old);
+        tokio::time::advance(Duration::from_millis(4999)).await;
+        cache
+            .key_set(Some("next"), async { panic!("early rotation") })
+            .await
+            .unwrap();
+        tokio::time::advance(Duration::from_millis(1)).await;
+        tokio::time::resume();
         let payload = json!({"sub":"user","iss":"issuer","aud":"service","exp":now()+60});
         let token = signed_with_kid(&payload, "test");
         let next_token = signed_with_kid(&payload, "next");
@@ -434,8 +416,17 @@ mod key_tests {
     async fn expired_keys_fail_closed_and_failed_or_cancelled_refresh_retries_after_cooldown() {
         let cache = Keys::new();
         let fixture: JwkSet = serde_json::from_value(jwks().await.0).unwrap();
-        let expired = Instant::now() - Duration::from_secs(300);
-        *cache.snapshot.write().await = Some((expired, Arc::new(fixture.clone())));
+        tokio::time::pause();
+        cache
+            .key_set(Some("test"), async { Ok(fixture.clone()) })
+            .await
+            .unwrap();
+        tokio::time::advance(Duration::from_millis(299999)).await;
+        cache
+            .key_set(Some("test"), async { panic!("expired too early") })
+            .await
+            .unwrap();
+        tokio::time::advance(Duration::from_millis(1)).await;
         assert_eq!(
             cache
                 .key_set(Some("test"), async { Err(DOWN) })
@@ -454,8 +445,7 @@ mod key_tests {
                 .0,
             DOWN.0
         );
-        let ready = Instant::now() - Duration::from_secs(5);
-        *cache.last_attempt.lock().await = Some(ready);
+        tokio::time::advance(Duration::from_secs(5)).await;
         {
             let mut pending = Box::pin(cache.key_set(Some("test"), std::future::pending()));
             assert!(futures_util::poll!(pending.as_mut()).is_pending());
@@ -470,7 +460,7 @@ mod key_tests {
                 .0,
             DOWN.0
         );
-        *cache.last_attempt.lock().await = Some(ready);
+        tokio::time::advance(Duration::from_secs(5)).await;
         assert!(cache
             .key_set(Some("test"), async { Ok(fixture) })
             .await

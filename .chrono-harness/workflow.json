@@ -18,6 +18,8 @@
   },
   "integration": {
     "tests": [
+      "lab-load-tests",
+      "app-runtime-tests",
       "api-tests",
       "web-tests",
       "deploy-spec-tests",

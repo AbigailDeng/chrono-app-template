@@ -5,3 +5,6 @@ web/dist/
 /.local/mongodb/
 /api/target/
 /infra/chrono-cd/target/
+
+/app-runtime/target/
+/infra/local/lab/load/target/

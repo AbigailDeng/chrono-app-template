@@ -12,7 +12,7 @@ Open the successful run’s **Summary**. Run its first command block to sign in 
 
 ## Create or update the deployment
 
-- **First deployment.** Run the Summary’s create command (**首次创建**). It sends the full `app.json` with `PUT` and `If-Match:0`. The manifest requests managed MongoDB. chrono-cd creates the project with its first app.
+- **First deployment.** Run the Summary’s create command (**首次创建**). It sends the full `app.json` with `PUT` and `If-Match:0`. The manifest requests MongoDB and Redis with eviction disabled. Check `redis.enabled` and `max_instances` and wait for `addons.redis.state` to be `ready`. Updates preserve existing bindings. chrono-cd creates the project with its first app.
 - **Existing app.** Run **Publish Nyx app** with the same `project`, `app` and `org_id`. In the new run’s Summary, use the update command (**更新已部署应用的两个镜像**). It sends `images.patch.json` with `PATCH` to replace the two service images. [Updates and rollback](../infra/chrono-cd/README.md#updates-and-recovery)
 
 ## Verify the running app

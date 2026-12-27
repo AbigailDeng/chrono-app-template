@@ -33,6 +33,27 @@
       ]
     },
     {
+      "id": "app/runtime",
+      "title": "Choose a runtime contract before execution",
+      "behavior": "Developers and AI assistants select the observable outcome at the Rust call site. New apps share MongoDB and Redis clients through summer-rs. Existing applications adopt one module at a time.",
+      "acceptance": [
+        "Require explicit trade-offs for on-demand refresh, periodic snapshots, durable commands, queued commands, exclusive jobs and recoverable workflows. Reject absent, incompatible or conflicting choices before effects. Ask for missing business constraints and use existing primitives for direct operations.",
+        "Use the shared implementation for issuer keys. Keep valid reads available during refresh and reject expired signatures. Exercise six contracts across four stand-alone examples. Starting the API starts no example.",
+        "Distinguish accepted, committed and unknown results. Verify duplicates, ownership expiry, stale bounds, replay, missing acknowledgements, safe retries and recovery against authoritative state. A Redis address alone cannot establish durability.",
+        "Update isolated existing apps with and without Redis twice without new resources or source edits. Adopt one module, mix versions and revert with the original provider, outstanding work and unrelated module intact."
+      ]
+    },
+    {
+      "id": "app/reliability-lab",
+      "title": "Rehearse failure and recovery in an isolated local cluster",
+      "behavior": "Template maintainers can use the app-dev lab actions in a dedicated VM, separately from the daily Compose project.",
+      "acceptance": [
+        "Check cluster identity, tool digests, running image inputs and namespace ownership before experiments. Use isolated credentials, private trust and synthetic data. Production builds have no lab routes or test workload.",
+        "Exercise sign-in, session renewal, protected reads, assertion claims, MongoDB and Redis failover, backup restore and the runtime contracts. Verify data after recovery and dispose of transient objects by identity.",
+        "Record planned, sent, missed and validated requests at steady, stepped, spike and soak loads. Distinguish shortened runs from the eight-hour profile. Verify pod replacement, rollouts, data backfill, WebSocket reconnection, network faults, overload, worker restart and autoscaling with recovery evidence."
+      ]
+    },
+    {
       "id": "app/appearance",
       "title": "Preview and export layouts and brand palettes",
       "behavior": "Combine Workspace, Gallery, Focus, ChronoAI editorial or Observatory with NyxID, Metaverse CMA, ChronoAI or the three TruReturing Live looks (Holo, Matrix and Light).",
@@ -52,7 +73,7 @@
         "Use platform concurrency and partial-update semantics for an existing app. Route / and /api on the same site to the respective healthy services.",
         "Every PR gets a required check aggregating affected suites. Deploy enabled repositories from the default branch, using a target-scoped credential in their production environment.",
         "Deploy the verified artifacts, preserve live configuration, check generation, routes, ready replicas and running image digests, and publish the verified URL in GitHub Deployments and the workflow summary.",
-        "New apps provision the managed MongoDB add-on and bind its URI and database to the API service. An existing app can enable the add-on and binding while preserving its other services and environment."
+        "New apps request managed MongoDB and Redis, binding the MongoDB URI and database and the Redis URL and trust root to the API. Surface missing authorization, exhausted quota and pending provisioning. Image-only updates preserve add-ons, providers and environment. An existing app can enable the add-on and binding while preserving its other services and environment."
       ]
     },
     {

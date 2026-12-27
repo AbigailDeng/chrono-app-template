@@ -12,6 +12,7 @@ jq -n --arg base "$1" --arg candidate "$2" \
     if type != "array" then error("missing reached FILEMAP nodes") else . end |
     {web: (index("project:web") != null),
      api: (index("project:api") != null),
+     runtimeTests: (index("test:app-runtime-tests") != null),
      apiTests: (index("test:api-tests") != null),
      spec: (index("project:deploy-spec") != null)}
   '

@@ -81,7 +81,7 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary a009f79f1d3c4be41b0aa01a689f5a2f04f431cdde6099c942baf6c9ff28a56e Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary ccc57d01cfc56937409d27679e9587db449b244cc00193745083838624cdb744 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -93,7 +93,13 @@ impl Application {
         )
         .cloned();
         let spec = catalog::document(&config);
-        let http = reqwest::Client::builder()
+        let http = reqwest::Client::builder();
+        // The isolated HTTPS fixture gets a dedicated build with a mounted public CA.
+        #[cfg(feature = "lab-ca")]
+        let http = http.tls_built_in_root_certs(false).add_root_certificate(
+            reqwest::Certificate::from_pem(&std::fs::read("/trust/ca.crt")?)?,
+        );
+        let http = http
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()?;
@@ -176,7 +182,7 @@ async fn request_latency(request: Request, next: Next) -> Response {
     response
 }
 
-// verus-boundary e84b5ea9f15815844821f71ce8885b97754a008cfd2c67b7093d6cac2ddb21b4 Registers Axum routes, middleware and fixed response headers before handing the application to Summer.
+// verus-boundary 094f17fb5a2c021f15ddce789570f1feab8fad73b24db1b219079aafa4a381fb Registers Axum routes, middleware and fixed response headers before handing the application to Summer.
 async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
     // Login and logout must remain reachable even when the old session is invalid.
     let browser = Router::new()
@@ -209,7 +215,17 @@ async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
         ))
         .layer(axum::middleware::from_fn(request_latency))
         .with_state(app.clone());
-    let runtime = summer::App::new()
+    mount(app, routes).await
+}
+
+// verus-boundary c02e114ffb7468bb3f10b066d1a01a6a5b1afe54cda8f1b3fb455c5ab2360d22 Registers the same MongoDB pool and optional nonblocking Redis manager used by the API in Summer and builds the Axum router.
+async fn mount(app: App, routes: Router) -> std::result::Result<Router, Box<dyn Error>> {
+    let mut builder = summer::App::new();
+    builder.add_component(app.store.db.clone());
+    if let Some(connection) = &app.store.redis {
+        builder.add_component(connection.clone());
+    }
+    let runtime = builder
         .use_config_str("[logger]\nformat = \"json\"\ntime_style = \"system\"")
         .add_component(app)
         .add_router(routes)

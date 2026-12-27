@@ -1,0 +1,113 @@
+# app-runtime 选型和接入
+
+[English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [功能开关](Cargo.toml) · [依赖锁](Cargo.lock)
+
+先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](examples/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
+
+## AI 如何选择
+
+每次处理一个可观察结果。先核对授权范围、业务键、成功时点、可丢失的内容、时限和失联后的处理。用一句话说明方案、必保结果、接受的代价和依据，再给出排除最接近方案的理由、故障动作、具体调用和验收反例。在调用或注册处直接传入下表枚举。
+
+1. 单文档条件写、直接读、一次性凭据、限流或在线提示，先看[已有直接入口](#已有直接入口)。
+2. 涉及有序步骤、外部结果可能未知、持久延期或部分成功，选可恢复流程。若远端既不可查又不认原键，允许未决就停在未知。若还要求一定成功且恰好一次，拒绝承诺。断网时各方立即独立提交同一键与全局唯一成功也无法兼得。
+3. 多副本中只有当前持有者能写最终结果，选独占作业。定时器或收件只负责触发。还需要各副本自己的定时视图时，分别约定本机发布和全站提交。
+4. 可重建且只需最新值，按访问取选按需刷新，无人访问也要更新选定时快照。只在有人观看时定期更新用 `Audience::WhileSubscribed`。
+5. 每条命令都要保留，成功需提交版本就选同步持久，允许只确认收件就选可靠入队。消费者随后执行持久提交。分别验收命令、事件、版本提示和查询。
+
+只追问会改变选择的缺失条件，条件明确前不生成调用。“用 Redis 尽快处理”还需知道成功时要已提交还是已受理，以及能否合并。“每晚执行一次”还需区分每副本一份可重建结果和全站一份正式提交。
+
+## 六种方案的调用与回执
+
+表中链接指向完整示例。把业务参数、类型和导入与调用一起复制。Rust 路径从 `app_runtime` 开始。[默认模块](src/lib.rs) 只启用按需刷新，其他模块按表中功能名启用。引入库不会启动后台任务。
+
+| 入口和功能 | 选择和必填输入 | 返回值、代价和使用边界 |
+|---|---|---|
+| [OnDemandRefresh](examples/refresh.rs) · 默认 | 每个独立来源共享 `OnDemandRefresh::new(RefreshTradeoff::RejectExpired)`。用 `cache.get_or_refresh(fresh, retry_ready, fetch, cooldown_error).await` 传入新鲜度、冷却、惰性回源和错误 | 有效命中直接返回 `Arc<T>`，未命中可等待，等待后复查。回源失败或冷却时拒绝失效值。无人访问还要更新时用定时快照 |
+| [PeriodicSnapshot](examples/periodic.rs) · `periodic` | `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期为正整数毫秒，年龄上限为正，提供 UTC 毫秒时钟和可取消加载器 | 允许跳过中间版本。本机 `Completion::Published(revision)` 后用 `board.read().await` 检查 `stale` 或 `Cold`、`Expired`、`Stopped`。失败不更新时间。逐笔记账不能跳版 |
+| [DurableCommand](examples/commands.rs) · `commands` · `submit` | `DurableCommand::WaitForCommitOrReportUnknown.open(journal)`，再用 `writer.commit(&request, Ledger::history).await`。按租户和聚合分流，传请求号、期望版本和输入，历史判断保持纯函数 | 等持久确认才给 `Committed { key, revision }`。同键同参取原版本，异参冲突，缺前置等待，失联查证。不能在提交前给成功凭条 |
+| [QueuedCommand](examples/commands.rs) · `commands` · `handoff` | `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&commands, &request).await?`。保留原业务键，消息 ID 单独记录 | `Accepted { key, message_id }` 只确认本地刷盘后的受理。允许重复投递和查询滞后。失联按原键核对。要求返回时已提交的请求不能用它 |
+| [ExclusiveJob](examples/commands.rs) · `commands` · `exclusive` | `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, table, &key).await?`。使用专用集合、带作用域的作业键和非零 `NonZeroU32` 毫秒租期 | 拿到 `Some(lease)` 后续租，只有 `lease.publish(result).await?` 为真才算同一文档发布完成。接受接管等待。无票或零匹配就停写，失联查原件。租约无法保证外部接口只执行一次 |
+| [RecoverableWorkflow](examples/workflow.rs) · `workflow` · `worker` | `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`。超时为 `NonZeroU32`，重试预算为整项操作共用的 `u16`。用 `run.register(key, input_ref, steps).await?` 绑定不可变输入、计划和非零 `NonZeroU16` 步数 | `run.drive(key, send, probe).await?` 返回进度。先记 `Unknown`，有步骤回执才推进。接受暂停或 `Exhausted`，整项成功看 `Completed`。单文档原子更新足够时直接条件写 |
+
+### 新鲜度、授权和变更通知
+
+- [按需刷新](src/refresh.rs) 取消后保留尝试时间。允许回源失败或冷却时返回旧值，才选 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。上限按上次成功起算，含上限本身。正常命中仍由 `fresh` 判断，硬性年龄上限须同时写进该判断。[验签策略](../api/src/auth_policy.rs) 在缺键且缓存已满 5 秒时刷新，满 300 秒必须重新取，重试冷却 5 秒。固定版本文件把授权域、用户、资源和版本放进实例键，读取前和回传前核对原访问期限。命中不能续期。
+- [定时快照](src/periodic.rs) 在有人观看时用 `board.subscribe()` 持有订阅。选 `Audience::WhileSubscribed` 时，最后一个订阅释放后不再启动空读，重新订阅后等下一个窗口或变更通知。加载器设置 I/O 超时，返回 `Some((revision, complete_view))` 或失败时的 `None`。年龄按本机成功发布时间算。
+- 全局版本覆盖整份视图时用 `board.invalidate(Change::Revision(revision)).await`。每个对象都要核对时用 `board.invalidate(Change::Key(key)).await`。成功只表示已登记变更。加载期间同键合并，异键分别保留，超过 64 个不同待查键转为 `Scope::All`。即使收到 `Scope::Keys` 也要返回完整替换视图。[边界用例](tests/periodic.rs) 覆盖 64 和 65 个键。
+
+## 运行和停止
+
+从仓库根目录进入 `app-runtime/`，使用 rustup 的 Rust 1.97.0。普通测试、`refresh` 和 `periodic` 不需要外部服务。后两个示例需要主机可访问的**可丢弃实例**。[本地应用集群](../infra/local/compose.yaml) 的 MongoDB 和 Redis 端口留在容器网络内。
+
+- `commands` 需要 `TEST_MONGODB_URI` 和 `TEST_REDIS_URL`。Redis 7.2+ 必须支持 Streams、`CONFIG GET`、AOF、`WAITAOF` 和 `noeviction`。示例会拒绝 `TEST_REDIS_CA_FILE` 和关闭证书校验的 URL。
+- `workflow` 只需要 `TEST_MONGODB_URI`，允许在测试库建索引和执行 `collMod`。两个示例会清理自己创建的临时数据库或键，生产服务账号无需示例的清理权限。
+
+```sh
+cd app-runtime
+cargo +1.97.0 test --locked --all-features
+cargo +1.97.0 run --locked --example refresh -- reject-expired
+cargo +1.97.0 run --locked --features periodic --example periodic
+cargo +1.97.0 run --locked --features commands --example commands
+cargo +1.97.0 run --locked --features workflow --example workflow
+```
+
+检查每个进程退出码为 0，再对照下面的输出。四个示例会自行退出，正常启动 API 不会运行示例。
+
+| 示例 | 应看到的结果 |
+|---|---|
+| `refresh` | `fresh value = 42`。可将参数替换为 `max-age-ms=5000`。缺参、未知、冲突和零上限在回源前拒绝 |
+| `periodic` | `background=9 requests=0` 后出现 `first_get=9`，最后 actor 和 HTTP 服务退出 |
+| `commands` | `handoff accepted=<消息 ID> committed=1 rollback=1 pending=0`。独占示例还断言旧票和重复发布均失败 |
+| `workflow` | `key=batch phase=Completed attempts=3 receipts=2`，写回失败恢复和慢收件恢复都显示 `effects=1` |
+
+生产关停先停止接收和调度。按需刷新没有后台任务，定时快照调用 `board.shutdown().await`。命令消费者停领并等待在途工作，停止 actor 后等待其退出。独占作业停写后可用 `lease.release().await` 释放未完成的占位。流程保留未决记录供重启查证。最后释放连接。
+
+## 已有直接入口
+
+| 业务结果 | 直接复用的入口和边界 |
+|---|---|
+| 单文档写入 | [权限](../api/src/permissions.rs) 的 `Policy::save` 在版本 0 时唯一插入，随后按组织和 `expected_revision` 条件替换并递增版本。重复插入或零匹配返回冲突。[讨论](../api/src/discussions.rs) 的 `load_row` 按已读可见性保护写入，同一可见性下的两次编辑仍可能都成功 |
+| 初始化、一次性领取 | [Store::threads](../api/src/store.rs) 用 `OnceCell::get_or_try_init` 建索引，失败可重试。[ReplayGuard::claim](../api/src/replay.rs) 跨副本共享持久存储，重复使用同一有效凭据会被拒绝 |
+| 当前在线数、进程内顺序 | [Presence::start](../api/src/presence.rs) 通过 Kameo 顺序处理，WebSocket 和 `watch` 传当前值。重连取新快照。跨节点用 Pub/Sub 发可丢提示，另验租期和连接代次 |
+| 可重建查询 | [rebuild](examples/commands.rs) 用 `Journal::project_at_least` 补写 `MongoProjection`。查询区分 `Missing`、`Behind`、`Ready` 和存储错误。撤回也写更高版本，漏通知从权威快照和后续事件补建 |
+| 单所有者有序写回 | [single_writer](examples/commands.rs) 用独立键的 `RedisQueue` 和 `Entity::write_behind_with_queue`。`execute` 只确认入队。交接前停收、`writer.flush().await?` 并等待旧写者退出 |
+| 页面、传输和观测 | 浏览器处理可见性、跨页协调和卸载取消。传输用独立信号量和超时，超额可用 `try_acquire_owned` 拒绝，取消时交还许可。阻塞计算放独立执行池。允许丢失的样本用 tracing 并限制退出等待，业务回执独立于指标导出 |
+
+## 架构决定与恢复
+
+本仓同一提交分发路径依赖和示例，避免各模块重复实现刷新锁和冷却，也省去单独发布的版本协商。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。应用负责身份、业务模型和运行配置。
+
+```text
+Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionManager
+  +-> Axum -> Keys -> 按需刷新 -> 有效快照或身份错误
+  +-> 宿主显式启动 Kameo 计时 -> 定时快照 -> 订阅或 GET
+  +-> 已授权请求 -> 持久命令 -> Entity -> MongoDB 日志和快照 -> 已提交版本
+  +-> 入队 -> Redis 命令组 -> 同一持久提交 -> 通知 -> 确认命令
+  |                                          +-> MongoProjection -> 确认通知
+  +-> 定时或消息 -> 独占领取 -> 同一文档条件发布或失去资格
+  +-> 到期记录 -> 流程尝试 -> 远端查证 -> 下一步、暂停或完成
+```
+
+- [Summer 入口](../api/src/main.rs) 在已有 Tokio 运行时装配组件。[公钥](../api/src/identity.rs) 是 API 已接入的按需刷新。其他路径按业务显式启用。本机 actor 串行无法排除另一副本。[独占发布](src/commands.rs) 在同一文档上校验服务端时间、持有者、代次和结果缺失。加载与发布分开，可重放的判断禁止发外部请求。
+- [锁定版本 0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47) 的 [StorageScenario 示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs) 展示固定存储组合。[RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 使用 JSON。按应用、环境、租户、协议版本和用途分流，保持写组与投影组名称稳定、实例名独立。示例用一次性库名隔离。`booking-writers`、`booking-projection` 的示例每次处理一项，接管等待 30 秒。按实际负载的最长处理时间、暂停和网络尾延迟重测。阻塞读使用独立连接。
+- 持久提交后发通知再确认命令，[投影](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/projection.rs) 写成后确认通知。三次投递耗尽后保留原 ID 与待确认原件。补前置或修复输入后按业务键查证并关联新旧 ID。示例每条流只有预订和撤回两项。实际历史应覆盖整个重试窗口，要求完整重放时保留所有事件，超过文档容量前拆分聚合。
+- [保留与容量](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/stream-retention.md) 取决于所有必要组的未读和待确认下界。确认不会释放全部空间。只有已安全消费且满足恢复和保留要求的前缀才可裁剪。按实测每笔字节数、到达率和最长停机时间留预算，扣除既有保留、消费组和 AOF 余量。空间不足拒绝新受理，恢复速率必须高于到达率。
+- [流程](src/workflow.rs) 按应用、租户和提供方配额分域，用作用域和业务键标识进度，按版本条件更新。外部幂等键固定到操作和步骤，尝试号只用于追踪。重启和到期扫描用 `run.due().await?`，与收件分开，不同键有界并发。`run.defer_scope(deadline).await?` 只延长冷却，暂停未来准入。已发出的请求仍须查证。只有确认原请求已终止且无效果，或原键幂等窗口足够覆盖重放时才可重发。仅对已确认且业务允许撤销的步骤补偿。
+
+## 新建、更新和回退
+
+**新建应用。** 默认启用 Summer、MongoDB 和 Redis。按[本地启动说明](../README.zh.md) 在仓库根运行 `mise run app-dev`，用 `mise run app-dev down` 停止。[托管创建](../infra/chrono-cd/src/release.rs) 申请两个附加服务，[部署检查](../infra/chrono-cd/src/deploy.rs) 需平台启用 `redis.enabled`、配额足够且 Redis 就绪。更新服务镜像时保留原附加服务和绑定。
+
+[API 连接](../api/src/store.rs) 支持 `REDIS_URL` 和 `REDIS_CA_FILE`。[消息连接](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 仅收 URL，不能传入专用 CA。若需要专用信任根，或刷盘、保留和故障切换尚未验证，保留原处理路径，不能承诺持久受理或关闭证书校验。仅增加连接不会切换断言提供者。
+
+**更新已有应用。** 从固定模板提交和干净工作树开始。下列路径均相对仓库根目录。先比较同名文件，相同则跳过，冲突停下保留原件。再次应用仍按同样规则检查。
+
+1. **只带入库。** 将模板跟踪的 `app-runtime/` 原样映射到宿主 `app-runtime/`，包括清单、锁文件、源码、示例、测试和指南。合并库自己的登记，暂不加到旧 API 的编译或测试依赖。保留原应用源码、Cargo 两文件、镜像、配置、环境、身份权限、数据、消费组和部署绑定。按上文单独验证库，再核对原业务仍可用。
+2. **只切一个模块。** 在宿主 `api/Cargo.toml` 增加 `app-runtime = { path = "../app-runtime" }`，核对 `api/Cargo.lock` 差异。默认只依赖 Tokio。按下表同步构建输入，只改目标调用，例如验签取钥匙。用原配置验证改动前后的行为，同时核对未切换模块。选消息时单独启用 `commands` 并核对 Git 来源，不能在不同来源的 Kameo 或 ES 类型之间直接传值。
+3. **混用和回退。** 旧协议继续由旧实例处理。先验能力，改写入口前停收并排空旧处理器，再只对一个作用域开新写。回退先停新写，保留能解码新消息的处理器直到两个组都没有未读、在途、待确认和未决结果。按原键核对提交版本和查询后恢复旧入口。v0.5.1 只能接管原格式。断言沿用[桥接窗口](../api/README.zh.md#断言状态恢复)。撤销单模块改动后复验原数据和其他模块，保留已确认结果。
+
+| 阶段 | 从模板合并到宿主同路径的内容 |
+|---|---|
+| 库的登记 | [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的库和测试项目，以及 [.gitignore](../.gitignore) 的目标目录 |
+| 库的 CI | [api.yml](../.github/workflows/api.yml) 和 [publish.yml](../.github/workflows/publish.yml) 中的运行时测试选择、输入、服务及执行步骤。保留宿主其他作业 |
+| 单模块采用 | [生产镜像](../api/Dockerfile)、[开发镜像](../infra/local/api.Dockerfile) 和 [白名单](../.dockerignore) 从仓库根包含 `app-runtime/Cargo.toml` 和 `app-runtime/src/`。在登记中补上实际启用模块的 API 编译与测试依赖 |

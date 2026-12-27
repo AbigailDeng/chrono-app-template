@@ -18,6 +18,10 @@ Project and app names accept 1–40 lowercase letters, digits and internal hyphe
 
 All API replicas use the same Redis or MongoDB store for one-use assertions. Roll out the bridge image, verify that every API pod runs that digest and wait for outstanding assertions to expire before releasing the keyed image. Use the same bridge and expiry window when returning to the journal version. [Upgrade procedure](../../api/README.md#assertion-recovery)
 
+## Redis
+
+First creation requires `redis.enabled`, instance quota and platform capacity. Redis uses `noeviction`. The API receives `REDIS_URL` and `REDIS_CA_FILE`. Check grants and limits on refusal. When provisioning is pending, check `addons.redis.state` and verify the same generation read-only. Keep existing resources on update. Confirm [queue durability requirements](../../app-runtime/README.md) separately.
+
 ## MongoDB
 
 The creation manifest requests the managed `mongodb` add-on. chrono-cd provisions a database and a database-scoped user for the app, then injects the connection URI and database name into the API container as `MONGODB_URI` and `MONGODB_DATABASE`. These values do not need to be copied into GitHub. The web container communicates with the API over HTTP.

@@ -8,12 +8,14 @@ autotests = false
 
 [features]
 local-cluster = []
+lab-ca = []
 
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
 
 [dependencies]
-chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.5.1" }
+app-runtime = { path = "../app-runtime" }
+chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.7.0" }
 axum = "0.8"
 base64 = "0.23"
 kameo = { version = "0.22", default-features = false, features = ["macros"] }
@@ -34,6 +36,7 @@ utoipa = { package = "meteroid-utoipa", version = "6.0", features = ["axum_extra
 casbin = { version = "2.20.0", default-features = false, features = ["runtime-tokio"] }
 
 [dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
 tokio-tungstenite = "0.29"
 tracing-subscriber = { version = "0.3", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }

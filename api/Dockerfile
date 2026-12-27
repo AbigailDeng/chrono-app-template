@@ -3,9 +3,14 @@ WORKDIR /build/api
 COPY locales.json ../
 COPY api/Cargo.toml api/Cargo.lock ./
 COPY api/src ./src
+COPY app-runtime/Cargo.toml ../app-runtime/
+COPY app-runtime/src ../app-runtime/src
+ARG LAB_CA=0
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/build/api/target \
-    cargo build --release --locked && cp target/release/chrono-app-api /out-api
+    --mount=type=cache,target=/build/api/target,sharing=locked \
+    touch src/main.rs ../app-runtime/src/lib.rs && \
+    case "$LAB_CA" in 0) set -- ;; 1) set -- --features lab-ca ;; *) exit 2 ;; esac && \
+    cargo build --release --locked "$@" && cp target/release/chrono-app-api /out-api
 
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:cc66d222f0a7ec996b78a99fe76a969bc80b539a5016ad866c14d1949bc6d0ab
 ENV PORT=8080 APP_CONFIG_PATH=/app/app.config.json

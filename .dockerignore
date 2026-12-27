@@ -1,4 +1,8 @@
 **
+!app-runtime/
+!app-runtime/Cargo.toml
+!app-runtime/src/
+!app-runtime/src/**
 !api/
 !api/Cargo.toml
 !api/Cargo.lock
