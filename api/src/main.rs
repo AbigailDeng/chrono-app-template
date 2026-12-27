@@ -259,28 +259,38 @@ async fn serve(
 }
 
 #[tokio::main]
-// verus-boundary b4529925c207ca187e332db45525c1e3626e4b17402a9165b4e0659a7b17b297 Loads the JSON deployment config, binds a Tokio TCP listener and serves the assembled Axum router.
+// verus-boundary 9146756046b1bec2a030bf860264bb698c8b8858fe3ce93bee5a9c83d5ffb2af Passes the process environment and IPv4 wildcard address to the Tokio host and returns its exit result.
 async fn main() -> std::result::Result<(), Box<dyn Error>> {
-    let env = env::vars().collect::<Settings>();
+    run(env::vars().collect(), std::net::Ipv4Addr::UNSPECIFIED).await
+}
+
+// verus-boundary eec7777f5dc0475a5bacc7b4e622932879ddfd67c5336f52060d07606b23cb1e Loads deployment configuration, binds the listener before creating the application and supplies Summer's shutdown signal.
+async fn run(
+    env: Settings,
+    address: std::net::Ipv4Addr,
+) -> std::result::Result<(), Box<dyn Error>> {
     let config = std::fs::read_to_string(
         env.get("APP_CONFIG_PATH")
             .map(String::as_str)
             .unwrap_or("../app.config.json"),
     )?;
     let port = env.get("PORT").map_or(Ok(3001), |p| p.parse::<u16>())?;
-    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    let addr = listener.local_addr()?;
+    let listener = tokio::net::TcpListener::bind((address, port)).await?;
     let app = Application::new(serde_json::from_str(&config)?, &env).await?;
+    host(listener, &app, summer::signal::shutdown_signal("api")).await
+}
+
+// verus-boundary 293cbcc244f82e02b7bbd51dd89a323ae5429d0c004503d36799cfee9a92539c Mounts and serves the Axum router, then stops and joins the Kameo Presence actor before propagating errors.
+async fn host(
+    listener: tokio::net::TcpListener,
+    app: &App,
+    shutdown: impl std::future::Future<Output = ()> + Send + 'static,
+) -> std::result::Result<(), Box<dyn Error>> {
     let served = async {
+        let addr = listener.local_addr()?;
         let routes = router(app.clone()).await?;
         println!("Chrono API listening on {addr}");
-        serve(
-            listener,
-            routes,
-            &app,
-            summer::signal::shutdown_signal("api"),
-        )
-        .await?;
+        serve(listener, routes, app, shutdown).await?;
         Ok::<_, Box<dyn Error>>(())
     }
     .await;
@@ -289,4 +299,71 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
     served?;
     stopped.map_err(|_| "failed to stop Presence")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+    use std::{
+        io::ErrorKind,
+        process::{ExitCode, Termination},
+    };
+    use tokio::net::{TcpListener, TcpStream};
+
+    #[tokio::test]
+    async fn occupied_port_returns_failure_to_main() {
+        let occupied = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = occupied.local_addr().unwrap().port();
+        let env = Settings::from([("PORT".into(), port.to_string())]);
+        let result = tokio::time::timeout(
+            Duration::from_secs(3),
+            run(env, std::net::Ipv4Addr::LOCALHOST),
+        )
+        .await
+        .unwrap();
+        let err = result
+            .as_ref()
+            .unwrap_err()
+            .downcast_ref::<std::io::Error>()
+            .unwrap();
+        assert_eq!(err.kind(), ErrorKind::AddrInUse);
+        assert_eq!(result.report(), ExitCode::FAILURE);
+    }
+
+    #[tokio::test]
+    async fn shutdown_closes_http_and_joins_presence() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let config = json!({
+            "name": "Studio", "permissionNamespace":"fixture", "layout":"focus", "theme":"nyx"
+        });
+        let app = Application::new(config, &Settings::new()).await.unwrap();
+        let (stop, stopped) = tokio::sync::oneshot::channel();
+        let server = host(listener, &app, async { stopped.await.unwrap() });
+        let client = async {
+            let response = reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .unwrap()
+                .get(format!("http://{addr}/api/healthz"))
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+            assert!(app.presence.is_alive());
+            stop.send(()).unwrap();
+        };
+        let (served, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(server, client)
+        })
+        .await
+        .unwrap();
+        served.unwrap();
+        assert!(*app.stream_shutdown.borrow());
+        assert!(!app.presence.is_alive());
+        assert_eq!(
+            TcpStream::connect(addr).await.unwrap_err().kind(),
+            ErrorKind::ConnectionRefused
+        );
+    }
 }

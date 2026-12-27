@@ -58,7 +58,15 @@ Look up the response's `X-Request-Id` as `request_id` in the logs. The server ge
 
 The API reads `APP_CONFIG_PATH` (default `../app.config.json`) and the deployment environment into one shared `Application`. The Rust entry point registers that instance with summer-rs and mounts its Axum routes with `WebPlugin`. The public `GET /api/app` handler reads the shared settings through `Component<App>`. Add a business route to the existing router to use the same database and identity verifier. Register its organization action in `permissions::ACTIONS` when the application needs an administrator-managed grant. [Service assembly](../api/src/main.rs) · [Public configuration handler](../api/src/catalog.rs) · [Organization actions](../api/src/permissions.rs)
 
-The host binds `PORT` (default 3001) and serves the finalized router. Bind errors propagate to the process exit. Application-specific workers can run alongside that server. Each protected operation verifies the caller with NyxID and reads the current MongoDB policy. Casbin reuses its compiled enforcer while the policy matches, so an administrator’s edit takes effect on the next request.
+Each protected operation verifies the caller with NyxID and reads the current MongoDB policy. Casbin reuses its compiled enforcer while the policy matches, so an administrator’s edit takes effect on the next request.
+
+### Who starts a background task?
+
+**The API owns startup and shutdown.** It binds `PORT` (default 3001) before opening the stores. A busy port returns an error to the process. Summer's `build()` makes components available. A plugin that only calls `add_scheduler` leaves its task idle here. Switching to `run()` would also hand the listener and signal handling to `WebPlugin`. See the [controlled experiment](../app-runtime/tests/summer_host.rs) and [decision record](adr/adr-0001-summer-host.md).
+
+For a single job, start the native component explicitly and keep its handle. For a set of workers, require each one to report readiness or an error before serving the finalized Axum router. On failure, stop and join those already started. During shutdown, stop taking work and wait for accepted operations. A late HTTP upgrade shares the original three-second WebSocket deadline. The API then stops Presence and waits for it to exit.
+
+Choose the trigger and the evidence of success separately. A calendar job needs a scheduled firing. The [board](../app-runtime/examples/periodic.rs) needs a published snapshot on each replica before the first read. A globally visible write needs ownership checked at the destination. The [shipping example](../app-runtime/examples/summer_jobs.rs) returns a queue ID at admission and verifies a separate print receipt. A disconnected browser cannot establish the outcome.
 
 ### ReplayGuard
 

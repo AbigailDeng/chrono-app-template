@@ -58,7 +58,15 @@ Browser
 
 API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，构建共享的 `Application`。Rust 入口将该实例登记到 summer-rs，通过 `WebPlugin` 装配 Axum 路由。公开接口 `GET /api/app` 用 `Component<App>` 取得共享配置。将新业务路由挂入现有路由树即可复用数据库和身份校验器。需要管理员分配授权的操作，同时登记到 `permissions::ACTIONS`。[服务装配](../api/src/main.rs) · [公开配置接口](../api/src/catalog.rs) · [组织操作](../api/src/permissions.rs)
 
-应用监听 `PORT`（默认 3001）并运行装配好的路由。端口绑定失败会使进程以错误状态退出。派生应用的后台任务可与 HTTP 服务一同运行。受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+
+### 谁启动后台任务
+
+**API 负责启动和退出。** 先绑定 `PORT`（默认 3001），成功后再初始化存储。端口占用时进程返回错误。Summer 的 `build()` 让应用可以取到组件。插件若只调用 `add_scheduler`，任务在这里仍未运行。改用 `run()` 还会让 `WebPlugin` 接管监听与信号处理。可核对[对照实验](../app-runtime/tests/summer_host.rs)和[架构决定](adr/adr-0001-summer-host.md)。
+
+只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
+
+分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](../app-runtime/examples/periodic.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](../app-runtime/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
 
 ### ReplayGuard
 
