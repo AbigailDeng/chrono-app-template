@@ -31,14 +31,15 @@ overload() {
     . infra/local/lab/storage/common.sh
     primary=$(mongo_primary)
     kubectl create --dry-run=client -f infra/local/lab/network/probe.yaml -o json >"$run/template"
-    # Use the recorded API image and resource limits. No OAuth secrets, trust
-    # mounts, service selectors or cluster-wide connection settings are copied.
+    # Reuse the lab build and its public CA only. No OAuth secrets, service
+    # selectors or cluster-wide connection settings are copied.
     jq -e --slurpfile deployments "$run/deployments" --arg primary "$primary" '
         ($deployments[0].items[] | select(.metadata.name=="api").spec.template.spec.containers[0]) as $api |
         .spec as $probe |
         .metadata.labels["app.kubernetes.io/name"]="lab-overload" |
         .spec.securityContext.fsGroup=10001 |
-        .spec.volumes=[{name:"samples",emptyDir:{sizeLimit:"8Mi"}}] |
+        .spec.volumes=[{name:"samples",emptyDir:{sizeLimit:"8Mi"}},
+            {name:"trust",configMap:{name:"lab-root",items:[{key:"ca.crt",path:"ca.crt"}]}}] |
         .spec.initContainers=[
             ($probe.containers[0] + {restartPolicy:"Always"}),
             ($probe.containers[1] | del(.readinessProbe) | .name="wire" |
@@ -48,7 +49,8 @@ overload() {
         ] |
         .spec.containers=[
             ($probe.containers[1] | .volumeMounts=[{name:"samples",mountPath:"/samples"}]),
-            ($api | del(.lifecycle,.envFrom,.volumeMounts) | .securityContext.runAsUser=65532 |
+            ($api | del(.lifecycle,.envFrom) | .securityContext.runAsUser=65532 |
+                .volumeMounts=[{name:"trust",mountPath:"/trust",readOnly:true}] |
                 .env=[{name:"MONGODB_URI",value:"mongodb://127.0.0.1:27018/chrono_app?directConnection=true&heartbeatFrequencyMS=500&connectTimeoutMS=5000"}])
         ]' "$run/template" >"$run/isolated"
     start_probe "$run/isolated"
