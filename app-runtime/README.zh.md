@@ -2,7 +2,15 @@
 
 [English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [示例清单](Cargo.toml) · [示例锁文件](Cargo.lock) · [公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9)
 
-先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](examples/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
+先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
+
+## 从哪里开始
+
+| 想解决的问题 | 先读什么 |
+|---|---|
+| 选哪种保证、传哪个枚举、失败后怎样重试 | [独立库的四个示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/README.zh-CN.md)，包括命令、故障和测量。下方六种方案的链接也指向库仓。 |
+| 怎样在应用中注册组件、响应 HTTP、处理重投和退出 | 模板中的 [Summer 看板](examples/periodic.rs)和[发货标签](examples/summer_jobs.rs)。两个程序都能单独运行。 |
+| 正常运行的 API 在哪里使用公共库 | [验签密钥缓存](../api/src/identity.rs)共享按需刷新实例。[Summer 装配](../api/src/main.rs)负责依赖和路由。 |
 
 ## AI 如何选择
 
@@ -22,12 +30,12 @@
 
 | 入口和功能 | 选择和必填输入 | 返回值、代价和使用边界 |
 |---|---|---|
-| [OnDemandRefresh](examples/refresh.rs) · 默认 | 每个独立来源共享 `OnDemandRefresh::new(RefreshTradeoff::RejectExpired)`。用 `cache.get_or_refresh(fresh, retry_ready, fetch, cooldown_error).await` 传入新鲜度、冷却、惰性回源和错误 | 有效命中直接返回 `Arc<T>`，未命中可等待，等待后复查。回源失败或冷却时拒绝失效值。无人访问还要更新时用定时快照 |
-| [PeriodicSnapshot](examples/periodic.rs) · `periodic` | `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期为正整数毫秒，年龄上限为正，提供 UTC 毫秒时钟和可取消加载器 | 允许跳过中间版本。本机 `Completion::Published(revision)` 后用 `board.read().await` 检查 `stale` 或 `Cold`、`Expired`、`Stopped`。失败不更新时间。逐笔记账不能跳版 |
-| [DurableCommand](examples/commands.rs) · `commands` · `submit` | `DurableCommand::WaitForCommitOrReportUnknown.open(journal)`，再用 `writer.commit(&request, Ledger::history).await`。按租户和聚合分流，传请求号、期望版本和输入，历史判断保持纯函数 | 等持久确认才给 `Committed { key, revision }`。同键同参取原版本，异参冲突，缺前置等待，失联查证。不能在提交前给成功凭条 |
-| [QueuedCommand](examples/commands.rs) · `commands` · `handoff` | `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&commands, &request).await?`。保留原业务键，消息 ID 单独记录 | `Accepted { key, message_id }` 只确认本地刷盘后的受理。允许重复投递和查询滞后。失联按原键核对。要求返回时已提交的请求不能用它 |
-| [ExclusiveJob](examples/commands.rs) · `commands` · `exclusive` | `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, table, &key).await?`。使用专用集合、带作用域的作业键和非零 `NonZeroU32` 毫秒租期 | 拿到 `Some(lease)` 后续租，只有 `lease.publish(result).await?` 为真才算同一文档发布完成。接受接管等待。无票或零匹配就停写，失联查原件。租约无法保证外部接口只执行一次 |
-| [RecoverableWorkflow](examples/workflow.rs) · `workflow` · `worker` | `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`。超时为 `NonZeroU32`，重试预算为整项操作共用的 `u16`。用 `run.register(key, input_ref, steps).await?` 绑定不可变输入、计划和非零 `NonZeroU16` 步数 | `run.drive(key, send, probe).await?` 返回进度。先记 `Unknown`，有步骤回执才推进。接受暂停或 `Exhausted`，整项成功看 `Completed`。单文档原子更新足够时直接条件写 |
+| [OnDemandRefresh](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/refresh.rs) · 默认 | 每个独立来源共享 `OnDemandRefresh::new(RefreshTradeoff::RejectExpired)`。用 `cache.get_or_refresh(fresh, retry_ready, fetch, cooldown_error).await` 传入新鲜度、冷却、惰性回源和错误 | 有效命中直接返回 `Arc<T>`，未命中可等待，等待后复查。回源失败或冷却时拒绝失效值。无人访问还要更新时用定时快照 |
+| [PeriodicSnapshot](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/periodic.rs) · `periodic` | `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期为正整数毫秒，年龄上限为正，提供 UTC 毫秒时钟和可取消加载器 | 允许跳过中间版本。本机 `Completion::Published(revision)` 后用 `board.read().await` 检查 `stale` 或 `Cold`、`Expired`、`Stopped`。失败不更新时间。逐笔记账不能跳版 |
+| [DurableCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) · `commands` · `submit` | `DurableCommand::WaitForCommitOrReportUnknown.open(journal)`，再用 `writer.commit(&request, Ledger::history).await`。按租户和聚合分流，传请求号、期望版本和输入，历史判断保持纯函数 | 等持久确认才给 `Committed { key, revision }`。同键同参取原版本，异参冲突，缺前置等待，失联查证。不能在提交前给成功凭条 |
+| [QueuedCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) · `commands` · `handoff` | `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&commands, &request).await?`。保留原业务键，消息 ID 单独记录 | `Accepted { key, message_id }` 只确认本地刷盘后的受理。允许重复投递和查询滞后。失联按原键核对。要求返回时已提交的请求不能用它 |
+| [ExclusiveJob](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) · `commands` · `exclusive` | `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, table, &key).await?`。使用专用集合、带作用域的作业键和非零 `NonZeroU32` 毫秒租期 | 拿到 `Some(lease)` 后续租，只有 `lease.publish(result).await?` 为真才算同一文档发布完成。接受接管等待。无票或零匹配就停写，失联查原件。租约无法保证外部接口只执行一次 |
+| [RecoverableWorkflow](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/workflow.rs) · `workflow` · `worker` | `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`。超时为 `NonZeroU32`，重试预算为整项操作共用的 `u16`。用 `run.register(key, input_ref, steps).await?` 绑定不可变输入、计划和非零 `NonZeroU16` 步数 | `run.drive(key, send, probe).await?` 返回进度。先记 `Unknown`，有步骤回执才推进。接受暂停或 `Exhausted`，整项成功看 `Completed`。单文档原子更新足够时直接条件写 |
 
 ### 新鲜度、授权和变更通知
 
@@ -37,30 +45,33 @@
 
 ## 运行和停止
 
-从模板根目录进入 `app-runtime/`，使用 rustup 的 Rust 1.97.0。本目录是独立示例包 `app-runtime-examples`。Cargo 按锁文件获取公共库，首次构建需要能访问依赖源。下列测试检查示例的行为。公共库自己的测试和证明在库仓执行。
-
-普通测试、`refresh` 和 `periodic` 不需要外部服务。后两个示例需要主机可访问的**可丢弃实例**。[本地应用集群](../infra/local/compose.yaml) 的 MongoDB 和 Redis 端口留在容器网络内。
-
-- `commands` 需要 `TEST_MONGODB_URI` 和 `TEST_REDIS_URL`。Redis 7.2+ 必须支持 Streams、`CONFIG GET`、AOF、`WAITAOF` 和 `noeviction`。示例会拒绝 `TEST_REDIS_CA_FILE` 和关闭证书校验的 URL。
-- `workflow` 只需要 `TEST_MONGODB_URI`，允许在测试库建索引和执行 `collMod`。两个示例会清理自己创建的临时数据库或键，生产服务账号无需示例的清理权限。
+在模板根目录运行以下命令。第一个示例只需要 Rust 1.97.0。首次构建时 Cargo 需要访问锁定的依赖源。
 
 ```sh
 cd app-runtime
 cargo +1.97.0 test --locked --all-features
-cargo +1.97.0 run --locked --example refresh -- reject-expired
 cargo +1.97.0 run --locked --features periodic --example periodic
-cargo +1.97.0 run --locked --features commands --example commands
-cargo +1.97.0 run --locked --features workflow --example workflow
 ```
 
-检查每个进程退出码为 0，再对照下面的输出。四个示例会自行退出，正常启动 API 不会运行示例。
+**无请求时也更新看板。** [看板](examples/periodic.rs)把快照作为 Summer 组件注册，用 `Component` 注入路由。程序先在没有订阅和请求时读到版本 9，输出 `background=9 requests=0`，首次 GET 返回 9。检查 `first_get=9`、HTTP 服务和 actor 均已停止，程序退出 0。每个 API 副本可以独立加载。全局只允许发布一次时需另选独占作业。
 
-| 示例 | 应看到的结果 |
-|---|---|
-| `refresh` | `fresh value = 42`。可将参数替换为 `max-age-ms=5000`。缺参、未知、冲突和零上限在回源前拒绝 |
-| `periodic` | `background=9 requests=0` 后出现 `first_get=9`，最后 actor 和 HTTP 服务退出 |
-| `commands` | `handoff accepted=<消息 ID> committed=1 rollback=1 pending=0`。独占示例还断言旧票和重复发布均失败 |
-| `workflow` | `key=batch phase=Completed attempts=3 receipts=2`，写回失败恢复和慢收件恢复都显示 `effects=1` |
+**受理和打印分开确认。** [发货标签](examples/summer_jobs.rs)使用隔离的 MongoDB 与 Redis。只在可丢弃的本地环境设置 `TEST_MONGODB_URI`、`TEST_REDIS_URL`。Redis 必须支持 Streams、AOF 和 `WAITAOF`，使用 `appendfsync always` 和 `noeviction`。日常 [Compose](../infra/local/compose.yaml) 不向主机暴露存储端口。也可以从模板根目录按[实验手册](../docs/reliability-lab.zh.md)运行 `lab-contracts`，使用实验虚拟机中的临时服务。
+
+```sh
+cargo +1.97.0 run --locked --features commands,workflow --example summer_jobs
+```
+
+```text
+POST /labels/42 -> Redis 受理 -> 202 + 消息 ID
+                               ↓
+           消费者提交打印 -> 回执丢失 -> Unknown
+                               ↓
+                接手者按货件号查证 -> Completed -> ACK
+                               ↓
+GET /labels/42 <--------- 取回原打印凭据
+```
+
+`submit` 和 `status` 共享 `serve` 注册的组件。运行时 `POST /labels/0` 返回 400，`GET /labels/42` 先后显示 `Ready`、`Unknown` 和带凭据的 `Completed`，最后输出 `labels=1 pending=0`。演示程序只在回环地址监听，不含认证。接入应用时从授权上下文取得租户标识。`work_once` 的零等待接管只适用于已知上个消费者退出的演练，生产阈值应覆盖处理时长和网络延迟。同一货件再次入队，仍只有一次打印效果。这里用独立集合模拟打印服务。接入真实供应商前，核对其查询能力和幂等键有效期。不能查证时保持未知。示例自行清理临时数据，退出 0。普通 API 不启动这些路由、定时器或消费者。示例内联配置。若 Summer 提示未找到 `./config/app.toml`，以请求、回执和退出码核对结果。
 
 生产关停先停止接收和调度。按需刷新没有后台任务，定时快照调用 `board.shutdown().await`。命令消费者停领并等待在途工作，停止 actor 后等待其退出。独占作业停写后可用 `lease.release().await` 释放未完成的占位。流程保留未决记录供重启查证。最后释放连接。
 
@@ -71,13 +82,13 @@ cargo +1.97.0 run --locked --features workflow --example workflow
 | 单文档写入 | [权限](../api/src/permissions.rs) 的 `Policy::save` 在版本 0 时唯一插入，随后按组织和 `expected_revision` 条件替换并递增版本。重复插入或零匹配返回冲突。[讨论](../api/src/discussions.rs) 的 `load_row` 按已读可见性保护写入，同一可见性下的两次编辑仍可能都成功 |
 | 初始化、一次性领取 | [Store::threads](../api/src/store.rs) 用 `OnceCell::get_or_try_init` 建索引，失败可重试。[ReplayGuard::claim](../api/src/replay.rs) 跨副本共享持久存储，重复使用同一有效凭据会被拒绝 |
 | 当前在线数、进程内顺序 | [Presence::start](../api/src/presence.rs) 通过 Kameo 顺序处理，WebSocket 和 `watch` 传当前值。重连取新快照。跨节点用 Pub/Sub 发可丢提示，另验租期和连接代次 |
-| 可重建查询 | [rebuild](examples/commands.rs) 用 `Journal::project_at_least` 补写 `MongoProjection`。查询区分 `Missing`、`Behind`、`Ready` 和存储错误。撤回也写更高版本，漏通知从权威快照和后续事件补建 |
-| 单所有者有序写回 | [single_writer](examples/commands.rs) 用独立键的 `RedisQueue` 和 `Entity::write_behind_with_queue`。`execute` 只确认入队。交接前停收、`writer.flush().await?` 并等待旧写者退出 |
+| 可重建查询 | [rebuild](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 用 `Journal::project_at_least` 补写 `MongoProjection`。查询区分 `Missing`、`Behind`、`Ready` 和存储错误。撤回也写更高版本，漏通知从权威快照和后续事件补建 |
+| 单所有者有序写回 | [single_writer](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/examples/commands.rs) 用独立键的 `RedisQueue` 和 `Entity::write_behind_with_queue`。`execute` 只确认入队。交接前停收、`writer.flush().await?` 并等待旧写者退出 |
 | 页面、传输和观测 | 浏览器处理可见性、跨页协调和卸载取消。传输用独立信号量和超时，超额可用 `try_acquire_owned` 拒绝，取消时交还许可。阻塞计算放独立执行池。允许丢失的样本用 tracing 并限制退出等待，业务回执独立于指标导出 |
 
 ## 架构决定与恢复
 
-[chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 在独立公共仓库维护六种方案的实现、库测试、编译失败反例和四项严格 Verus 验证。模板维护 API、示例和真实存储行为验收。应用负责身份、业务模型和运行配置。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。
+[chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 在独立公共仓库维护六种方案的实现、库测试、编译失败反例和四项严格 Verus 验证。模板维护 API、Summer 应用示例及其存储验收。通用示例按[库仓代码](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/README.zh-CN.md)单独固定。示例来源随库仓 `dev` 的测试版更新，应用只在主动升级时修改正式版依赖。应用负责身份、业务模型和运行配置。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。
 
 [API 清单](../api/Cargo.toml)和[示例清单](Cargo.toml)在 `chrono-app-runtime` 依赖中用 `rev` 固定库仓 `main` 上已合入的同一提交。两者独立构建，分别维护 [API 锁文件](../api/Cargo.lock)和[示例锁文件](Cargo.lock)。升级时核对两个清单和两份锁文件中解析出的完整提交号一致，检查对应库版本的验证结果，再复验调用方。构建无需在旁边检出库仓，也不依赖共享 Cargo 工作区。
 
@@ -100,6 +111,8 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
 
 ## 新建、更新和回退
 
+[原四个模板示例](https://github.com/ChronoAIProject/chrono-app-template/tree/01c84b2e88f7ba27a6119171d5feb15997aa23a9/app-runtime/examples)可按原提交复现。已引用原文件的宿主按自己的版本继续运行。引入新示例前核对同名文件，保留本地改动。
+
 **新建应用。** 默认启用 Summer、MongoDB 和 Redis。按[本地启动说明](../README.zh.md) 在仓库根运行 `mise run app-dev`，用 `mise run app-dev down` 停止。[托管创建](../infra/chrono-cd/src/release.rs) 申请两个附加服务，[部署检查](../infra/chrono-cd/src/deploy.rs) 需平台启用 `redis.enabled`、配额足够且 Redis 就绪。更新服务镜像时保留原附加服务和绑定。
 
 [API 连接](../api/src/store.rs) 支持 `REDIS_URL` 和 `REDIS_CA_FILE`。[消息连接](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 仅收 URL，不能传入专用 CA。若需要专用信任根，或刷盘、保留和故障切换尚未验证，保留原处理路径，不能承诺持久受理或关闭证书校验。仅增加连接不会切换断言提供者。
@@ -114,6 +127,6 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
 
 | 阶段 | 从模板合并到宿主同路径的内容 |
 |---|---|
-| 可选的独立示例 | 复制 `app-runtime/` 的清单、锁文件、`examples/` 和双语指南。合并 [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的示例检查，以及 [.gitignore](../.gitignore) 的目标目录 |
+| 可选的应用示例 | 复制 `app-runtime/` 的清单、锁文件、`examples/` 和双语指南。合并 [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的示例检查，以及 [.gitignore](../.gitignore) 的目标目录 |
 | 示例的 CI | [api.yml](../.github/workflows/api.yml) 和 [publish.yml](../.github/workflows/publish.yml) 中的示例测试选择、输入、服务及执行步骤。保留宿主其他作业 |
 | 单模块采用 | [生产镜像](../api/Dockerfile)和[开发镜像](../infra/local/api.Dockerfile)按 API 清单和锁文件获取 Git 依赖。只有在所有旧调用方完成迁移和验收后，才撤下旧库的镜像复制步骤、[构建上下文](../.dockerignore)例外及对应本地登记。保留宿主其他检查 |

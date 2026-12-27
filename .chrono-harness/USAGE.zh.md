@@ -75,7 +75,7 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref :current: --answers
 
 在 `.chrono-harness/FILEMAP.json` 将生产源码绑定到证明根及其测试计划，在 `.chrono-harness/projects.json` 登记带 `--no-cheating` 和 `--no-external-by-default` 的 Verus 操作，并在该生产项目或脚本的测试计划中调度它。已有证明根覆盖该函数时可复用同一操作。对已提交的候选运行 `mise exec -- chrono-harness check`。交付时给出变更的生产函数、它保证的业务结果、对应的操作及实际通过的验证结果。
 
-公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 在独立仓库维护源码、测试、编译失败反例，以及按需刷新、定时快照、命令和流程四项严格 Verus 验证。模板在同一固定 Git 提交上验证 [API 调用方](../api/src/identity.rs)和 [app-runtime-examples 示例包](../app-runtime/README.zh.md)。示例验证实际存储与恢复行为。升级时核对两个调用方的清单和锁文件，并检查该提交在库仓的验证结果。
+公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 在独立仓库维护源码、测试、编译失败反例，以及按需刷新、定时快照、命令和流程四项严格 Verus 验证。模板在同一固定 Git 提交上验证 [API 调用方](../api/src/identity.rs)和 [app-runtime-examples 示例包](../app-runtime/README.zh.md)。模板验证 Summer 看板和发货标签应用，直接运行六种合同的程序和故障测试见[库示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/README.zh-CN.md)。升级时核对两个调用方的清单和锁文件，并检查该提交在库仓的验证结果。
 
 [实验发压工具](../docs/reliability-lab.zh.md)使用 `lab-load` 作用域。实验脚本的命令边界用 `mise run app-dev lab-selftest` 离线验证。真实服务的写入只在独立实验环境运行。
 

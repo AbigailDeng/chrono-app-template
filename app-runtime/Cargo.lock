@@ -68,7 +68,6 @@ dependencies = [
  "axum",
  "chrono-app-runtime",
  "chrono-kameo-es",
- "kameo",
  "mongodb",
  "redis",
  "serde",
