@@ -10,7 +10,7 @@
 
 让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
-新应用默认使用 Summer、MongoDB 和 Redis。API 和[Summer 看板和发货标签](app-runtime/README.zh.md#运行和停止)锁定公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/5a19eb14f606352e3195ad55f9e3155221a2926b) 的同一提交，构建时由 Cargo 获取。已有应用可以保留原代码、锁文件和配置。[六种运行方式与逐步采用](app-runtime/README.zh.md) · [隔离的本地可靠性实验](docs/reliability-lab.zh.md)
+新应用默认使用 Summer、MongoDB 和 Redis。API 和[Summer 看板和发货标签](app-runtime/README.zh.md#运行和停止)锁定公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/612743812f06d133f252e6086e7c5bed3e010775) 的同一提交，构建时由 Cargo 获取。已有应用可以保留原代码、锁文件和配置。[六种运行方式与逐步采用](app-runtime/README.zh.md) · [隔离的本地可靠性实验](docs/reliability-lab.zh.md)
 
 ## 运行时架构
 

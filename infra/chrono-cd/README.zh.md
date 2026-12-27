@@ -4,7 +4,7 @@
 
 派生仓的 GitHub Actions 构建并推送两个 Linux amd64 镜像。首次上线可在本机用自己的 NyxID 登录。配置生产环境后，默认分支由 GitHub Actions 自动更新。仓库里的 `app.config.json` 随 API 镜像发布。
 
-[生产镜像](../../api/Dockerfile)和[本地开发镜像](../local/api.Dockerfile)都由 Cargo 按 [API 清单](../../api/Cargo.toml)和[锁文件](../../api/Cargo.lock)获取 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/5a19eb14f606352e3195ad55f9e3155221a2926b)。首次构建没有缓存时，构建环境需要能访问这个公开 Git 提交。两种镜像均无需单独检出库仓或复制模板的 `app-runtime/` 示例。升级依赖保留已有 MongoDB 和 Redis 绑定。
+[生产镜像](../../api/Dockerfile)和[本地开发镜像](../local/api.Dockerfile)都由 Cargo 按 [API 清单](../../api/Cargo.toml)和[锁文件](../../api/Cargo.lock)获取 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/612743812f06d133f252e6086e7c5bed3e010775)。首次构建没有缓存时，构建环境需要能访问这个公开 Git 提交。两种镜像均无需单独检出库仓或复制模板的 `app-runtime/` 示例。升级依赖保留已有 MongoDB 和 Redis 绑定。
 
 ## 首次上线
 

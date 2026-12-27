@@ -518,7 +518,7 @@ dependencies = [
 [[package]]
 name = "chrono-app-runtime"
 version = "0.1.1"
-source = "git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=5a19eb14f606352e3195ad55f9e3155221a2926b#5a19eb14f606352e3195ad55f9e3155221a2926b"
+source = "git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=612743812f06d133f252e6086e7c5bed3e010775#612743812f06d133f252e6086e7c5bed3e010775"
 dependencies = [
  "tokio",
 ]
