@@ -2,11 +2,7 @@
 set -eu
 umask 077
 
-fail() {
-    printf 'Local lab: %s\n' "$*" >&2
-    exit 2
-}
-
+. infra/local/lab/context.sh
 lab=infra/local/lab
 profile=chrono-app-lab
 common=$(git rev-parse --path-format=absolute --git-common-dir)
@@ -21,10 +17,10 @@ mkdir -p "$LAB_STATE/bin"
 fetch() {
     dest="$LAB_STATE/bin/$1"
     if [ ! -f "$dest" ]; then
-        curl --proto '=https' --proto-redir '=https' -fsSL --max-time 180 "$2" -o "$dest.part"
-        printf '%s  %s\n' "$3" "$dest.part" | shasum -a 256 -c -
-        chmod 700 "$dest.part"
-        mv "$dest.part" "$dest"
+        curl --proto '=https' --proto-redir '=https' -fsSL --max-time 180 "$2" -o "$dest.part" || return
+        printf '%s  %s\n' "$3" "$dest.part" | shasum -a 256 -c - || return
+        chmod 700 "$dest.part" || return
+        mv "$dest.part" "$dest" || return
     fi
     printf '%s  %s\n' "$3" "$dest" | shasum -a 256 -c -
 }
@@ -32,7 +28,7 @@ fetch() {
 clients() {
     [ "$(uname -sm)" = 'Darwin arm64' ] || fail 'this profile requires Apple Silicon'
     fetch k3d https://github.com/k3d-io/k3d/releases/download/v5.9.0/k3d-darwin-arm64 \
-        fe106541d5d0a3f18debcd4d432a16f8c0ce3e6ddc06f8fbb6f696a122313e00
+        fe106541d5d0a3f18debcd4d432a16f8c0ce3e6ddc06f8fbb6f696a122313e00 || return
     fetch kubectl https://dl.k8s.io/release/v1.35.0/bin/darwin/arm64/kubectl \
         cf699c56340dc775230fde4ef84237d27563ea6ef52164c7d078072b586c3918
 }
@@ -95,27 +91,6 @@ start_cluster() {
     kubectl wait -n kube-system daemonset -l svccontroller.k3s.cattle.io/svcname=traefik \
         --for='jsonpath={.status.desiredNumberScheduled}=1' --timeout=120s
     kubectl top nodes
-}
-
-check_context() {
-    [ "$(kubectl config current-context)" = k3d-chrono-app-lab ] || fail 'unexpected context'
-    [ "$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')" = https://127.0.0.1:26443 ] ||
-        fail 'expected a local Kubernetes API'
-}
-
-check_namespace() {
-    uid=$(cat "$LAB_STATE/uid")
-    current=$(kubectl get ns chrono-app-lab -o jsonpath='{.metadata.uid}:{.metadata.labels.lab}') || fail 'cannot verify namespace'
-    [ -n "$uid" ] && [ "$current" = "$uid:chrono-app" ] ||
-        fail 'namespace changed'
-}
-
-require_cluster() {
-    [ "$(cat "$LAB_STATE/owner")" = "$common" ] || fail 'foreign lab'
-    clients
-    check_context
-    check_namespace
-    [ "$(kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}')" = chrono-app-lab ] || fail 'wrong namespace'
 }
 
 . infra/local/lab/images.sh

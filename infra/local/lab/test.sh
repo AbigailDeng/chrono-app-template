@@ -54,3 +54,54 @@ status=0
 restart_worker "$node" >/dev/null
 [ "$restarted" = yes ]
 printf 'Worker ownership checks passed.\n'
+
+# Never contact a real cluster. Exercise the same preflight as the lab.
+. infra/local/lab/context.sh
+common=/mock/git
+LAB_STATE=$common/chrono-app/reliability
+KUBECONFIG=$LAB_STATE/kubeconfig
+cat() {
+    case "$1" in
+        "$LAB_STATE/owner") printf '%s' "$owner" ;;
+        "$LAB_STATE/uid") printf '%s' "$expected_uid" ;;
+        *) exit 99 ;;
+    esac
+}
+kubectl() {
+    case "$*" in
+        'config current-context') printf '%s' "$context" ;;
+        'config view --minify -o jsonpath={.clusters[0].cluster.server}') printf '%s' "$endpoint" ;;
+        'config view --minify -o jsonpath={.contexts[0].context.namespace}') printf '%s' "$namespace" ;;
+        'get ns chrono-app-lab -o jsonpath={.metadata.uid}:{.metadata.labels.lab}') printf '%s' "$observed" ;;
+        *) exit 99 ;;
+    esac
+}
+clients() { return "$client_rc"; }
+owner=$common
+expected_uid=isolated
+observed=isolated:chrono-app
+context=k3d-chrono-app-lab
+namespace=chrono-app-lab
+endpoint=https://127.0.0.1:26443
+client_rc=0
+require_cluster
+for problem in owner socket kubeconfig digest context endpoint label uid empty namespace; do
+    rc=0
+    (
+        case "$problem" in
+            owner) owner=/other ;;
+            socket) DOCKER_HOST=unix:///other ;;
+            kubeconfig) KUBECONFIG=/other ;;
+            digest) client_rc=1 ;;
+            context) context=other ;;
+            endpoint) endpoint=https://example.invalid ;;
+            label) observed=isolated:other ;;
+            uid) observed=replaced:chrono-app ;;
+            empty) expected_uid=; observed=:chrono-app ;;
+            namespace) namespace=default ;;
+        esac
+        require_cluster
+    ) 2>/dev/null || rc=$?
+    [ "$rc" = 2 ] || { echo "Preflight missed $problem" >&2; exit 1; }
+done
+printf 'Lab target checks passed.\n'

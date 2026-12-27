@@ -40,6 +40,7 @@
     {"path": "app-runtime/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/reliability-lab.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/reliability-lab.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
+    {"path": "infra/local/lab/context.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/contracts.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/contracts.yaml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/exercise.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
