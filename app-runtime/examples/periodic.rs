@@ -1,131 +1,120 @@
-//! Run explicitly with --features periodic --example periodic.
-//! One actor per API replica. Shared publication also needs a durable ownership
-//! check at the destination. This board serves one replica's latest view.
+//! Per-replica board. Replace a file containing a nondecreasing u64 revision.
+//! Only the latest complete view matters. Stop with Ctrl-C.
+mod host;
+
 use axum::{http::StatusCode, routing::get, Router};
-use chrono_app_runtime::periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff};
+use chrono_app_runtime::{
+    periodic::{Audience, Completion, PeriodicSnapshot, PeriodicTradeoff},
+    summer::{Running, RuntimePlugin, WorkResult},
+};
 use std::{
-    error::Error,
-    sync::{
-        atomic::{AtomicU64, Ordering},
-        Arc,
-    },
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    future::Future,
+    sync::{Arc, OnceLock, Weak},
+    time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use summer::plugin::MutableComponentRegistry;
+use summer::{plugin::MutableComponentRegistry, App};
 use summer_web::{extractor::Component, WebConfigurator};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    net::{TcpListener, TcpStream},
-    sync::{oneshot, Notify},
-};
+use tokio::net::TcpListener;
 
-type Board = Arc<PeriodicSnapshot<u64>>;
+const LIMIT: Duration = Duration::from_secs(3);
+// The worker owns the actor. Keeping a Summer component alive must not keep
+// the actor running after the supervisor has gone away.
+type View = Arc<OnceLock<Weak<PeriodicSnapshot<u64>>>>;
 
-async fn current(Component(board): Component<Board>) -> Result<String, StatusCode> {
-    let view = board
+async fn current(Component(view): Component<View>) -> Result<String, StatusCode> {
+    let board = view
+        .get()
+        .and_then(Weak::upgrade)
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let reading = board
         .read()
         .await
         .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    Ok(view.snapshot.value.to_string())
+    Ok(reading.snapshot.value.to_string())
 }
 
-#[tokio::main(flavor = "current_thread")]
-async fn main() -> Result<(), Box<dyn Error>> {
-    let input = Arc::new(AtomicU64::new(7));
-    let source = input.clone();
-    let refreshing = Arc::new(Notify::new());
-    let observed = refreshing.clone();
-    let start = Instant::now();
-    let board = Arc::new(PeriodicSnapshot::start(
-        Duration::from_millis(250),
-        PeriodicTradeoff::SkipIntermediateWithin(Duration::from_secs(1)),
-        Audience::Always,
-        || {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .unwrap()
-                .as_millis() as u64
-        },
-        move |_| {
-            let revision = source.load(Ordering::SeqCst);
-            if revision == 9 {
-                observed.notify_one();
-            }
-            async move { Some((revision, revision)) }
-        },
-    )?);
-    let result = tokio::time::timeout(
-        Duration::from_secs(5),
-        exercise(board.clone(), input, refreshing, start),
-    )
-    .await;
-    board.shutdown().await;
-    result??;
-    println!("actor and HTTP server stopped");
-    Ok(())
-}
-
-async fn exercise(
-    board: Board,
-    source: Arc<AtomicU64>,
-    refreshing: Arc<Notify>,
-    start: Instant,
-) -> Result<(), Box<dyn Error>> {
-    let app = summer::App::new()
-        .use_config_str("[logger]\nformat = \"json\"\ntime_style = \"system\"")
-        .add_component(board.clone())
+async fn mount<F>(
+    load: impl Fn() -> F + Send + Sync + 'static,
+) -> Result<Arc<App>, chrono_app_runtime::summer::WorkError>
+where
+    F: Future<Output = Option<u64>> + Send + 'static,
+{
+    let mut builder = App::new();
+    builder
+        .use_config_str("[logger]\nlevel = \"warn\"")
+        .add_component(View::default())
         .add_router(Router::new().route("/board", get(current)))
-        .add_plugin(summer_web::WebPlugin)
-        .build()
-        .await?;
-    let routes = summer_web::finalize_router(&app, "");
-    let listener = TcpListener::bind("127.0.0.1:0").await?;
-    let address = listener.local_addr()?;
-    let (stop, shutdown) = oneshot::channel::<()>();
-    let server = async move {
-        axum::serve(listener, routes)
-            .with_graceful_shutdown(async move {
-                let _ = shutdown.await;
-            })
-            .await
-    };
-    let run = async move {
-        let mut events = board.subscribe().ok_or("actor unavailable")?;
-        events
-            .wait_for(|value| *value == Completion::Published(7))
-            .await?;
-        println!("initial=7 elapsed_ms={}", start.elapsed().as_millis());
-        drop(events);
-        source.store(9, Ordering::SeqCst);
-        // Only observe completion after the unsubscribed actor has read version 9.
-        refreshing.notified().await;
-        let mut events = board.subscribe().ok_or("actor unavailable")?;
-        events
-            .wait_for(|value| *value == Completion::Published(9))
-            .await?;
-        println!(
-            "background=9 requests=0 elapsed_ms={}",
-            start.elapsed().as_millis()
-        );
-        let mut stream = TcpStream::connect(address).await?;
-        stream
-            .write_all(b"GET /board HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
-            .await?;
-        let mut response = String::new();
-        stream.read_to_string(&mut response).await?;
-        drop(stop);
-        if !response.starts_with("HTTP/1.1 200 ") || !response.ends_with("\r\n\r\n9") {
-            return Err("first GET did not return the background publication".into());
-        }
-        println!("first_get=9 elapsed_ms={}", start.elapsed().as_millis());
-        Ok::<_, Box<dyn Error>>(())
-    };
-    let (served, checked) = tokio::join!(server, run);
-    served?;
-    checked
+        .add_plugin(summer_web::WebPlugin);
+    RuntimePlugin::new()
+        .task("board", move |view: View, worker| async move {
+            let board = Arc::new(PeriodicSnapshot::start(
+                Duration::from_millis(250),
+                PeriodicTradeoff::SkipIntermediateWithin(Duration::from_secs(1)),
+                Audience::Always,
+                || {
+                    SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as u64
+                },
+                move |_| {
+                    let read = load();
+                    async move { read.await.map(|revision| (revision, revision)) }
+                },
+            )?);
+            let result: WorkResult = async {
+                let mut events = board.subscribe().ok_or("board stopped during startup")?;
+                let first = *events.wait_for(|c| *c != Completion::Waiting).await?;
+                drop(events);
+                let Completion::Published(_) = first else {
+                    return Err("initial load failed: expected an unsigned revision".into());
+                };
+                view.set(Arc::downgrade(&board))
+                    .map_err(|_| "board already running")?;
+                tokio::select! {
+                    _ = board.wait_for_shutdown() => Err("board exited".into()),
+                    _ = worker.ready().cancelled() => Ok(()),
+                }
+            }
+            .await;
+            board.shutdown().await;
+            result
+        })
+        .install(&mut builder)?;
+    Ok(builder.build().await?)
 }
 
-#[test]
-fn publishes_before_the_first_http_request() -> Result<(), Box<dyn Error>> {
-    main()
+#[cfg(not(test))]
+#[tokio::main(flavor = "current_thread")]
+async fn main() -> WorkResult {
+    let file = std::env::var("BOARD_FILE")?;
+    let port = std::env::var("BOARD_PORT")
+        .unwrap_or_else(|_| "0".into())
+        .parse::<u16>()?;
+    let listener = TcpListener::bind(("127.0.0.1", port)).await?;
+    let address = listener.local_addr()?;
+    let app = mount(move || {
+        let path = file.clone();
+        async move {
+            tokio::fs::read_to_string(path)
+                .await
+                .ok()?
+                .trim()
+                .parse()
+                .ok()
+        }
+    })
+    .await?;
+    let running = Running::start(&app, LIMIT, LIMIT).await?;
+    println!("GET http://{address}/board (BOARD_FILE, Ctrl-C to stop)");
+    host::serve(
+        listener,
+        summer_web::finalize_router(&app, ""),
+        running,
+        tokio::signal::ctrl_c(),
+    )
+    .await
 }
+
+#[cfg(test)]
+include!("../tests/board/acceptance.rs");
