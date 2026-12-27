@@ -34,9 +34,17 @@ fn later(ms: i64) -> DateTime {
     DateTime::from_millis(DateTime::now().timestamp_millis() + ms)
 }
 
-async fn on_due(p: &Progress) {
-    let left = (p.due.timestamp_millis() - DateTime::now().timestamp_millis()).max(0);
+// MongoDB compares due and quota deadlines with $$NOW. A local VM's clock
+// can differ from the host's by more than the simulated retry window.
+async fn server_time(db: &Database) -> Result<i64> {
+    let hello = db.run_command(doc! {"hello": 1}).await?;
+    Ok(hello.get_datetime("localTime")?.timestamp_millis())
+}
+
+async fn on_due(db: &Database, p: &Progress) -> Result<()> {
+    let left = (p.due.timestamp_millis() - server_time(db).await?).max(0);
     tokio::time::sleep(Duration::from_millis(left as u64 + 2)).await;
+    Ok(())
 }
 
 async fn no_send(_: &Progress) -> Effect {
@@ -95,12 +103,11 @@ async fn ordered_batch(db: &Database, remote: &Provider) -> Result<()> {
     assert!(run.register(key, INPUT, NonZeroU16::MIN).await.is_err());
     // Missing material, known rejection before any send. The durable deadline
     // survives a lost wake-up and a new process with no in-memory scheduler.
+    let retry_at = DateTime::from_millis(server_time(db).await? + 80);
     let waiting = run
         .drive(
             key,
-            async |_| Effect::StoppedWithoutEffect {
-                retry_at: later(80),
-            },
+            async |_| Effect::StoppedWithoutEffect { retry_at },
             no_probe,
         )
         .await?;
@@ -111,7 +118,7 @@ async fn ordered_batch(db: &Database, remote: &Provider) -> Result<()> {
         run.drive(key, no_send, no_probe).await?.revision,
         waiting.revision
     );
-    on_due(&waiting).await;
+    on_due(db, &waiting).await?;
     let replica = worker(db, "tenant", 1).await?;
     let mut scan = replica.due().await?;
     assert!(scan.advance().await?);
@@ -127,11 +134,11 @@ async fn ordered_batch(db: &Database, remote: &Provider) -> Result<()> {
         )
         .await?;
     assert_eq!(unknown.phase, Phase::Unknown);
-    on_due(&unknown).await;
+    on_due(db, &unknown).await?;
     let paused = run.drive(key, no_send, inconclusive).await?;
     assert_eq!(paused.phase, Phase::Unknown);
     assert_eq!(paused.attempt, 2);
-    on_due(&paused).await;
+    on_due(db, &paused).await?;
     let recovered = replica
         .drive(key, no_send, async |p| remote.probe(p).await)
         .await?;
@@ -191,7 +198,7 @@ async fn write_failure(db: &Database, remote: &Provider) -> Result<()> {
     let pending = run.progress(key).await?;
     assert_eq!(pending.phase, Phase::Unknown);
     assert_eq!(remote.counts(key, 0), (1, 1));
-    on_due(&pending).await;
+    on_due(db, &pending).await?;
     let replica = worker(db, "tenant", 0).await?;
     let start = Instant::now();
     let probe = async |p: &Progress| remote.probe(p).await;
@@ -241,13 +248,13 @@ async fn replay(db: &Database, remote: &Provider) -> Result<()> {
         .await?;
     assert_eq!(pending.phase, Phase::Unknown);
     for (input, ms) in [("v2", 5000), (INPUT, -1), (INPUT, 5)] {
-        on_due(&pending).await;
+        on_due(db, &pending).await?;
         pending = run
             .drive(key, no_send, async |p| protected(p, input, later(ms)))
             .await?;
         assert_eq!((pending.attempt, &pending.phase), (1, &Phase::Unknown));
     }
-    on_due(&pending).await;
+    on_due(db, &pending).await?;
     let done = run
         .drive(
             key,
@@ -269,12 +276,12 @@ async fn quota_and_budget(db: &Database) -> Result<()> {
     for worker in [&a, &b] {
         worker.register(key, INPUT, NonZeroU16::MIN).await?;
     }
-    let deadline = later(150);
+    let deadline = DateTime::from_millis(server_time(db).await? + 150);
     a.defer_scope(deadline).await?;
-    peer.defer_scope(later(-1)).await?;
+    peer.defer_scope(DateTime::from_millis(0)).await?;
     assert_eq!(peer.drive(key, no_send, no_probe).await?.attempt, 0);
     let stopped = async |_: &Progress| Effect::StoppedWithoutEffect {
-        retry_at: later(-1),
+        retry_at: DateTime::from_millis(0),
     };
     assert_eq!(b.drive(key, stopped, no_probe).await?.phase, Phase::Ready);
     assert_eq!(
@@ -282,7 +289,7 @@ async fn quota_and_budget(db: &Database) -> Result<()> {
         Phase::Exhausted
     );
     assert_eq!(b.drive(key, no_send, no_probe).await?.attempt, 2);
-    assert!(DateTime::now() < deadline);
+    assert!(server_time(db).await? < deadline.timestamp_millis());
     tokio::time::sleep(Duration::from_millis(151)).await;
     assert_eq!(
         a.drive(key, stopped, no_probe).await?.phase,
@@ -334,7 +341,7 @@ async fn slow_receiver(db: &Database, remote: &Provider) -> Result<()> {
     }
     let pending = run.progress("slow").await?;
     assert_eq!(pending.phase, Phase::Unknown);
-    on_due(&pending).await;
+    on_due(db, &pending).await?;
     let replica = worker(db, "tenant", 0).await?;
     let restored = replica
         .drive("slow", no_send, async |p| remote.probe(p).await)
@@ -444,7 +451,7 @@ async fn measure(db: &Database) -> Result<()> {
                     )
                     .await?;
                 if id + 1 == n {
-                    on_due(&p).await;
+                    on_due(db, &p).await?;
                 }
                 keys.push(key);
             }
