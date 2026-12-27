@@ -18,7 +18,7 @@ mise run app-dev lab-up
 mise run app-dev lab-steady
 ```
 
-Kubernetes can retain the previous `Ready` condition across a VM restart. `lab-up` and `lab-cluster` wait for two new rounds of lease updates from the control plane and all three workers before checking readiness. If updates are missing after 180 seconds, preserve the cluster and inspect node networking and k3s logs.
+Kubernetes can retain the previous `Ready` condition across a VM restart. `lab-up` and `lab-cluster` wait for two new lease updates per node during a single container start on the control plane and all three workers before checking readiness. If updates are missing after 180 seconds, preserve the cluster and inspect node networking and k3s logs.
 
 `lab-selftest` uses offline command mocks to check target selection, identity material, network outcomes and storage receipts. `lab-up` starts the dedicated cluster, builds and imports optimized images, provisions storage, synthetic threads, identity, apps and autoscaling, checks two accounts and obtains a load session. `lab-steady` schedules 480 operations by default. In the printed results directory, check the `stage`, `discussion` and final `result` events. This first run covers one short workload.
 

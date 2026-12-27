@@ -120,8 +120,20 @@ kubectl() {
         done
     done
 }
-scenario=stale
-if wait_for_heartbeats; then exit 1; fi
+docker() {
+    case "$*" in
+        "inspect -f {{.State.Status}} {{.State.StartedAt}} k3d-chrono-app-lab-"*)
+            if [ "$scenario" = restart ] && [ "$4" = k3d-chrono-app-lab-agent-2 ]; then
+                printf 'restarting old'
+            else
+                printf 'running boot'
+            fi ;;
+        *) return 99 ;;
+    esac
+}
+for scenario in stale restart; do
+    if wait_for_heartbeats; then echo "Accepted $scenario" >&2; exit 1; fi
+done
 scenario=live
 wait_for_heartbeats
 printf 'Fresh node heartbeat checks passed.\n'

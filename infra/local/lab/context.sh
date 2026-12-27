@@ -28,25 +28,29 @@ require_cluster() {
     [ "$(kubectl config view --minify -o jsonpath='{.contexts[0].context.namespace}')" = chrono-app-lab ] || fail 'wrong namespace'
 }
 
-# A persisted Ready condition can predate the VM boot. A k3s agent can
-# also register and then exit before its first lease renewal.
+# A node can renew its lease once and then restart on a changed Docker IP.
+# Match two notifications from the same running container start, per node.
 wait_for_heartbeats() {
     kubectl get leases -n kube-node-lease --watch-only --output-watch-events \
         --request-timeout=180s -o 'jsonpath={.type} {.object.metadata.name}{"\n"}' |
     (
-        for round in 1 2; do
-            pending=':server-0:agent-0:agent-1:agent-2:'
-            while [ "$pending" != : ]; do
-                read -r event node || exit 1
-                [ "$event" = MODIFIED ] || continue
-                case "$node" in
-                    k3d-chrono-app-lab-server-0|k3d-chrono-app-lab-agent-[012])
-                        id=${node#k3d-chrono-app-lab-}
-                        case "$pending" in
-                            *":$id:"*) pending=${pending%%":$id:"*}:${pending#*":$id:"} ;;
-                        esac ;;
-                esac
-            done
+        seen='|'
+        pending=':server-0:agent-0:agent-1:agent-2:'
+        while [ "$pending" != : ]; do
+            read -r event node || exit 1
+            [ "$event" = MODIFIED ] || continue
+            case "$node" in
+                k3d-chrono-app-lab-server-0|k3d-chrono-app-lab-agent-[012]) ;;
+                *) continue ;;
+            esac
+            id=${node#k3d-chrono-app-lab-}
+            case "$pending" in *":$id:"*) ;; *) continue ;; esac
+            boot=$(docker inspect -f '{{.State.Status}} {{.State.StartedAt}}' "$node") || exit 1
+            case "$boot" in 'running '?*) ;; *) continue ;; esac
+            case "$seen" in
+                *"|$id-$boot|"*) pending=${pending%%":$id:"*}:${pending#*":$id:"} ;;
+                *) seen="$seen$id-$boot|" ;;
+            esac
         done
     )
 }
