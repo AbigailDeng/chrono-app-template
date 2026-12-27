@@ -8,9 +8,9 @@ autoexamples = false
 
 [features]
 default = []
-periodic = ["chrono-app-runtime/periodic"]
+periodic = ["chrono-app-runtime/periodic", "chrono-app-runtime/summer"]
 workflow = ["chrono-app-runtime/workflow", "dep:mongodb"]
-commands = ["chrono-app-runtime/commands", "dep:chrono-kameo-es", "dep:mongodb", "dep:redis", "dep:serde", "dep:serde_json"]
+commands = ["chrono-app-runtime/commands", "chrono-app-runtime/summer", "dep:chrono-kameo-es", "dep:mongodb", "dep:redis", "dep:serde", "dep:serde_json"]
 
 [dependencies]
 chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9" }
@@ -22,7 +22,7 @@ serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1", optional = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["io-util", "net", "rt", "macros"] }
+tokio = { version = "1", features = ["fs", "io-util", "net", "rt", "macros", "signal"] }
 summer = "0.7.2"
 summer-web = { version = "0.7.3", default-features = false }
 axum = "0.8"

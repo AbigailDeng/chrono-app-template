@@ -145,6 +145,7 @@
     {"path": "app-runtime/Cargo.lock", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/examples/periodic.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/examples/summer_jobs.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
+    {"path": "app-runtime/tests/shipping/recovery.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/tests/summer_host.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "docs/adr/adr-0001-summer-host.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "app.config.json", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
