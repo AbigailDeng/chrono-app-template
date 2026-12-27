@@ -4,7 +4,7 @@ umask 077
 : "${LAB_STATE:?use the lab entrypoint}"
 case "$1" in
     fault|rollout|migration) rate=32; seconds=60 ;;
-    scale) rate=320; seconds=150 ;;
+    scale) rate=800; seconds=150 ;;
     websocket) rate=12; seconds=120 ;;
     node) rate=16; seconds=120 ;;
     *) exit 2 ;;
@@ -126,8 +126,9 @@ case "$1" in
     scale)
         kubectl wait --for='jsonpath={.status.conditions[?(@.type=="ScalingActive")].status}=True' hpa/api --timeout=90s
         kubectl get deployment api --watch --request-timeout=120s -o json |
-            jq -en 'first(inputs | select(.status.readyReplicas > 3)) | .status.readyReplicas > 3'
-        kubectl get hpa api -o json >"$run/expanded"
+            jq -en 'first(inputs | select(.status.readyReplicas > 3))' >"$run/ready-expanded"
+        kubectl get hpa -o json >"$run/expanded-all"
+        jq -e '.items[] | select(.metadata.name=="api")' "$run/expanded-all" >"$run/expanded"
         jq -e '.status.desiredReplicas > 3 and .status.desiredReplicas <= 10' "$run/expanded"
         ;;
 esac
@@ -148,7 +149,8 @@ reader=
 [ "$reader_status" -eq 0 ] || exit "$reader_status"
 if [ "$1" = scale ]; then
     kubectl wait --for=jsonpath='{.status.readyReplicas}'=3 deployment/api --timeout=300s
-    kubectl get hpa api -o json >"$run/recovered"
+    kubectl get hpa -o json >"$run/recovered-all"
+    jq -e '.items[] | select(.metadata.name=="api")' "$run/recovered-all" >"$run/recovered"
     jq -e '.status.desiredReplicas == 3' "$run/recovered"
 elif [ "$1" = node ]; then
     kubectl wait --for=condition=Ready pod -l "$selector" --timeout=90s
