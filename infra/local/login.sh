@@ -122,7 +122,14 @@ check_private_discussion() {
         any(.status.conditions[]; .type == "Ready" and .status == "True"))]
         | select(length >= 3) | .[] | [.metadata.name,.status.podIP] | @tsv' "$work/api" >"$work/pods"
     jq -er '"X-Chrono-Expected-Subject: " + (.user_id | @uri)' "$work/account.json" >"$work/subject"
-    lab_response 201 -b "$work/account.cookies" -H "Origin: $site" -H "@$work/subject" \
+    # A local discovery URL is never the hosted identity provider. Prove
+    # hosted-only preconditions are rejected before exercising the local path.
+    jq -e '.hostedNyxID == false' "$work/session" >/dev/null
+    lab_response 409 -b "$work/account.cookies" -H "Origin: $site" -H "@$work/subject" \
+        -H 'Content-Type: application/json' -o "$work/rejected" "$site/api/v1/threads" \
+        --data '{"ownerType":"personal","visibility":"private","title":"Rejected","body":"Invalid precondition"}'
+    jq -e '.error == "account_changed"' "$work/rejected" >/dev/null
+    lab_response 201 -b "$work/account.cookies" -H "Origin: $site" \
         -H 'Content-Type: application/json' -o "$work/created" "$site/api/v1/threads" \
         --data '{"ownerType":"personal","visibility":"private","title":"Lab check","body":"Private test"}'
     thread=$(jq -er --slurpfile login "$work/account.json" '
@@ -131,7 +138,7 @@ check_private_discussion() {
     ' "$work/created")
     check_replicas account "$thread"
     lab_response 404 -b "$work/second.cookies" -o /dev/null "$site/api/v1/threads/$thread"
-    lab_response 204 -b "$work/account.cookies" -H "Origin: $site" -H "@$work/subject" \
+    lab_response 204 -b "$work/account.cookies" -H "Origin: $site" \
         -X DELETE -o /dev/null "$site/api/v1/threads/$thread?expectedVisibility=private"
     echo "Private discussion created, hidden from the second account, and deleted."
 }
@@ -140,7 +147,7 @@ if [ "${1:-compose}" = session ]; then
     sign_in second
     lab_cookie second >"$work/secure"
     jq -Re --slurpfile session "$work/session" '
-        {cookie:., subject:($session[0].user.subject | @uri)}
+        {cookie:., subject:$session[0].user.subject}
     ' "$work/secure" >"$work/session.json"
     if [ -L "$LAB_STATE/session.json" ]; then exit 2; fi
     if [ -e "$LAB_STATE/session.json" ]; then

@@ -135,22 +135,25 @@ impl Lab {
         self.created = Arc::default();
     }
 
-    // verus-boundary 46d92a924882673f9121b5f36a76d022854c501b23cfc265729ef17bb8328947 Attaches the browser cookie, expected subject and origin to a request for the pinned local origin.
+    // verus-boundary 64e261640305ea261320e0521970a40dd9fcbf78285091b6408dc3ef195f7b9c Sends the session cookie and origin to the pinned local endpoint. The expected-subject header requires hosted discovery.
     fn authorized(&self, method: Method, path: &str) -> Result<RequestBuilder> {
         let session = self.session.as_ref().context("missing session")?;
         Ok(self
             .client
             .request(method, format!("{ORIGIN}{path}"))
             .header(header::COOKIE, &session.cookie)
-            .header(header::ORIGIN, ORIGIN)
-            .header("x-chrono-expected-subject", &session.subject))
+            .header(header::ORIGIN, ORIGIN))
     }
 
-    // verus-boundary 74363a450b3266d199b900a2eb68d2f68c0677e69c1249f5a6a25febe480c17d Checks the HTTP thread representation against the submitted title, body, ownership, visibility and canonical ID.
+    // verus-boundary 32388b3ff8588b97fe56233c229042657d2c0646cc5d75a81ee2fa565d117097 Checks the HTTP thread representation against the submitted title, body, ownership, visibility and canonical ID.
     fn matching(&self, row: &Value) -> bool {
         row["title"] == self.title
             && row["body"] == self.title
             && row["ownerType"] == "personal"
+            && self
+                .session
+                .as_ref()
+                .is_some_and(|s| row["ownerId"] == s.subject)
             && row["visibility"] == "private"
             && row["id"]
                 .as_str()
