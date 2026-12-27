@@ -35,6 +35,19 @@ pub struct Committed<K> {
     pub revision: i64,
 }
 
+/// ```compile_fail,E0061
+/// use app_runtime::commands::*;
+/// async fn rejected(stream: &chrono_kameo_es::messaging::RedisStream<Request<u32,u8>>, request: &Request<u32,u8>) {
+///     let _ = QueuedCommand::enqueue(stream, request).await;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use app_runtime::commands::*;
+/// async fn rejected(stream: &chrono_kameo_es::messaging::RedisStream<Request<u32,u8>>, request: &Request<u32,u8>) {
+///     let _ = QueuedCommand::enqueue(true, stream, request).await;
+/// }
+/// ```
 pub enum QueuedCommand {
     AcceptRedeliveryAndDelayedVisibility,
 }
@@ -59,6 +72,19 @@ impl QueuedCommand {
     }
 }
 
+/// ```compile_fail,E0061
+/// use app_runtime::commands::*;
+/// fn rejected<A: chrono_kameo_es::Aggregate + Send + Sync + 'static>(journal: chrono_kameo_es::Journal) where A::Event: Send {
+///     let _ = DurableCommand::open::<A>(journal);
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use app_runtime::commands::*;
+/// fn rejected<A: chrono_kameo_es::Aggregate + Send + Sync + 'static>(journal: chrono_kameo_es::Journal) where A::Event: Send {
+///     let _ = DurableCommand::open::<A>(true, journal);
+/// }
+/// ```
 pub enum DurableCommand {
     WaitForCommitOrReportUnknown,
 }
@@ -123,6 +149,19 @@ impl<A: Aggregate + Send + Sync + 'static> DurableWriter<A> {
 
 /// One job document per scoped operation. The result and the fencing check
 /// share a single MongoDB write. This cannot fence an unrelated external API.
+/// ```compile_fail,E0061
+/// use app_runtime::commands::*;
+/// async fn rejected(db: &mongodb::Database) {
+///     let _ = ExclusiveJob::acquire(db, "jobs", "item").await;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use app_runtime::commands::*;
+/// async fn rejected(db: &mongodb::Database) {
+///     let _ = ExclusiveJob::acquire(true, db, "jobs", "item").await;
+/// }
+/// ```
 pub enum ExclusiveJob {
     PauseWritesOnLostOwnership { lease_ms: NonZeroU32 },
 }

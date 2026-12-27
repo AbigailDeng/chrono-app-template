@@ -489,8 +489,101 @@ async fn single_writer(db: &Database, url: &str, name: &str) -> StoreResult<()> 
     Ok(())
 }
 
+// Keep the synchronous writer in service until the dedicated broker is ready.
+// Never downgrade TLS to make a managed instance work with a URL-only API.
+fn broker(url: Option<&str>, private_ca: bool) -> StoreResult<redis::Client> {
+    let url = url.ok_or("missing Redis URL, keep synchronous writes")?;
+    if private_ca {
+        return Err("RedisStream v0.7 requires URL trust, keep synchronous writes".into());
+    }
+    let client = redis::Client::open(url).map_err(|_| "invalid broker address")?;
+    if matches!(
+        client.get_connection_info().addr(),
+        redis::ConnectionAddr::TcpTls { insecure: true, .. }
+    ) {
+        return Err("TLS verification required".into());
+    }
+    Ok(client)
+}
+
+async fn preflight(conn: &mut redis::aio::MultiplexedConnection) -> StoreResult<()> {
+    let settings: std::collections::HashMap<String, String> = redis::cmd("CONFIG")
+        .arg("GET")
+        .arg("appendonly")
+        .arg("maxmemory-policy")
+        .query_async(conn)
+        .await?;
+    if settings.get("appendonly").map(String::as_str) != Some("yes")
+        || settings.get("maxmemory-policy").map(String::as_str) != Some("noeviction")
+    {
+        return Err("unverified persistence or eviction, keep synchronous writes".into());
+    }
+    let (local, _): (u64, u64) = redis::cmd("WAITAOF")
+        .arg(1)
+        .arg(0)
+        .arg(1000)
+        .query_async(conn)
+        .await?;
+    if local != 1 {
+        return Err("unconfirmed local persistence".into());
+    }
+    Ok(())
+}
+
+// Simulate one route switching writers. No old calls are in flight when
+// admission opens. Before rollback, close admission and drain BOTH groups.
+async fn handoff(db: &Database, url: &str, keys: &[String; 4]) -> StoreResult<()> {
+    let request = reservation(8);
+    assert!(broker(None, false).is_err());
+    let original = submit(db, &request).await?;
+    let commands = RedisStream::<Command>::connect(url, &keys[0]).await?;
+    let notices = Arc::new(RedisStream::<Notice>::connect(url, &keys[1]).await?);
+    let accepted = QueuedCommand::AcceptRedeliveryAndDelayedVisibility
+        .enqueue(&commands, &request)
+        .await?;
+    assert_eq!(accepted.key, original.key);
+    worker(db, &commands, notices.clone(), "handoff").await?;
+    let notice = notices
+        .receive(READERS, "handoff", TAKEOVER)
+        .await?
+        .ok_or("missing delivery")?;
+    assert_eq!(notice.message, original);
+    let view = MongoProjection(db.collection("summary"));
+    assert_eq!(rebuild(db, &view, &notice.message).await?, 1);
+    notice.acknowledge().await?;
+    // Zero idle is safe only here, after every old consumer has exited.
+    assert!(commands
+        .receive(WRITERS, "drain", Duration::ZERO)
+        .await?
+        .is_none());
+    assert!(notices
+        .receive(READERS, "drain", Duration::ZERO)
+        .await?
+        .is_none());
+    assert_eq!(submit(db, &request).await?, original);
+    let (state, _) = Journal::mongo(db, &request.key.stream())?
+        .restore::<Ledger>()
+        .await?;
+    assert_eq!(state.revision, 1);
+    println!(
+        "handoff accepted={} committed={} rollback={} pending=0",
+        accepted.message_id, original.revision, state.revision
+    );
+    Ok(())
+}
+
+#[test]
+fn reject_unsupported_brokers_before_connecting() {
+    assert!(broker(None, false).is_err());
+    assert!(broker(Some("rediss://localhost:6379/"), true).is_err());
+    assert!(broker(Some("rediss://localhost:6379/#insecure"), false).is_err());
+}
+
 async fn exercise() -> StoreResult<()> {
     let url = std::env::var("TEST_REDIS_URL")?;
+    let client = broker(Some(&url), std::env::var_os("TEST_REDIS_CA_FILE").is_some())?;
+    let mut conn = client.get_multiplexed_async_connection().await?;
+    preflight(&mut conn).await?;
     let db = Client::with_uri_str(std::env::var("TEST_MONGODB_URI")?)
         .await?
         .database(&format!("rt_cmd_{}", ObjectId::new().to_hex()));
@@ -502,12 +595,10 @@ async fn exercise() -> StoreResult<()> {
         fifo.clone(),
         format!("chrono:confirm:{fifo}"),
     ];
-    let mut conn = redis::Client::open(url.as_str())?
-        .get_multiplexed_async_connection()
-        .await?;
     let result = async {
         synchronous(&db).await?;
         queued(&db, &url, &keys).await?;
+        handoff(&db, &url, &keys).await?;
         exclusive(&db).await?;
         single_writer(&db, &url, name).await
     }

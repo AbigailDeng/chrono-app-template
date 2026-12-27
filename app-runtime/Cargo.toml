@@ -51,3 +51,8 @@ name = "workflow"
 path = "examples/workflow.rs"
 test = true
 required-features = ["workflow"]
+
+[[example]]
+name = "refresh"
+path = "examples/refresh.rs"
+test = true

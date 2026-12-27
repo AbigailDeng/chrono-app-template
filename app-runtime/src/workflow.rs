@@ -20,6 +20,19 @@ use tokio::time::timeout;
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// ```compile_fail,E0061
+/// use app_runtime::workflow::RecoverableWorkflow;
+/// async fn rejected(db: &mongodb::Database) {
+///     let _ = RecoverableWorkflow::new(db, "scope").await;
+/// }
+/// ```
+///
+/// ```compile_fail,E0308
+/// use app_runtime::workflow::RecoverableWorkflow;
+/// async fn rejected(db: &mongodb::Database) {
+///     let _ = RecoverableWorkflow::new(db, "scope", true).await;
+/// }
+/// ```
 pub enum WorkflowTradeoff {
     /// Includes the cost of probing and the possibility of remaining unresolved.
     PauseUntilReconciled {

@@ -7,3 +7,4 @@ web/dist/
 /infra/chrono-cd/target/
 
 /app-runtime/target/
+/infra/local/lab/load/target/
