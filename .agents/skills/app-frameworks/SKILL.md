@@ -18,9 +18,9 @@ description: 分析应用需求、设计架构或接入定时、异步、幂等�
 | 调用方的要求 | 打开的真实代码 |
 | --- | --- |
 | 外部步骤中断后要查证再继续 | [RecoverableWorkflow 的 `recover`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/recoverable_workflow.rs) 选择 `PauseUntilReconciled`。在 [发货程序](../../../app-runtime/examples/summer_jobs.rs)的 `lookup` 中核对原凭据。 |
-| 重新领取后必须拒绝旧持有者提交 | [ExclusiveJob 的 `publish`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/exclusive_job.rs) 选择 `PauseWritesOnLostOwnership`。到期或失联时允许停写，接管期间可能重复计算。 |
+| 重新领取后必须拒绝旧持有者提交 | [ExclusiveJob 的 `publish`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/exclusive_job.rs) 选择 `PauseWritesOnLostOwnership`。到期或失联时停止旧写。持有期限有硬上限时禁止续期，接管期间可能重复计算。 |
 | 按访问合并回源，过期公钥不得放行 | [API 的 `Keys::new` 和 `key_set`](../../../api/src/identity.rs) 给 OnDemandRefresh 传 `RejectExpired`。[可重建读示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/refresh.rs) 另演示业务允许的 `ServeLastSuccessUpTo`。 |
-| 无人访问仍按窗口更新，只需最近完整值 | [PeriodicSnapshot 的 `mount` 和 `current`](../../../app-runtime/examples/periodic.rs) 选 `SkipIntermediateWithin` 和 `Audience::Always`，由 Summer 注册，首次 GET 前已发布。 |
+| 无人访问仍按窗口更新，只需最近完整值 | [PeriodicSnapshot 的 `mount` 和 `current`](../../../app-runtime/examples/periodic.rs) 选 `SkipIntermediateWithin` 和 `Audience::Always`，由 Summer 注册，首次 GET 前已发布。区分本机发布时间、源数据采集年龄和客户端展示期限。 |
 | 返回时预订已提交 | [DurableCommand 的 `save`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/durable_command.rs) 选 `WaitForCommitOrReportUnknown`，确认后返回提交版本。 |
 | 允许先受理预订、稍后查询 | [QueuedCommand 的 `main`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/examples/queued_command.rs) 选 `AcceptRedeliveryAndDelayedVisibility`，先给消息 ID。与同步命令用同一预约输入，核对受理和提交的时点。 |
 
