@@ -10,7 +10,7 @@
 
 **新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](../app-runtime/README.zh.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
 
-[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。模板的 [Summer 应用示例](../app-runtime/README.zh.md#运行和停止)展示组件注入、无访问时更新看板，以及打印回执丢失后接手者如何查证。库的[四个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/README.zh-CN.md)解释六种取舍、故障和恢复条件。启动 API 不会运行示例。
+[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/5a19eb14f606352e3195ad55f9e3155221a2926b) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。模板的 [Summer 应用示例](../app-runtime/README.zh.md#运行和停止)展示组件注入、无访问时更新看板，以及打印回执丢失后接手者如何查证。库的[六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/5a19eb14f606352e3195ad55f9e3155221a2926b/README.zh-CN.md)解释六种取舍、故障和恢复条件。启动 API 不会运行示例。
 
 例如，用户提交讨论回复时，API 校验权限，按话题条件更新 MongoDB，命中并写成后返回 201。换副本或重启后仍可从同一文档读回。一次性代理断言另有跨副本判重需求，ReplayGuard 按签发方、受众、服务和断言编号在默认 MongoDB 中领取唯一记录，得到多数派日志确认后才接受。两条路径都可以在模板默认配置上验收。[讨论读写](../api/src/discussions.rs) · [断言重放保护](../api/src/replay.rs)
 

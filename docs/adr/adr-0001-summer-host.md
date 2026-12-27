@@ -25,7 +25,7 @@ An application author can retrieve a component after Summer's `build()` even whe
 | Explicit invocation after `build()` | One start and finish, released by the caller |
 | Plugin and `run()` | Scheduler dispatch, one start and finish, then the hook |
 
-Both [API](../../api/Cargo.lock) and [example](../../app-runtime/Cargo.lock) locks at [the decision baseline](https://github.com/ChronoAIProject/chrono-app-template/tree/bd8f27bdfef38fc81baa678c20f1c5efb10115e0) resolve Summer 0.7.2, summer-web 0.7.3, Axum 0.8.9, Tokio 1.54.1, Kameo 0.22.2, MongoDB 3.10.2, Redis 1.8.3 and chrono-kameo-es 0.7.0. They pin [chrono-app-runtime 0.1.0](https://github.com/ChronoAIProject/chrono-app-runtime/blob/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9/Cargo.toml). Plugin behavior below refers to published crates.
+Both [API](../../api/Cargo.lock) and [example](../../app-runtime/Cargo.lock) locks at [the decision baseline](https://github.com/ChronoAIProject/chrono-app-template/tree/bd8f27bdfef38fc81baa678c20f1c5efb10115e0) resolve Summer 0.7.2, summer-web 0.7.3, Axum 0.8.9, Tokio 1.54.1, Kameo 0.22.2, MongoDB 3.10.2, Redis 1.8.3 and chrono-kameo-es 0.7.0. The baseline used chrono-app-runtime 0.1.0. The two linked locks identify the active revision. Plugin behavior below refers to published crates.
 
 ## Decision
 
@@ -80,7 +80,7 @@ process -> bind PORT -> Store and Application -> Summer build -> finalize_router
 
 ## Implementation notes
 
-- **IMP-001** The proposed optional interface declares jobs through `RuntimePlugin::new().task(...).install(&mut builder)?`. After `builder.build().await?`, the host calls `Running::start(&app, startup_timeout, shutdown_timeout).await?`. Use distinct business types for two instances with the same value type. Reject duplicate names and missing dependencies before work starts. Summer keys components by type and its plugin build method returns unit.
+- **IMP-001** The [optional interface](../../app-runtime/examples/host.rs) declares jobs through `RuntimePlugin::new().task(...).install(&mut builder)?`. After `builder.build().await?`, the host calls `Running::start(&app, startup_timeout, shutdown_timeout).await?`. Use distinct business types for two instances with the same value type. Reject duplicate names and missing dependencies before work starts. Summer keys components by type and its plugin build method returns unit.
 - **IMP-002** Only a worker acknowledgement proves readiness. If startup fails, return the failing job and reclaim earlier starts. Observe `running.failed()` alongside the host signal. Request cancellation through `running.shutdown()` and await completion or an explicit unresolved result. A cancelled request never proves a provider operation failed.
 - **IMP-003** To withdraw the integration, stop admission, drain active work and reconcile outstanding receipts. Restore direct calls with the same operation keys, storage and consumer group. Never run two owners during a handoff.
 
