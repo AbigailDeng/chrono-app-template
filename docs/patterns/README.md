@@ -1,6 +1,6 @@
 # 应用架构模式目录
 
-从[业务问题](../scenarios/README.md)进入，或按下面的症状查找。每个标题都是实现前必须作出的决定。已有 [Rust 调用表](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md)规定确切的枚举、参数与回执。这里说明何时可以用，什么时候要停下来。
+从[业务问题](../scenarios/README.md)进入，或按下面的症状查找。每个标题都是实现前必须作出的决定。已有 [Rust 调用表](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.zh-CN.md)规定确切的枚举、参数与回执。这里说明何时可以用，什么时候要停下来。
 
 | 我现在要决定什么 | 读哪一组 | 最容易漏掉的反例 |
 |---|---|---|
@@ -26,7 +26,7 @@
 | 代价 | 等待权威写入，失联可能未知 | 接受重投、查询晚到与积压成本 |
 | 排除近邻 | 队列 ID 不能当成功版本 | 等待提交会改变本次返回语义和时延 |
 | 故障动作 | 用原键同参核查历史，异参冲突 | 沿业务键核对流、消费者与已提交结果 |
-| 实际调用 | [save](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/durable_command.rs) 选 `WaitForCommitOrReportUnknown` | [入队](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/queued_command.rs) 选 `AcceptRedeliveryAndDelayedVisibility` |
+| 实际调用 | [save](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/durable_command.rs) 选 `WaitForCommitOrReportUnknown` | [入队](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/queued_command.rs) 选 `AcceptRedeliveryAndDelayedVisibility` |
 | 反例 | 提交后丢回执，再次调用不产生新版本 | 暂停消费后可受理，仍不能显示“已预订” |
 
 只说“尽快预订”时，先问返回时是否必须已经预订成功。即使两种路径都可行，用户的回答仍然会改变返回值和故障处理。
@@ -34,6 +34,6 @@
 ## 从条目回到应用
 
 - 已有生产入口。[公钥回源](../../api/src/identity.rs)、[同版权限保存](../../api/src/permissions.rs)、[在线状态](../../api/src/presence.rs)。
-- Summer 应用。[定时看板与异步发货](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/summer.zh.md)可以独立常驻，客户端不用触发后台工作。
-- 组合演练。[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/booking.zh.md)、[最新检查结果](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/latest.zh.md)、[窗口排名](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/window.zh.md)使用隔离的测试输入。不要将故障驱动复制到生产 API。
+- Summer 应用。[定时看板与异步发货](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/summer.zh.md)可以独立常驻，客户端不用触发后台工作。
+- 组合演练。[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/booking.zh.md)、[最新检查结果](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/latest.zh.md)、[窗口排名](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/window.zh.md)使用隔离的测试输入。不要将故障驱动复制到生产 API。
 - 交付前记录授权范围、业务键、不可变输入、时间与容量预算、可牺牲的结果和原件位置。不知道必要条件时，只追问会改变决定的部分。

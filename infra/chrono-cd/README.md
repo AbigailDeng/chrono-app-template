@@ -4,7 +4,7 @@
 
 GitHub Actions builds and pushes separate Linux amd64 web and API images from your repository. You can create the first deployment locally using your NyxID account. Configure a production environment to deploy later changes on merge. The API image includes the repository's `app.config.json`.
 
-The [production](../../api/Dockerfile) and [local development](../local/api.Dockerfile) builds resolve [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2f90b4ef5ab5ea9d28366a616bceea701174c73e) from the [API manifest](../../api/Cargo.toml) and [lockfile](../../api/Cargo.lock). On a cold build, Cargo needs access to the public Git revision. Both builds work without a separate library checkout or local copies of the examples. A dependency upgrade leaves existing MongoDB and Redis bindings in place.
+The [production](../../api/Dockerfile) and [local development](../local/api.Dockerfile) builds resolve [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/52d947849e89f43cd702556e1184dd4afe92a28c) from the [API manifest](../../api/Cargo.toml) and [lockfile](../../api/Cargo.lock). On a cold build, Cargo needs access to the public Git revision. Both builds work without a separate library checkout or local copies of the examples. A dependency upgrade leaves existing MongoDB and Redis bindings in place.
 
 ## First deployment
 
@@ -22,7 +22,7 @@ All API replicas use the same Redis or MongoDB store for one-use assertions. Rol
 
 ## Redis
 
-First creation requires `redis.enabled`, instance quota and platform capacity. Redis uses `noeviction`. The API receives `REDIS_URL` and `REDIS_CA_FILE`. Check grants and limits on refusal. When provisioning is pending, check `addons.redis.state` and verify the same generation read-only. Keep existing resources on update. Confirm [queue durability requirements](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.md) separately.
+First creation requires `redis.enabled`, instance quota and platform capacity. Redis uses `noeviction`. The API receives `REDIS_URL` and `REDIS_CA_FILE`. Check grants and limits on refusal. When provisioning is pending, check `addons.redis.state` and verify the same generation read-only. Keep existing resources on update. Confirm [queue durability requirements](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md) separately.
 
 ## MongoDB
 
