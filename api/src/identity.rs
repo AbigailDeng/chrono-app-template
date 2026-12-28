@@ -203,7 +203,7 @@ impl Keys {
             .await
     }
 
-    // verus-boundary 963fd5152a6eddadca8c0fa551da93926a8a51ed89894590176f5c60b7ae6055 Forwards proxy and access-token verification to the shared key selection with their original validation mode.
+    // verus-boundary 253357b84b07fa60898fc15b332cf666fcfdef7d0aba41a02d11b8e1ff321506 Forwards proxy and access-token verification to the shared key selection with their original validation mode.
     pub async fn claims(
         &self,
         http: &reqwest::Client,
@@ -221,7 +221,7 @@ impl Keys {
         self.verified_claims(http, uri, token, check).await
     }
 
-    // verus-boundary e51821dea564c1a4a93a846a94071e52d06c3466864872e8639c9c3242e29a8a Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
+    // verus-boundary 305fa6e401dfe7b18d6d83c32ed58acf4ff3437ac06eb92565e08958357fa1b9 Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
     pub async fn id_claims(
         &self,
         http: &reqwest::Client,
@@ -233,7 +233,7 @@ impl Keys {
             .await
     }
 
-    // verus-boundary 305bc9e77e7e6b29932cb297e0af02686aea59ea38d7e3fd4e05fde6bf469744 Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
+    // verus-boundary 2c611e2d9b7bf2492dda1ed86105a611d2768debd0c580c2b78992acc490cedf Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
     async fn verified_claims(
         &self,
         http: &reqwest::Client,
