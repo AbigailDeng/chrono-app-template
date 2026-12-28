@@ -8,6 +8,8 @@ Build a Nyx app from this GitHub template. The developer center shows how to con
 
 To use a deployed site with a terminal agent, give the agent the site's HTTPS origin and the participation skill. It covers official CLI installation, headless sign-in, personal connections and verifying a requested action. [Read the participation skill](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
+To develop an app from this template with a coding agent in Codex, Claude Code or Antigravity, install the [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) plugin alongside this repository's Chrono Harness checks and local [application frameworks skill](.agents/skills/app-frameworks/SKILL.md). [Install OpenChrono](docs/quickstart.md#develop-with-ai-agents)
+
 New apps use Summer, MongoDB and Redis. The API and [Summer board and label examples](app-runtime/README.md#run-and-stop-the-examples) pin the same commit of the public [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) library. Cargo fetches the library during the build. Existing apps can keep their code, lockfiles and configuration. [Six runtime contracts and incremental adoption](app-runtime/README.md) · [Local reliability lab](docs/reliability-lab.md)
 
 ## Runtime architecture
@@ -92,6 +94,6 @@ The assistant reads the document language. The bundled SDK supplies English and 
 
 Keep the English edition at each unsuffixed Markdown path. For each new language add a sibling such as `api/oauth.fr.md` and `docs/identity.fr.md`, translate the text and point its links to the corresponding editions. Include the new language in the selectors of related documents. Open the localized portal, switch languages within a page, follow its setup links and check both sign-in and return navigation. Run the registered web checks after editing the catalogs. [Web checks](.github/workflows/web.yml)
 
-For work on this repository, run `mise run harness-setup` to bind the installed development tools to the current origin and default branch. [Engineering tools](.chrono-harness/USAGE.md) · [Working rules in English](CLAUDE.en.md) · [Product requirements](spec/catalog.json)
+For work on this repository, run `mise run harness-setup` to bind the installed development tools to the current origin and default branch. [Engineering tools](.chrono-harness/USAGE.md) · [Working rules in English](CLAUDE.en.md) · [OpenChrono plugin](https://github.com/ChronoAIProject/OpenChrono) · [Product requirements](spec/catalog.json)
 
 The [machine file registry](.chrono-harness/FILEMAP.json) records the files in this host.

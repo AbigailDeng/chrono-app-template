@@ -21,3 +21,15 @@
 3. Run `mise run app-dev` again so the API reads the new file. Reload the home page and `/api/app` to verify the saved `name`, `layout` and `theme`. Commit `app.config.json` when they match.
 
 Publish the branch containing that commit. The API image includes the saved defaults. [Deploy your app](deployment.md)
+
+## Develop with AI agents
+
+Run `mise run harness-setup` at the root of your repository to bind the pinned Chrono Harness tools, then install the [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) plugin in your coding agent for ChronoAI's shared engineering guidelines, backend CI extension gates and lifecycle workflows:
+
+| Agent harness | Install command |
+| --- | --- |
+| Codex | `codex plugin marketplace add ChronoAIProject/OpenChrono` then `codex plugin add openchrono@openchrono` |
+| Claude Code | `/plugin install openchrono --marketplace ChronoAIProject/OpenChrono` |
+| Antigravity (`agy`) | `agy plugin install https://github.com/ChronoAIProject/OpenChrono` |
+
+Pair OpenChrono with this repository's root [working rules](../CLAUDE.en.md) and local [application frameworks skill](../.agents/skills/app-frameworks/SKILL.md) when choosing runtime contracts and verifying changes.

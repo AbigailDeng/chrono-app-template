@@ -10,6 +10,8 @@
 
 让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
+使用 Codex、Claude Code 或 Antigravity 等编程 Agent 基于本模板开发应用时，安装 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) 工程插件，配合本仓的 Chrono Harness 检查与[应用框架技能](.agents/skills/app-frameworks/SKILL.md)推进设计、实现、验证与交付。[安装 OpenChrono](docs/quickstart.zh.md#使用-ai-agent-开发)
+
 新应用默认使用 Summer、MongoDB 和 Redis。API 和[Summer 看板和发货标签](app-runtime/README.zh.md#运行和停止)锁定公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) 的同一提交，构建时由 Cargo 获取。已有应用可以保留原代码、锁文件和配置。[六种运行方式与逐步采用](app-runtime/README.zh.md) · [隔离的本地可靠性实验](docs/reliability-lab.zh.md)
 
 ## 运行时架构
@@ -88,7 +90,7 @@ API 默认启用助手。设置 `NYX_ASSISTANT_ENABLED=false` 可以关闭挂件
 | [api/src/main.rs](api/src/main.rs) | HTTP 接口。公开配置和健康探针开箱可用 |
 | [NyxID 接入说明](api/README.zh.md) | 通过 OpenAPI 登记自己的服务并调用受保护的 `GET /api/v1/me` |
 
-维护这个模板时，运行 `mise run harness-setup` 安装所选工程工具并绑定当前 origin 和默认分支。新仓首次安装、工具选装、PR 提醒和 Dependabot 用法见[工程工具说明](.chrono-harness/USAGE.zh.md)。应用验收见[产品规范](spec/catalog.zh.md)。
+维护这个模板时，运行 `mise run harness-setup` 安装所选工程工具并绑定当前 origin 和默认分支。新仓首次安装、工具选装、PR 提醒和 Dependabot 用法见[工程工具说明](.chrono-harness/USAGE.zh.md)，跨平台 Agent 研发工作流见 [OpenChrono 插件](https://github.com/ChronoAIProject/OpenChrono)。应用验收见[产品规范](spec/catalog.zh.md)。
 
 ## 添加语言
 
