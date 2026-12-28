@@ -61,7 +61,7 @@ Append each action below to `mise run app-dev`. Run them one at a time. To resum
 
 | Action | Workload and acceptance criteria |
 | --- | --- |
-| `lab-contracts` | Forward loopback ports to a temporary Pod with independent MongoDB and a standalone Redis primary. Check single-use claims, missing replica persistence acknowledgments, signatures, shared Summer clients, shipping label admission and recovery of a print receipt after consumer interruption. Each selected test must actually run. |
+| `lab-contracts` | Forward loopback ports to a temporary Pod with independent MongoDB and a standalone Redis primary. Check single-use claims, missing replica persistence acknowledgments, signatures, shared Summer clients, shipping label admission, recovery of a print receipt after interruption, an in-flight ACK failure, reader failure and reconciliation of 32 queued jobs. Each selected test must actually run. |
 | `lab-storage-check` | Confirm a journaled majority write and unique index after a MongoDB election, then restore the backup into an empty instance and verify both. Redis must confirm local and at least one replica AOF flush within two seconds. Pause the old primary for 20 seconds, check the role change and verify that a duplicate claim fails. |
 | `lab-steady` | 16 operations/s for 30 seconds. Check the operation mix and the write receipt. |
 | `lab-step` | 32, 64 and 128 operations/s for 30 seconds each. Compare actual sends, good throughput and tail latency by stage. |

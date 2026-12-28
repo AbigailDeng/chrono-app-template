@@ -401,14 +401,16 @@ dependencies = [
 
 [[package]]
 name = "chrono-app-runtime"
-version = "0.1.0"
-source = "git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9#3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9"
+version = "0.1.1"
+source = "git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=2ca7e2af4e443c35006fb889f93207854c9d2a3e#2ca7e2af4e443c35006fb889f93207854c9d2a3e"
 dependencies = [
  "chrono-kameo-es",
  "futures-util",
  "kameo",
  "mongodb",
  "serde",
+ "serde-toml-merge",
+ "summer",
  "tokio",
 ]
 

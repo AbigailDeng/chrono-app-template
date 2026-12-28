@@ -4,7 +4,7 @@
 
 GitHub Actions builds and pushes separate Linux amd64 web and API images from your repository. You can create the first deployment locally using your NyxID account. Configure a production environment to deploy later changes on merge. The API image includes the repository's `app.config.json`.
 
-The [production](../../api/Dockerfile) and [local development](../local/api.Dockerfile) builds resolve [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) from the [API manifest](../../api/Cargo.toml) and [lockfile](../../api/Cargo.lock). On a cold build, Cargo needs access to the public Git revision. Both builds work without a separate library checkout or the template’s `app-runtime/` examples. A dependency upgrade leaves existing MongoDB and Redis bindings in place.
+The [production](../../api/Dockerfile) and [local development](../local/api.Dockerfile) builds resolve [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) from the [API manifest](../../api/Cargo.toml) and [lockfile](../../api/Cargo.lock). On a cold build, Cargo needs access to the public Git revision. Both builds work without a separate library checkout or the template’s `app-runtime/` examples. A dependency upgrade leaves existing MongoDB and Redis bindings in place.
 
 ## First deployment
 

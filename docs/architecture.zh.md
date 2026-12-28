@@ -10,7 +10,7 @@
 
 **新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](../app-runtime/README.zh.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
 
-[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/3f883ebd5b7c8d462fb8d45211be5e7fd700cdd9) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。模板的 [Summer 应用示例](../app-runtime/README.zh.md#运行和停止)展示组件注入、无访问时更新看板，以及打印回执丢失后接手者如何查证。库的[四个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e41602fa176892eb6f6d59a700e3f7e9b22bb2a0/README.zh-CN.md)解释六种取舍、故障和恢复条件。启动 API 不会运行示例。
+[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。模板的 [Summer 应用示例](../app-runtime/README.zh.md#运行和停止)展示组件注入、无访问时更新看板，以及打印回执丢失后接手者如何查证。库的[六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md)解释六种取舍、故障和恢复条件。启动 API 不会运行示例。
 
 例如，用户提交讨论回复时，API 校验权限，按话题条件更新 MongoDB，命中并写成后返回 201。换副本或重启后仍可从同一文档读回。一次性代理断言另有跨副本判重需求，ReplayGuard 按签发方、受众、服务和断言编号在默认 MongoDB 中领取唯一记录，得到多数派日志确认后才接受。两条路径都可以在模板默认配置上验收。[讨论读写](../api/src/discussions.rs) · [断言重放保护](../api/src/replay.rs)
 
@@ -58,7 +58,15 @@ Browser
 
 API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，构建共享的 `Application`。Rust 入口将该实例登记到 summer-rs，通过 `WebPlugin` 装配 Axum 路由。公开接口 `GET /api/app` 用 `Component<App>` 取得共享配置。将新业务路由挂入现有路由树即可复用数据库和身份校验器。需要管理员分配授权的操作，同时登记到 `permissions::ACTIONS`。[服务装配](../api/src/main.rs) · [公开配置接口](../api/src/catalog.rs) · [组织操作](../api/src/permissions.rs)
 
-应用监听 `PORT`（默认 3001）并运行装配好的路由。端口绑定失败会使进程以错误状态退出。派生应用的后台任务可与 HTTP 服务一同运行。受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+
+### 谁启动后台任务
+
+**API 负责启动和退出。** 先绑定 `PORT`（默认 3001），成功后再初始化存储。端口占用时进程返回错误。Summer 的 `build()` 让应用可以取到组件。插件若只调用 `add_scheduler`，任务在这里仍未运行。改用 `run()` 还会让 `WebPlugin` 接管监听与信号处理。可核对[对照实验](../app-runtime/tests/summer_host.rs)和[架构决定](adr/adr-0001-summer-host.md)。
+
+只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
+
+分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](../app-runtime/examples/periodic.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](../app-runtime/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
 
 ### ReplayGuard
 
