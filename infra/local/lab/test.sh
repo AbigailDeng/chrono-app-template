@@ -201,10 +201,30 @@ arguments=--no-run cargo_status=0
 arguments='-- --ignored --exact application_job_recovery --show-output'
 for cargo_status in 0 101 124; do
     rc=0
-    output=$(runtime_test "$checkout/Cargo.toml" -- --ignored --exact application_job_recovery --show-output) || rc=$?
+    output=$(contract_test "$checkout/Cargo.toml" application_job_recovery) || rc=$?
     [ "$rc" = "$cargo_status" ] && [ "$output" = 'test output' ] || exit 1
 done
 printf 'Isolated shipping test command checks passed.\n'
+
+rustup() {
+    [ "$*" = "run --install 1.97.0 cargo test --locked --manifest-path api/Cargo.toml --target-dir .chrono-harness/state/api/cargo $arguments" ] || return 99
+    printf 'API output\n'
+    return "$cargo_status"
+}
+arguments=--no-run cargo_status=0
+[ "$(api_test --no-run)" = 'API output' ]
+for name in replay::tests::mongo_replicas_claim_live_assertions_and_reject_every_replay \
+    replay::tests::redis_replicas_claim_live_assertions_and_reject_every_replay \
+    auth::tests::redis_proxy_validates_signature_claims_and_single_use \
+    auth::tests::summer_shares_the_configured_clients_without_changing_the_claim_provider; do
+    arguments="$name -- --ignored --exact --test-threads=1 --show-output"
+    for cargo_status in 0 101; do
+        rc=0
+        output=$(contract_test "$checkout/Cargo.toml" "$name") || rc=$?
+        [ "$rc" = "$cargo_status" ] && [ "$output" = 'API output' ] || exit 1
+    done
+done
+printf 'Isolated API test command checks passed.\n'
 
 name=application_job_recovery
 one='test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out'

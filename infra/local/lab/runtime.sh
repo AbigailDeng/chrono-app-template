@@ -44,6 +44,11 @@ EOF
     printf '%s\n' "$manifest"
 )
 
+api_test() {
+    rustup run --install 1.97.0 cargo test --locked --manifest-path api/Cargo.toml \
+        --target-dir .chrono-harness/state/api/cargo "$@"
+}
+
 # The lab has only one Redis primary. The extra brokers belong to CI.
 runtime_test() (
     unset TEST_REDIS_NO_AOF_URL TEST_REDIS_DENIED_URL
@@ -53,6 +58,14 @@ runtime_test() (
         --target-dir .chrono-harness/state/lab-load/cargo \
         --features commands,workflow,summer --example summer_jobs "$@"
 )
+
+contract_test() {
+    if [ "$2" = application_job_recovery ]; then
+        runtime_test "$1" -- --ignored --exact "$2" --show-output
+    else
+        api_test "$2" -- --ignored --exact --test-threads=1 --show-output
+    fi
+}
 
 # A filter matching nothing exits zero. Loggers may interrupt progress lines,
 # so use the exact name under --show-output and the libtest summary. Additional

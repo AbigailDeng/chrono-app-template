@@ -94,7 +94,11 @@ mise run app-dev lab-contracts
 mise run app-dev lab-down
 ```
 
-离线自检模拟 Git 来源错误、检出版本不符、超时、测试失败和筛选为空。集群实验使用实际的回环端口与存储。在命令打印的 `results/contracts.*` 目录核对 `revision`、`worktree`、`mongo`、`redis`、`authenticated`、`clients` 和 `summer_jobs` 五组 `.log` 与 `.exit`，以及清理后的总退出码 `exit`。失败时保留现场。
+离线自检模拟 Git 来源错误、检出版本不符、超时、测试失败和筛选为空。集群实验使用实际的回环端口与存储。
+
+创建 Pod 前，[lab-contracts](../infra/local/lab/contracts.sh) 对 [API 清单](../api/Cargo.toml) 运行 [cargo metadata --locked](../infra/local/lab/runtime.sh)，核对官方仓 `ChronoAIProject/chrono-app-runtime` 的 Git 地址、完整 `rev`、锁文件和 Cargo 检出提交。API 和库仓的 `summer_jobs` 示例使用各自的锁文件预编译，编译时间不占用断言有效期。在 `prepare.log` 核对版本、提交和编译输出。遇到依赖缺失、已跟踪的源码被修改或版本不符时，实验会停止。恢复配套的清单和锁文件或重新取得指定提交后再试。
+
+在命令打印的 `results/contracts.*` 目录核对 `revision`、`worktree`、`mongo`、`redis`、`authenticated`、`clients` 和 `summer_jobs` 五组 `.log` 与 `.exit`，以及清理后的总退出码 `exit`。每项命令都要退出 0，且指定名称的测试恰好成功一次。发货用例名为 `application_job_recovery`。筛选为空时命令的 `.exit` 可能为 0，整轮实验仍会失败。失败时保留现场。发货编译复用 `.chrono-harness/state/lab-load/cargo`。验收和复盘后清理实验记录时，保留 Cargo 共享的依赖源码。
 
 在 `summer_jobs.log` 中沿发货单 42 的 HTTP 202 回执读到 `Unknown`，再核对恢复后的 `Completed` 和原打印凭据。中断时有 `interrupted pending=1`，接管后应有 `shipment=42 labels=1 pending=0`。检查两条 `ack=failed` 记录，运行中一条还应有 `read_failure=true`。最后核对 `backlog=32 effects=32 pending=0`。本地 Redis 主节点开启追加日志（AOF），没有副本。CI 另提供拒绝写入和未开启 AOF 的两个独立实例。
 

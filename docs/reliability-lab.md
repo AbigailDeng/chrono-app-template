@@ -94,7 +94,11 @@ mise run app-dev lab-contracts
 mise run app-dev lab-down
 ```
 
-The offline self-test uses command mocks for an unexpected Git source, a mismatched checkout, a timeout, a failed test and a filter matching nothing. The cluster run exercises the real loopback ports and storage. In the printed `results/contracts.*` directory, check `revision`, `worktree`, the five pairs of `.log` and `.exit` files (`mongo`, `redis`, `authenticated`, `clients`, `summer_jobs`) and the final `exit` after cleanup. Keep failed runs for diagnosis.
+The offline self-test simulates a wrong Git source, mismatched revision, timeout, failed test and empty filter. The cluster run exercises real loopback ports and storage.
+
+Before creating the Pod, [lab-contracts](../infra/local/lab/contracts.sh) uses [Cargo metadata](../infra/local/lab/runtime.sh) with `--locked` on [the API manifest](../api/Cargo.toml). It matches the official `ChronoAIProject/chrono-app-runtime` Git URL and full `rev` against the lock and the revision in Cargo’s checkout. It then precompiles the API and the library’s `summer_jobs` example with their respective locks, outside the assertion expiry window. Check `prepare.log` for the version, commit and build output. A missing dependency, changed tracked source or mismatched revision stops the run. Restore the matching manifest and lock or access to that exact revision before retrying.
+
+In the printed `results/contracts.*` directory, check `revision`, `worktree`, the five pairs of `.log` and `.exit` files (`mongo`, `redis`, `authenticated`, `clients`, `summer_jobs`) and the final `exit` after cleanup. Each command must exit zero and report one success with the exact test name, including `application_job_recovery` for shipping. An empty filter can leave the command’s `.exit` at zero while the run fails. Retain failed runs for diagnosis. The lab reuses `.chrono-harness/state/lab-load/cargo` for the shipping build. When removing evidence after review, leave the shared Cargo checkout intact.
 
 In `summer_jobs.log`, follow shipment 42 from HTTP 202 through `Unknown` to `Completed` with its original print receipt. Expect `interrupted pending=1` followed by `shipment=42 labels=1 pending=0`. Check both `ack=failed` records, including `read_failure=true` while running, and the final `backlog=32 effects=32 pending=0`. The local Redis primary uses append-only persistence (AOF) without a replica. CI additionally supplies separate brokers for admission refusal and missing AOF.
 
