@@ -62,7 +62,7 @@ Each protected operation verifies the caller with NyxID and reads the current Mo
 
 ### Who starts a background task?
 
-**The API owns startup and shutdown.** It binds `PORT` (default 3001) before opening the stores. A busy port returns an error to the process. Summer's `build()` makes components available. A plugin that only calls `add_scheduler` leaves its task idle here. Switching to `run()` would also hand the listener and signal handling to `WebPlugin`. See the [controlled experiment](../app-runtime/tests/summer_host.rs) and [decision record](adr/adr-0001-summer-host.md).
+**The API owns startup and shutdown.** It binds `PORT` (default 3001) before opening the stores. A busy port returns an error to the process. Summer's `build()` makes components available. A plugin that only calls `add_scheduler` leaves its task idle here. Switching to `run()` would also hand the listener and signal handling to `WebPlugin`. See the [controlled experiment](../api/tests/summer_host.rs) and [decision record](adr/adr-0001-summer-host.md).
 
 For a single job, start the native component explicitly and keep its handle. For a set of workers, require each one to report readiness or an error before serving the finalized Axum router. On failure, stop and join those already started. During shutdown, stop taking work and wait for accepted operations. A late HTTP upgrade shares the original three-second WebSocket deadline. The API then stops Presence and waits for it to exit.
 

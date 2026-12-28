@@ -16,7 +16,7 @@ Accepted for the host. [#307](https://github.com/ChronoAIProject/chrono-app-temp
 
 ## Context
 
-An application author can retrieve a component after Summer's `build()` even when its scheduler has never run. The [first experiment](https://github.com/ChronoAIProject/chrono-app-template/issues/305#issuecomment-8129648964) expected one start and observed zero. The [controlled test](../../app-runtime/tests/summer_host.rs) records dispatch, entry, completion and shutdown separately. It uses a private test executable and the supplied app instance because Summer also sets a global app.
+An application author can retrieve a component after Summer's `build()` even when its scheduler has never run. The [first experiment](https://github.com/ChronoAIProject/chrono-app-template/issues/305#issuecomment-8129648964) expected one start and observed zero. The [controlled test](../../api/tests/summer_host.rs) records dispatch, entry, completion and shutdown separately. It uses a private test executable and the supplied app instance because Summer also sets a global app.
 
 | Entry point | Observation with the same worker |
 | --- | --- |
