@@ -57,6 +57,17 @@ fn settings() -> Settings {
 fn defaults() -> Value {
     json!({"name":" Studio ","permissionNamespace":"fixture","layout":"focus","theme":"nyx"})
 }
+fn setup_connection() -> Value {
+    serde_json::from_str(include_str!("fixtures/nyxid-key.json")).unwrap()
+}
+fn setup_catalog() -> Value {
+    let mut entry: Value = serde_json::from_str(include_str!("fixtures/nyxid-catalog.json")).unwrap();
+    entry["base_url"] = json!(ORIGIN);
+    entry
+}
+fn organization_source() -> Value {
+    json!({"type":"org","allowed":true,"avatar_url":null,"org_id":"org","org_name":"Organization","role":"admin"})
+}
 async fn call(
     app: &App,
     method: Method,
@@ -520,6 +531,306 @@ impl Drop for MockServer {
     fn drop(&mut self) {
         self.task.abort();
     }
+}
+
+#[tokio::test]
+async fn typed_setup_preserves_inventory_destinations_and_provider_statuses() {
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    let inventory = Arc::new(Mutex::new((StatusCode::OK, json!({"keys":[]}))));
+    let entry = Arc::new(Mutex::new((StatusCode::OK, setup_catalog())));
+    let link = Arc::new(Mutex::new((StatusCode::OK, json!({
+        "id":"link", "expires_at":"2026-12-28T12:00:00Z",
+        "connect_url":"https://nyxid.ai/connect/nyx_clk_fixture"
+    }))));
+    let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callers = Arc::new(Mutex::new(Vec::new()));
+    let provider = MockServer::start(Router::new()
+        .route("/api/v1/keys", get({
+            let inventory = inventory.clone();
+            let callers = callers.clone();
+            move |headers: HeaderMap| {
+                let (status, value) = inventory.lock().unwrap().clone();
+                callers.lock().unwrap().push(headers["authorization"].clone());
+                async move { (status, Json(value)) }
+            }
+        }))
+        .route("/api/v1/catalog/studio", get({
+            let entry = entry.clone();
+            move || {
+                let (status, value) = entry.lock().unwrap().clone();
+                async move { (status, Json(value)) }
+            }
+        }))
+        .route("/api/v1/connect-links", post({
+            let link = link.clone();
+            let posts = posts.clone();
+            move |Json(input): Json<Value>| {
+                assert_eq!(input, json!({"service_slug":"studio"}));
+                posts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let (status, value) = link.lock().unwrap().clone();
+                async move { (status, Json(value)) }
+            }
+        }))).await;
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.join("ignored-prefix/").unwrap();
+    let service = catalog::AgentService { id: "studio-id".into(), catalog_slug: Some("studio".into()) };
+    let destination = || service_setup::destination(&app, "caller-one", &service, "studio", ORIGIN);
+    assert_eq!(destination().await.unwrap().as_str(), "https://nyxid.ai/connect/nyx_clk_fixture");
+    let mut personal = setup_connection();
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(destination().await.unwrap().as_str(), "https://nyxid.ai/keys?tab=nyxid&action=setup-agent&service=mine");
+    service_setup::destination(&app, "caller-two", &service, "studio", ORIGIN).await.unwrap();
+    let observed = callers.lock().unwrap();
+    assert!(observed[1] == "Bearer caller-one");
+    assert!(observed[2] == "Bearer caller-two");
+    drop(observed);
+    personal["is_active"] = json!(false);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(destination().await.unwrap().as_str(), "https://nyxid.ai/keys/services/catalog:studio-id");
+    personal["is_active"] = json!(true);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal,personal]}));
+    assert_eq!(destination().await.unwrap().as_str(), "https://nyxid.ai/keys/services/catalog:studio-id");
+    personal["credential_source"] = organization_source();
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(destination().await.unwrap().as_str(), "https://nyxid.ai/connect/nyx_clk_fixture");
+    personal["catalog_service_id"] = json!("another-id");
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(destination().await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    let before = posts.load(std::sync::atomic::Ordering::Relaxed);
+    for status in [401, 403, 404, 409, 429, 500, 503] {
+        *inventory.lock().unwrap() = (StatusCode::from_u16(status).unwrap(), json!({"error":"refused"}));
+        let error = destination().await.unwrap_err();
+        assert_eq!(error.0.as_u16(), if status == 401 { 401 } else { 503 });
+    }
+    for evidence in [json!({"keys":[{"id":"incomplete"}]}), json!({}), json!({"keys":null})] {
+        *inventory.lock().unwrap() = (StatusCode::OK, evidence);
+        assert_eq!(destination().await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let mut metadata = setup_connection();
+    metadata.as_object_mut().unwrap().remove("credential_source");
+    metadata["skills_manifest_digest"] = json!("");
+    metadata["recommended_skills"] = Value::Null;
+    let metadata = json!({"keys":[metadata]});
+    assert!(matches!(serde_json::from_value::<nyxid_api::KeyListReadResponse>(metadata.clone()).unwrap(), nyxid_api::KeyListReadResponse::KeyMetadataListResponse(_)));
+    *inventory.lock().unwrap() = (StatusCode::OK, metadata);
+    assert_eq!(destination().await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), before);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[]}));
+    for invalid in ["https://other.example", "https://portal.example/private", "not a URL"] {
+        let mut wrong = setup_catalog();
+        wrong["base_url"] = json!(invalid);
+        *entry.lock().unwrap() = (StatusCode::OK, wrong);
+        assert_eq!(destination().await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+    *entry.lock().unwrap() = (StatusCode::OK, setup_catalog());
+    for invalid in ["https://other.example/connect/nyx_clk_fixture", "http://nyxid.ai/connect/nyx_clk_fixture", "https://nyxid.ai/connect/"] {
+        link.lock().unwrap().1["connect_url"] = json!(invalid);
+        assert_eq!(destination().await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    }
+}
+
+#[tokio::test]
+async fn library_transport_bounds_bodies_preserves_status_and_never_follows_redirects() {
+    let provider = MockServer::start(Router::new()
+        .route("/body", get(|| async { "1234" }))
+        .route("/redirect", get(|| async { (StatusCode::FOUND, [("location", "/body")], "") }))
+        .route("/denied", get(|| async { (StatusCode::UNAUTHORIZED, "denied") }))
+        .route("/slow", get(|| async { tokio::time::sleep(Duration::from_secs(1)).await; "late" })))
+        .await;
+    let transport = identity::Transport(reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_millis(50)).build().unwrap());
+    let request = |path: &str| Request::builder().uri(provider.url.join(path).unwrap().as_str()).body(Vec::new()).unwrap();
+    let reply = nyxid_client::Transport::send(&transport, request("body"), 4).await.unwrap();
+    assert_eq!(reply.body(), b"1234");
+    assert!(matches!(nyxid_client::Transport::send(&transport, request("body"), 3).await, Err(nyxid_client::NoAnswer::Status(StatusCode::OK))));
+    assert_eq!(nyxid_client::Transport::send(&transport, request("redirect"), 0).await.unwrap().status(), StatusCode::FOUND);
+    assert_eq!(nyxid_client::Transport::send(&transport, request("denied"), 6).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    assert!(matches!(nyxid_client::Transport::send(&transport, request("slow"), 4).await, Err(nyxid_client::NoAnswer::Lost)));
+}
+
+#[tokio::test]
+async fn typed_setup_does_not_retry_a_lost_link_response() {
+    let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = MockServer::start(Router::new()
+        .route("/api/v1/keys", get(|| async { Json(json!({"keys":[]})) }))
+        .route("/api/v1/catalog/studio", get(|| async { Json(setup_catalog()) }))
+        .route("/api/v1/connect-links", post({
+            let posts = posts.clone();
+            move || {
+                posts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                async move {
+                    axum::response::Response::new(Body::from_stream(futures_util::stream::once(async {
+                        Err::<axum::body::Bytes, _>(std::io::Error::other("fixture lost response"))
+                    })))
+                }
+            }
+        }))).await;
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+    let service = catalog::AgentService { id: "studio-id".into(), catalog_slug: Some("studio".into()) };
+    assert_eq!(service_setup::destination(&app, "caller", &service, "studio", ORIGIN).await.unwrap_err().0, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn typed_setup_preserves_unauthorized_without_reading_refusal_bodies() {
+    use futures_util::StreamExt;
+    for mode in ["oversized", "interrupted", "stalled"] {
+        let provider = MockServer::start(Router::new().route("/api/v1/keys", get(move || async move {
+            let body = if mode == "oversized" {
+                Body::from(vec![b'x'; 20 * 1024 * 1024 + 1])
+            } else {
+                let first = futures_util::stream::once(async { Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{")) });
+                let rest = futures_util::stream::once(async move {
+                    tokio::time::sleep(if mode == "stalled" { Duration::from_secs(2) } else { Duration::from_millis(10) }).await;
+                    Err::<axum::body::Bytes, _>(std::io::Error::other("fixture interrupted refusal"))
+                });
+                Body::from_stream(first.chain(rest))
+            };
+            axum::response::Response::builder().status(StatusCode::UNAUTHORIZED).body(body).unwrap()
+        }))).await;
+        let mut app = Application::new(defaults(), &settings()).await.unwrap();
+        Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+        let service = catalog::AgentService { id: "studio-id".into(), catalog_slug: Some("studio".into()) };
+        let result = tokio::time::timeout(Duration::from_secs(1), service_setup::destination(&app, "caller", &service, "studio", ORIGIN)).await;
+        assert!(result.is_ok(), "{mode}: refusal headers must finish the call");
+        assert_eq!(result.unwrap().unwrap_err().0, StatusCode::UNAUTHORIZED, "{mode}");
+    }
+}
+
+#[tokio::test]
+async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let browser = app.browser.as_ref().unwrap();
+    browser.provider.set(Provider {
+        issuer: "https://issuer.example".into(),
+        authorization_endpoint: Url::parse("https://signin.example/authorize").unwrap(),
+        token_endpoint: Url::parse("https://issuer.example/token").unwrap(),
+        jwks_uri: Url::parse("https://issuer.example/keys").unwrap(),
+        introspection_endpoint: Some("https://issuer.example/introspect".into()),
+    }).ok().unwrap();
+    let (status, headers, _) = call(&app, M::GET, "/api/auth/nyxid/authorize?lang=zh", HeaderMap::new(), Value::Null).await;
+    assert_eq!(status, StatusCode::FOUND);
+    let address = Url::parse(headers[LOCATION].to_str().unwrap()).unwrap();
+    assert_eq!(address.origin().ascii_serialization(), "https://signin.example");
+    let query: HashMap<_, _> = address.query_pairs().into_owned().collect();
+    assert_eq!(query["scope"], "openid profile");
+    assert_eq!(query["redirect_uri"], format!("{ORIGIN}/api/auth/nyxid/callback"));
+    assert_eq!(query["code_challenge_method"], "S256");
+    let cookie = headers[SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+    let mut flow = HeaderMap::new();
+    flow.insert("cookie", cookie.parse().unwrap());
+    let purpose = format!("flow-{}", query["state"]);
+    let (nonce, verifier, locale) = browser.read::<(String, String, Option<String>)>(&flow, &purpose).unwrap();
+    assert!(nonce == query["nonce"]);
+    assert_eq!(locale.as_deref(), Some("zh"));
+    assert!(B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes())) == query["code_challenge"]);
+    let callback = format!("/api/auth/nyxid/callback?state={}&error=access_denied", query["state"]);
+    let (_, cancelled, _) = call(&app, M::GET, &callback, flow.clone(), Value::Null).await;
+    assert_eq!(cancelled[LOCATION], "/zh/account?auth=cancelled");
+    assert!(cancelled[SET_COOKIE].to_str().unwrap().contains("Max-Age=0"));
+    let wrong_issuer = format!("/api/auth/nyxid/callback?state={}&code=unused&iss=https%3A%2F%2Fother.example", query["state"]);
+    let (_, failed, _) = call(&app, M::GET, &wrong_issuer, flow.clone(), Value::Null).await;
+    assert_eq!(failed[LOCATION], "/zh/account?auth=failed");
+    flow.append("cookie", cookie.parse().unwrap());
+    let (_, duplicate, _) = call(&app, M::GET, &callback, flow, Value::Null).await;
+    assert!(duplicate[LOCATION].to_str().unwrap().ends_with("auth=failed"));
+    let expired = browser.seal(&purpose, (nonce, verifier, Some("zh")), now());
+    let mut old = HeaderMap::new();
+    old.insert("cookie", format!("__Host-chrono-{purpose}={expired}").parse().unwrap());
+    let (_, expired, _) = call(&app, M::GET, &callback, old, Value::Null).await;
+    assert!(expired[LOCATION].to_str().unwrap().ends_with("auth=failed"));
+}
+
+#[tokio::test]
+async fn id_token_library_binds_claims_without_signature_failure_fallback() {
+    let document = Arc::new(Mutex::new(jwks().await.0));
+    let provider = MockServer::start(Router::new().route("/keys", get({
+        let document = document.clone();
+        move || { let document = document.lock().unwrap().clone(); async move { Json(document) } }
+    }))).await;
+    let http = reqwest::Client::new();
+    let uri = provider.url.join("keys").unwrap();
+    let expected = nyxid_client::Expected { client_id: "client", issuers: &["https://issuer.example"], nonce: Some("nonce"), access_token: Some("access") };
+    let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice", "azp":"client"});
+    let keys = Keys::new();
+    assert_eq!(keys.id_claims(&http, &uri, &signed(&claims), &expected).await.unwrap(), claims);
+    for (field, value) in [
+        ("nonce", json!("other")), ("aud", json!("other")), ("iss", json!("https://other.example")),
+        ("exp", json!(now()-1)), ("iat", json!(now()+60)), ("nbf", json!(now()+60)),
+        ("sub", json!("")), ("at_hash", json!("wrong")), ("iat", Value::Null),
+    ] {
+        let mut invalid = claims.clone();
+        invalid[field] = value;
+        assert!(keys.id_claims(&http, &uri, &signed(&invalid), &expected).await.is_err(), "{field}");
+    }
+    let mut hashed = claims.clone();
+    hashed["at_hash"] = json!(B64.encode(&digest::digest(&digest::SHA256, b"access").as_ref()[..16]));
+    assert!(keys.id_claims(&http, &uri, &signed(&hashed), &expected).await.is_ok());
+    let mut damaged = signed(&claims).into_bytes();
+    let signature = damaged.iter().rposition(|byte| *byte == b'.').unwrap() + 1;
+    damaged[signature] = if damaged[signature] == b'A' { b'B' } else { b'A' };
+    assert!(keys.id_claims(&http, &uri, &String::from_utf8(damaged).unwrap(), &expected).await.is_err());
+    let mut legacy = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
+    assert_eq!(keys.id_claims(&http, &uri, &token, &expected).await.unwrap(), claims);
+    legacy.kid = Some("test".into());
+    legacy.typ = Some("legacy-id-token".into());
+    let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
+    assert_eq!(keys.id_claims(&http, &uri, &token, &expected).await.unwrap(), claims);
+    let key = document.lock().unwrap()["keys"][0].clone();
+    *document.lock().unwrap() = json!({"keys":[key,key]});
+    assert!(Keys::new().id_claims(&http, &uri, &signed(&claims), &expected).await.is_err());
+}
+
+#[tokio::test]
+async fn pre_migration_session_and_grant_envelopes_remain_readable() {
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let browser = app.browser.as_ref().unwrap();
+    let legacy = |purpose: &str, value: Value, nonce: [u8; 12]| {
+        let key = aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &[7; 32]).unwrap());
+        let associated = serde_json::to_vec(&(ORIGIN, "client", DISCOVERY, purpose)).unwrap();
+        let mut bytes = serde_json::to_vec(&json!([now()+600, value])).unwrap();
+        key.seal_in_place_append_tag(aead::Nonce::assume_unique_for_key(nonce), aead::Aad::from(associated), &mut bytes).unwrap();
+        B64.encode([nonce.as_slice(), &bytes].concat())
+    };
+    let session = legacy("session", json!({"user":{"subject":"legacy-user","name":"Legacy"},"grant":"legacy-grant"}), [1; 12]);
+    let restored = browser.open::<Session>("session", &session).unwrap();
+    assert_eq!(restored.user.subject, "legacy-user");
+    assert_eq!(restored.grant.as_deref(), Some("legacy-grant"));
+    let purpose = "grant:legacy-user:legacy-grant";
+    let grant = legacy(purpose, json!("fixture-access"), [2; 12]);
+    assert!(browser.open::<String>(purpose, &grant).as_deref() == Some("fixture-access"));
+    assert!(browser.open::<String>("grant:other:legacy-grant", &grant).is_none());
+    assert_eq!(access_policy::session_end(now()+7200, now()), now()+3600);
+}
+
+#[tokio::test]
+async fn proxy_library_deadline_cannot_replace_the_existing_body_read_contract() {
+    let document = serde_json::to_vec(&jwks().await.0).unwrap();
+    let provider = MockServer::start(Router::new().route("/keys", get(move || {
+        let document = document.clone();
+        async move {
+            axum::response::Response::new(Body::from_stream(futures_util::stream::once(async move {
+                tokio::time::sleep(Duration::from_secs(6)).await;
+                Ok::<_, std::io::Error>(document)
+            })))
+        }
+    }))).await;
+    let http = reqwest::Client::builder().timeout(Duration::from_secs(8)).build().unwrap();
+    let uri = provider.url.join("keys").unwrap();
+    let client = nyxid_client::NyxId::builder("https://issuer.example")
+        .endpoint(nyxid_client::Endpoint::PublicKeys, uri.as_str())
+        .transport(identity::Transport(http.clone())).build().unwrap();
+    let services = [nyxid_client::Service { id: "service".into(), audience: "audience".into() }];
+    let token = signed(&json!({"sub":"alice","iss":"https://issuer.example","aud":"audience","iat":now(),"exp":now()+60,"jti":"assertion","nyx_service_id":"service"}));
+    let keys = Keys::new();
+    let (original, library) = tokio::join!(
+        keys.claims(&http, &uri, "https://issuer.example", "audience", &token, true),
+        client.identity(&services, &token)
+    );
+    assert!(original.is_ok());
+    assert!(matches!(library, Err(nyxid_client::Error::Unavailable(nyxid_client::NoAnswer::TooSlow))));
 }
 pub(crate) async fn jwks() -> Json<Value> {
     let mut key =
@@ -1085,11 +1396,13 @@ async fn oidc_login_pkce_org_roles_and_logout() {
     let mut a = mongo_app().await;
     let params = Arc::new(Mutex::new(HashMap::<String, String>::new()));
     let role = Arc::new(Mutex::new("admin".to_owned()));
+    let overrides = Arc::new(Mutex::new(json!({})));
     let routes=Router::new().route("/keys",get(jwks)).route("/token",post({
-   let params=params.clone();move|Form(form):Form<HashMap<String,String>>|{let params=params.clone();async move{
+   let params=params.clone();let overrides=overrides.clone();move|Form(form):Form<HashMap<String,String>>|{let params=params.clone();let overrides=overrides.clone();async move{
        let p=params.lock().unwrap();assert_eq!(form["client_secret"],"test-client-secret");assert_eq!(form["code"],"fixture");
        assert_eq!(B64.encode(digest::digest(&digest::SHA256,form["code_verifier"].as_bytes())),p["code_challenge"]);
-       let claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
+       let mut claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
+       for (field,value) in overrides.lock().unwrap().as_object().unwrap(){claims[field]=value.clone();}
        Json(json!({"token_type":"Bearer","access_token":"test-access","id_token":signed(&claims),"expires_in":300}))
    }}})).route("/oauth/userinfo",get(|h:HeaderMap|async move{assert_eq!(h["authorization"],"Bearer test-access");Json(json!({"sub":"alice"}))}))
    .route("/api/v1/orgs",get(||async{Json(json!({"orgs":[{"id":"org","slug":"Team","your_role":"admin"}]}))}))
@@ -1142,6 +1455,18 @@ async fn oidc_login_pkce_org_roles_and_logout() {
         .unwrap();
     h.insert("cookie", flow.parse().unwrap());
     let path = format!("/api/auth/nyxid/callback?code=fixture&state={}", q["state"]);
+    for invalid in [
+        json!({"azp":"another-client"}),
+        json!({"aud":["client","another-client"]}),
+        json!({"aud":["client","another-client"],"azp":"another-client"}),
+    ] {
+        *overrides.lock().unwrap() = invalid;
+        let (_, refused, _) = call(&a, M::GET, &path, h.clone(), Value::Null).await;
+        assert_eq!(refused[LOCATION], "/zh/account?auth=failed");
+        assert!(!refused.get_all(SET_COOKIE).iter().any(|cookie| cookie.to_str().unwrap().starts_with("__Host-chrono-session=")));
+        assert_eq!(a.store.grants().await.unwrap().count_documents(doc!{}).await.unwrap(), 0);
+    }
+    *overrides.lock().unwrap() = json!({});
     let (_, reply, _) = call(&a, M::GET, &path, h, Value::Null).await;
     assert_eq!(reply["location"], "/zh/account");
     let session = reply
@@ -1238,7 +1563,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
         )
         .route(
             "/api/v1/catalog/studio",
-            get(|| async { Json(json!({"slug":"studio","base_url":ORIGIN})) }),
+            get(|| async { Json(setup_catalog()) }),
         )
         .route(
             "/api/v1/connect-links",
@@ -1251,7 +1576,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
                     async move {
                         assert_eq!(h["authorization"], "Bearer person-token");
                         assert_eq!(input, json!({"service_slug":"studio"}));
-                        (status, Json(json!({"connect_url":url})))
+                        (status, Json(json!({"id":"link","expires_at":"2026-12-28T12:00:00Z","connect_url":url})))
                     }
                 }
             }),
@@ -1286,7 +1611,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         response.headers()["location"].to_str().unwrap().to_owned()
     };
-    let mut connection = json!({"id":"mine","catalog_service_id":"studio-id","catalog_service_slug":"studio","is_active":true,"credential_source":{"type":"personal"}});
+    let mut connection = setup_connection();
     *keys.lock().unwrap() = json!([connection]);
     assert_eq!(
         setup().await,
@@ -1304,7 +1629,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
     assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 0);
     connection["catalog_service_id"] = json!("studio-id");
     connection["is_active"] = json!(true);
-    connection["credential_source"] = json!({"type":"org"});
+    connection["credential_source"] = organization_source();
     *keys.lock().unwrap() = json!([connection]);
     assert_eq!(setup().await, "https://nyxid.ai/connect/nyx_clk_fixture");
     *connect_response.lock().unwrap() = (StatusCode::FORBIDDEN, "");

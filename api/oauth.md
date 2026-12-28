@@ -58,3 +58,13 @@ The API encrypts the OAuth access token in MongoDB’s `discussionOAuthGrants` c
 Account also uses this grant when you click **Add to my NyxID**. The API reads your personal connections and requests a hosted confirmation link when needed. [Service registration](README.md#let-people-add-the-deployment-to-their-own-nyxid)
 
 Choose **Sign out** in Account to delete the server-side grant and clear this site's browser session. If MongoDB is temporarily unavailable when deleting the grant, sign-out returns 503 and can be retried after recovery.
+
+## Rust library integration
+
+The API pins `nyxid-client` 0.5.0 and `nyxid-api` 0.1.0 to NyxID revision `582d5aec792025e3f37bca31e5263017058014c0`, with one shared client package and the AWS-LC signature backend. Both use the application's HTTP client, including its TLS configuration, redirect refusal and eight-second deadline. Management responses also have a 20 MiB limit.
+
+OIDC discovery still supplies the provider addresses. `start_sign_in` generates the authorization request, state, nonce and PKCE material; the existing encrypted flow tuple stores that material. `verify_id_token` checks supported ID tokens after the template selects exactly one matching public key. Tokens without a key ID, or with a legacy non-JWT type header, use the original verifier. A library verification failure never triggers that compatibility path.
+
+The template retains the authorization-code exchange, authorized-party and subject checks, session lifetime, encrypted cookies, grant storage and logout. The library's `finish_sign_in` does not expose all the original claims needed by these policies. Existing session and grant formats and pending flow tuples remain unchanged; no refresh-token flow is added.
+
+Personal connection inventory, catalog lookup and hosted catalog-link creation use typed management calls with a separate client for each verified caller. Metadata-only inventories and malformed ownership evidence fail closed. Link creation is sent once, including when its response is lost. Organization authorization, delegation, userinfo and introspection retain their existing caller credentials and validation.

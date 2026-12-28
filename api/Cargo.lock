@@ -499,6 +499,8 @@ dependencies = [
  "kameo",
  "meteroid-utoipa",
  "mongodb",
+ "nyxid-api",
+ "nyxid-client",
  "pkcs8",
  "redis",
  "reqwest",
@@ -1147,6 +1149,18 @@ dependencies = [
  "libc",
  "r-efi 6.0.0",
  "rand_core 0.10.1",
+ "wasm-bindgen",
+]
+
+[[package]]
+name = "gloo-timers"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
+dependencies = [
+ "futures-channel",
+ "futures-core",
+ "js-sys",
  "wasm-bindgen",
 ]
 
@@ -2015,6 +2029,43 @@ checksum = "071dfc062690e90b734c0b2273ce72ad0ffa95f0c74596bc250dcfd960262841"
 dependencies = [
  "autocfg",
  "libm",
+]
+
+[[package]]
+name = "nyxid-api"
+version = "0.1.0"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=582d5aec792025e3f37bca31e5263017058014c0#582d5aec792025e3f37bca31e5263017058014c0"
+dependencies = [
+ "futures-util",
+ "gloo-timers",
+ "http",
+ "nyxid-client",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+]
+
+[[package]]
+name = "nyxid-client"
+version = "0.5.0"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=582d5aec792025e3f37bca31e5263017058014c0#582d5aec792025e3f37bca31e5263017058014c0"
+dependencies = [
+ "base64 0.23.1",
+ "getrandom 0.4.3",
+ "hmac",
+ "http",
+ "jsonwebtoken",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sha2",
+ "thiserror 2.0.21",
+ "tokio",
+ "url",
+ "zeroize",
 ]
 
 [[package]]
@@ -4202,6 +4253,7 @@ version = "1.9.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "85ccff8a4805aba1eaa4cd4afcd49f7557dd2cf5fd79ffc37f8959466effc5aa"
 dependencies = [
+ "serde",
  "zeroize_derive",
 ]
 

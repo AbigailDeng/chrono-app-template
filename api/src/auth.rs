@@ -264,7 +264,7 @@ pub async fn login(State(a): State<App>, Query(q): Query<HashMap<String, String>
     redirect(&format!("{}{AUTHORIZE_PATH}?lang={lang}", b.origin))
 }
 
-// verus-boundary c3a73ff94542cd79b43c5a46189fa28de2932e1358dd1c73cf0d0db42d38f956 Queries OIDC discovery, draws state, nonce and PKCE verifier, sets protocol parameters and encrypted flow cookies using flows_to_clear. flow_language retains the requested language only below 24 UTF-8 bytes.
+// verus-boundary ef25abb2d51761b19f2d951aed61de85592a4b0224d9516005ad71895bc58fee Maps discovered provider endpoints into NyxID start_sign_in, decodes its documented memory fields into the existing encrypted flow tuple, and applies flows_to_clear and flow_language.
 pub async fn authorize(
     State(a): State<App>,
     h: HeaderMap,
@@ -278,22 +278,33 @@ pub async fn authorize(
     let Ok(provider) = b.provider(&a.http).await else {
         return unavailable();
     };
-    let state = secret();
-    let nonce = secret();
-    let verifier = secret();
-    let challenge = B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
-    let mut url = provider.authorization_endpoint.clone();
-    url.query_pairs_mut().extend_pairs([
-        ("client_id", b.client.as_str()),
-        ("response_type", "code"),
-        ("scope", "openid profile"),
-        ("redirect_uri", &b.callback()),
-        ("state", &state),
-        ("nonce", &nonce),
-        ("code_challenge", &challenge),
-        ("code_challenge_method", "S256"),
-    ]);
-    let mut r = redirect(url.as_str());
+    let mut configured = nyxid_client::NyxId::builder(&provider.issuer)
+        .issuers([provider.issuer.clone()])
+        .endpoint(nyxid_client::Endpoint::Authorization, provider.authorization_endpoint.as_str())
+        .endpoint(nyxid_client::Endpoint::Token, provider.token_endpoint.as_str())
+        .endpoint(nyxid_client::Endpoint::PublicKeys, provider.jwks_uri.as_str())
+        .transport(identity::Transport(a.http.clone()));
+    if let Some(endpoint) = &provider.introspection_endpoint {
+        configured = configured.endpoint(nyxid_client::Endpoint::Introspection, endpoint);
+    }
+    let Ok(client) = configured.build() else {
+        return unavailable();
+    };
+    let sign_in = client.start_sign_in(
+        &nyxid_client::Client::confidential(&b.client, b.secret.clone()),
+        &nyxid_client::SignInRequest::new(&b.callback()).scopes(&["profile"]),
+    );
+    #[derive(Deserialize)]
+    struct Memory {
+        state: String,
+        nonce: String,
+        verifier: String,
+    }
+    let memory = serde_json::to_value(&sign_in.memory).and_then(serde_json::from_value::<Memory>);
+    let Ok(Memory { state, nonce, verifier }) = memory else {
+        return unavailable();
+    };
+    let mut r = redirect(sign_in.address.as_str());
     let purpose = format!("flow-{state}");
     let flows = b.flows(&h);
     for f in flows.iter().take(policy::flows_to_clear(flows.len())) {
@@ -314,7 +325,7 @@ struct Tokens {
     expires_in: Option<u64>,
     token_type: String,
 }
-// verus-boundary 20382069202f5bd2e92f4ea1113e7dab568601aa586a99e0e2dd4ed042df37a8 Posts to the OAuth provider, reads cryptographically signed claims, checks OIDC values, stores the encrypted MongoDB grant, and issues the session using exchange_token, login_subject, login_claims, session_end and grant_expiry. display_chars selects at most the first 120 Unicode scalar values of the signed name.
+// verus-boundary a010653fe7415868abc682c8a011b19567c4a640d807a14b35a35e85c9da2857 Posts the authorization code once, verifies the ID token through id_claims, and retains exchange_token, login_subject, login_claims, session_end, grant_expiry and display_chars for the original session and MongoDB grant formats.
 async fn exchange(
     a: &App,
     b: &Browser,
@@ -354,13 +365,16 @@ async fn exchange(
     }
     let c = b
         .keys
-        .claims(
+        .id_claims(
             &a.http,
             &p.jwks_uri,
-            &p.issuer,
-            &b.client,
             &tok.id_token,
-            false,
+            &nyxid_client::Expected {
+                client_id: &b.client,
+                issuers: &[&p.issuer],
+                nonce: Some(nonce),
+                access_token: Some(&tok.access_token),
+            },
         )
         .await?;
     let sub = c["sub"]

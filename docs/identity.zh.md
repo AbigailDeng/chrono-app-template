@@ -23,6 +23,8 @@
 
 API 用 PKCE S256 交换授权码，核对 state 和 nonce，验证 ID token 的签名、签发方、受众及有效期。API 从已核验的声明读取主体和可选的显示名称，设置加密的 HttpOnly 会话 Cookie，并通过 `GET /api/auth/nyxid/session` 提供个人资料。会话最长一小时，ID token 提前到期时，会话随之到期。
 
+固定版本的 NyxID Rust 库生成浏览器授权请求、验证支持的 ID token，并提供类型化的账户接入调用。模板保留会话格式和授权策略。[接入与兼容性说明](../api/oauth.zh.md#rust-库接入)
+
 API 在 MongoDB 中加密保存用于查询组织信息的 OAuth 授权。浏览器会话和访问令牌中任一项到期，授权即到期。「退出登录」会删除授权并清除本站会话。如果删除授权失败，退出操作返回 503，服务恢复后可以重试。轮换 Cookie 密钥会使现有浏览器会话失效。[OAuth 配置与授权有效期](../api/oauth.zh.md)
 
 ### 核对讨论区访问权限
@@ -259,6 +261,8 @@ NyxID 汇总直接角色和组继承角色授予的权限。如果某组已经�
 <summary>代理断言与部署凭据</summary>
 
 NyxID 为每次代理调用注入新的 `X-NyxID-Identity-Token`。API 核验 RS256 签名、签发方、受众、服务 ID 及有效期。断言最长有效 60 秒，API 接受断言前，ReplayGuard 先在各副本共用的存储中登记一次性令牌 ID。[NyxID 签发实现](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/identity_service.rs) · [ReplayGuard 持久化与恢复](architecture.zh.md)
+
+代理验证保留模板既有的 JWKS 缓存、读取重试和持久化重放命名空间。固定版本的库缓存公钥 60 秒，公钥请求限时五秒；模板缓存 300 秒，一次有界读取最多八秒。模拟服务将 JWKS 响应体延迟六秒时，模板成功而库超时。替换这条路径会改变可用性，因此生产代理断言不使用 `NyxId::identity`。服务账号范围、当前成员资格、委托和 introspection 检查也继续由模板执行。
 
 chrono-cd 应用归个人或组织所有。GitHub Actions 使用另一把有有效期的 Agent Key，将它作为 `CHRONO_CD_API_KEY` 保存在 GitHub 的 `production` 环境中。其权限限于读取指定应用及其状态、更新该应用镜像。首次创建应用后及部署规格变更后，按实际运行的规格刷新权限。轮换时先用新的受限 Key 替换密钥，验证部署后再撤销旧 Key。OAuth 客户端 ID、助手 Agent Key ID、服务连接 ID 和部署所有者 ID 分别标识不同对象。[部署自己的应用](../infra/chrono-cd/README.zh.md) · [限制权限与轮换部署凭据](../infra/chrono-cd/credentials.zh.md)
 

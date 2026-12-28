@@ -9,6 +9,37 @@ use url::Url;
 pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity");
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
+
+pub(crate) struct Transport(pub reqwest::Client);
+
+impl nyxid_client::Transport for Transport {
+    // verus-boundary c263845ddf9e9550a8a44e0f05cff9d11701a300684c3759a73cc989144bf964 Uses the configured Reqwest client, returns refused HTTP statuses without draining their bodies, and copies successful response chunks within the library's byte limit; dropping the future cancels the request.
+    fn send(
+        &self,
+        request: axum::http::Request<Vec<u8>>,
+        limit: usize,
+    ) -> nyxid_client::ResponseFuture<'_> {
+        Box::pin(async move {
+            use nyxid_client::NoAnswer;
+            let request = request.try_into().map_err(|_| NoAnswer::Lost)?;
+            let mut reply = self.0.execute(request).await.map_err(|_| NoAnswer::Lost)?;
+            let mut response = axum::http::Response::new(Vec::new());
+            *response.status_mut() = reply.status();
+            *response.headers_mut() = reply.headers().clone();
+            if !response.status().is_success() {
+                return Ok(response);
+            }
+            while let Some(chunk) = reply.chunk().await.map_err(|_| NoAnswer::Lost)? {
+                if chunk.len() > limit - response.body().len() {
+                    return Err(NoAnswer::Status(reply.status()));
+                }
+                response.body_mut().extend_from_slice(&chunk);
+            }
+            Ok(response)
+        })
+    }
+}
+
 // verus-boundary 9aafcd70650fa3caed4052ba0c243724dcfbe43510c05a5cbedeb5ebf7d62ec4 Reads the current JWT timestamp from the jsonwebtoken library.
 pub fn now() -> u64 {
     jsonwebtoken::get_current_timestamp()
@@ -164,7 +195,7 @@ impl Keys {
             .await
     }
 
-    // verus-boundary cb3a5671d780a0b4c2ac58ce955c9d9a1a1e3ffe7159af9389762311d75c1ed8 Parses the header, acquires a JWKS snapshot and applies matching_key and jsonwebtoken signature, issuer, audience and time validation.
+    // verus-boundary 963fd5152a6eddadca8c0fa551da93926a8a51ed89894590176f5c60b7ae6055 Forwards proxy and access-token verification to the shared key selection with their original validation mode.
     pub async fn claims(
         &self,
         http: &reqwest::Client,
@@ -173,6 +204,32 @@ impl Keys {
         audience: &str,
         token: &str,
         proxy: bool,
+    ) -> Result<Value> {
+        self.verified_claims(http, uri, issuer, audience, token, proxy, None).await
+    }
+
+    // verus-boundary e51821dea564c1a4a93a846a94071e52d06c3466864872e8639c9c3242e29a8a Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
+    pub async fn id_claims(
+        &self,
+        http: &reqwest::Client,
+        uri: &Url,
+        token: &str,
+        expected: &nyxid_client::Expected<'_>,
+    ) -> Result<Value> {
+        let issuer = expected.issuers.first().ok_or(BAD)?;
+        self.verified_claims(http, uri, issuer, expected.client_id, token, false, Some(expected)).await
+    }
+
+    // verus-boundary 305bc9e77e7e6b29932cb297e0af02686aea59ea38d7e3fd4e05fde6bf469744 Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
+    async fn verified_claims(
+        &self,
+        http: &reqwest::Client,
+        uri: &Url,
+        issuer: &str,
+        audience: &str,
+        token: &str,
+        proxy: bool,
+        expected: Option<&nyxid_client::Expected<'_>>,
     ) -> Result<Value> {
         let header = decode_header(token).map_err(|_| BAD)?;
         let kid = header.kid.as_deref();
@@ -202,10 +259,23 @@ impl Keys {
                     .map(|a| a == jsonwebtoken::jwk::KeyAlgorithm::RS256),
             )
         });
-        let key = DecodingKey::from_jwk(matching.next().ok_or(BAD)?).map_err(|_| BAD)?;
+        let selected = matching.next().ok_or(BAD)?;
         if matching.next().is_some() {
             return Err(BAD);
         }
+        if let Some(expected) = expected.filter(|_| {
+            kid.is_some() && header.typ.as_deref().is_none_or(|kind| kind == "JWT")
+        }) {
+            let document = serde_json::to_vec(&JwkSet { keys: vec![selected.clone()] }).map_err(|_| BAD)?;
+            let keys = nyxid_client::Jwks::from_json(&document).ok_or(BAD)?;
+            nyxid_client::verify_id_token(token, &keys, expected).map_err(|_| BAD)?;
+            use base64::Engine;
+            let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(token.split('.').nth(1).ok_or(BAD)?)
+                .map_err(|_| BAD)?;
+            return serde_json::from_slice(&payload).map_err(|_| BAD);
+        }
+        let key = DecodingKey::from_jwk(selected).map_err(|_| BAD)?;
         let mut v = Validation::new(Algorithm::RS256);
         v.set_issuer(&[issuer]);
         v.set_audience(&[audience]);

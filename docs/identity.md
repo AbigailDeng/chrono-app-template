@@ -23,6 +23,8 @@ After signing in to the site, select **Use services with Nyx Assistant** and rev
 
 The API exchanges the authorization code using PKCE S256, checks state and nonce, and verifies the ID token signature, issuer, audience and expiry. It takes the subject and optional display name from the verified claims, sets an encrypted HttpOnly session cookie and serves the profile through `GET /api/auth/nyxid/session`. The session lasts at most one hour and expires earlier if the ID token does.
 
+The pinned NyxID Rust libraries generate browser authorization requests, verify supported ID tokens and provide typed account-setup calls. The template keeps the session format and authorization policies. [Integration and compatibility details](../api/oauth.md#rust-library-integration)
+
 The API keeps an encrypted OAuth access grant in MongoDB for organization lookups. It expires when the browser session or access token expires, whichever comes first. **Sign out** deletes the grant and clears this site's session. If grant deletion fails, sign-out returns 503 and can be retried after recovery. Rotating the cookie key invalidates existing browser sessions. [Browser OAuth setup and grant lifetime](../api/oauth.md)
 
 ### Check discussion access
@@ -255,6 +257,8 @@ For private reads and all Assistant discussion writes, the tools require a verif
 <summary>Proxy assertions and deployment credentials</summary>
 
 NyxID injects a fresh `X-NyxID-Identity-Token` on each proxy call. The API checks the RS256 signature, issuer, audience, service ID and lifetime, which is capped at 60 seconds. ReplayGuard claims the one-use token ID in the shared claim store before the API accepts it. [NyxID identity signer](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/identity_service.rs) · [ReplayGuard persistence and recovery](architecture.md)
+
+Proxy verification retains the template's existing JWKS cache, read retry and persistent replay namespace. The pinned library caches keys for 60 seconds and gives a key request five seconds; the template caches them for 300 seconds and allows eight seconds for its bounded read. A mocked six-second JWKS response body succeeds through the template and times out through the library. Replacing this path would change availability, so `NyxId::identity` is not used for production proxy assertions. Service-account scope, live membership, delegation and introspection checks also remain in the template.
 
 A person or organization owns the chrono-cd application. GitHub Actions uses a separate expiring Agent Key, stored as `CHRONO_CD_API_KEY` in the GitHub `production` environment. Its scope lets Actions read one app and its status and update its images. Refresh the scope from the live spec after first creation and after spec changes. To rotate, replace the secret with a new scoped key, verify a deployment and revoke the old key. The OAuth client ID, Assistant Agent Key ID, service connection ID and deployment owner ID each identify a different object. [Deploy your app](../infra/chrono-cd/README.md) · [Scope and rotate the deployment key](../infra/chrono-cd/credentials.md)
 
