@@ -22,9 +22,9 @@
 
 在 [API 清单](../api/Cargo.toml) 找到 `chrono-app-runtime` 的 `rev`，与[锁文件](../api/Cargo.lock)中同名包的 `source` 末尾提交号核对。本文链接使用这个固定版本。自建应用升级后，请按自己的锁文件打开对应提交。
 
-- [六种调用与取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/README.zh-CN.md)说明返回时已经发生了什么、能否重试以及需要哪些功能开关。
-- [独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/summer.zh.md)展示首次读取前已经更新的 `/board`，以及 `/labels/{shipment}` 先受理、随后查询原打印凭据的过程。两条路由都由库仓的演示程序提供。
-- 在隔离存储运行[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/booking.zh.md)、[最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/latest.zh.md)和[每窗一份榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/window.zh.md)，分别观察通知漏投、旧任务晚到及持有者过期。
+- [六种调用与取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md)说明返回时已经发生了什么、能否重试以及需要哪些功能开关。
+- [独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/summer.zh.md)展示首次读取前已经更新的 `/board`，以及 `/labels/{shipment}` 先受理、随后查询原打印凭据的过程。两条路由都由库仓的演示程序提供。
+- 在隔离存储运行[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/booking.zh.md)、[最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/latest.zh.md)和[每窗一份榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/window.zh.md)，分别观察通知漏投、旧任务晚到及持有者过期。
 
 ### 升级与回退
 
@@ -88,7 +88,7 @@ API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，�
 
 只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
 
-分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/examples/summer_board.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
+分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/summer_board.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
 
 ### ReplayGuard
 
