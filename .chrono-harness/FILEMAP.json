@@ -146,6 +146,8 @@
     {"path": "app-runtime/examples/host.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/examples/periodic.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/tests/board/acceptance.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
+    {"path": "app-runtime/tests/window.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
+    {"path": "app-runtime/window.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "app-runtime/examples/summer_jobs.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/tests/shipping/recovery.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "app-runtime/tests/summer_host.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},

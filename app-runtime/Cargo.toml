@@ -33,6 +33,10 @@ path = "examples/periodic.rs"
 test = true
 required-features = ["periodic"]
 
+[[test]]
+name = "window"
+required-features = ["periodic", "commands"]
+
 [[example]]
 name = "summer_jobs"
 path = "examples/summer_jobs.rs"
