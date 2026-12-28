@@ -62,7 +62,7 @@ API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，�
 
 ### 谁启动后台任务
 
-**API 负责启动和退出。** 先绑定 `PORT`（默认 3001），成功后再初始化存储。端口占用时进程返回错误。Summer 的 `build()` 让应用可以取到组件。插件若只调用 `add_scheduler`，任务在这里仍未运行。改用 `run()` 还会让 `WebPlugin` 接管监听与信号处理。可核对[对照实验](../app-runtime/tests/summer_host.rs)和[架构决定](adr/adr-0001-summer-host.md)。
+**API 负责启动和退出。** 先绑定 `PORT`（默认 3001），成功后再初始化存储。端口占用时进程返回错误。Summer 的 `build()` 让应用可以取到组件。插件若只调用 `add_scheduler`，任务在这里仍未运行。改用 `run()` 还会让 `WebPlugin` 接管监听与信号处理。可核对[对照实验](../api/tests/summer_host.rs)和[架构决定](adr/adr-0001-summer-host.md)。
 
 只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
 

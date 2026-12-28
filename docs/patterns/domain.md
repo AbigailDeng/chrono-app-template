@@ -18,7 +18,7 @@
 |---|---|---|
 | Hexagonal Architecture | 设计 · 当同一规则需要独立于 HTTP、外部协议和存储执行，先确定业务输入与输出 | 隔离有维护成本。只有一项条件写且接口稳定时保留直接入口 |
 | Ports and Adapters | 与上一项共用架构主张。组合 · [流程的 send 和 probe](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/workflow.rs)定义需要的操作，[打印与查证](../../app-runtime/examples/summer_jobs.rs#L241-L289)提供适配 | 测试提供方可查不代表真实设备可查。换提供方要复验原键与期限 |
-| Dependency Injection | 直接 · [Summer builder](../../api/src/main.rs)共享已配置实例，宿主绑定端口、显式启动和停止 | 同类型不同用途用不同类型标识。组件已能取得仍不能证明工作已启动，[生命周期测试](../../app-runtime/tests/summer_host.rs)分开观察 |
+| Dependency Injection | 直接 · [Summer builder](../../api/src/main.rs)共享已配置实例，宿主绑定端口、显式启动和停止 | 同类型不同用途用不同类型标识。组件已能取得仍不能证明工作已启动，[生命周期测试](../../api/tests/summer_host.rs)分开观察 |
 | Repository | 设计 · 按聚合定义读取和保存边界，仅在需要隐藏真实持久化差异时提取 | [Store](../../api/src/store.rs)准备连接与索引，不能自动提供领域仓储。只有原子替换时直接保留写端谓词 |
 | Unit of Work | 设计 · 多项修改必须一起提交时明确同一事务的参与对象和失败处理 | 远端提交不能被本地事务回滚。跨聚合没有共同提交又不许中间态时拒绝，否则[分步查证](consistency.md) |
 | Aggregate | 库 · [预订历史](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/support/ledger.rs)按租户与业务流判断预订、撤销和重复输入，维护一个版本序列 | 不变量过大导致热点。另一聚合的名额不自动受此流保护 |
