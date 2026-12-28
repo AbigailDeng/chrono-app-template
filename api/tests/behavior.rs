@@ -1856,6 +1856,7 @@ async fn oidc_login_pkce_org_roles_and_logout() {
 async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff() {
     let mut app = mongo_app().await;
     let keys = Arc::new(Mutex::new(json!([])));
+    let read_status = Arc::new(Mutex::new((StatusCode::OK, StatusCode::OK)));
     let connect_response = Arc::new(Mutex::new((
         StatusCode::OK,
         "https://nyxid.ai/connect/nyx_clk_fixture",
@@ -1873,18 +1874,26 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
             "/api/v1/keys",
             get({
                 let keys = keys.clone();
+                let read_status = read_status.clone();
                 move |h: HeaderMap| {
                     let rows = keys.lock().unwrap().clone();
+                    let status = read_status.lock().unwrap().0;
                     async move {
                         assert_eq!(h["authorization"], "Bearer person-token");
-                        Json(json!({"keys":rows}))
+                        (status, Json(json!({"keys":rows})))
                     }
                 }
             }),
         )
         .route(
             "/api/v1/catalog/studio",
-            get(|| async { Json(setup_catalog()) }),
+            get({
+                let read_status = read_status.clone();
+                move || {
+                    let status = read_status.lock().unwrap().1;
+                    async move { (status, Json(setup_catalog())) }
+                }
+            }),
         )
         .route(
             "/api/v1/connect-links",
@@ -1961,6 +1970,21 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
     );
     assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
     assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 3);
+    // Only 200 may be read. A complete answer with another success status changes nothing.
+    *connect_response.lock().unwrap() = (
+        StatusCode::CREATED,
+        "https://nyxid.ai/connect/nyx_clk_fixture",
+    );
+    assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 4);
+    for status in [
+        (StatusCode::PARTIAL_CONTENT, StatusCode::OK),
+        (StatusCode::OK, StatusCode::CREATED),
+    ] {
+        *read_status.lock().unwrap() = status;
+        assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
+        assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 4);
+    }
     app.store.db.drop().await.unwrap();
 }
 

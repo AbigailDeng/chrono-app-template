@@ -128,6 +128,21 @@ pub fn jwt_header(rs256: bool, proxy: bool, jwt_type: bool, kid: Option<bool>) -
     rs256 && (!proxy || jwt_type) && kid.unwrap_or(!proxy)
 }
 
+pub enum TokenCheck {
+    Library,
+    Local,
+}
+#[cfg_attr(verus_keep_ghost, verus_spec(check => ensures
+    (check is Library) == (id_token && kid && jwt_type != Some(false)),
+))]
+pub fn token_check(id_token: bool, kid: bool, jwt_type: Option<bool>) -> TokenCheck {
+    if id_token && kid && !matches!(jwt_type, Some(false)) {
+        TokenCheck::Library
+    } else {
+        TokenCheck::Local
+    }
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(refresh => ensures
     refresh == (age_secs >= 300 || (missing_key && age_secs >= 5)),
 ))]
@@ -237,6 +252,39 @@ pub fn service_owner(id: bool, org: bool, general: bool, active: bool) -> bool {
 ))]
 pub fn signed_viewer(proxy: bool, has_token: bool, same_subject: bool) -> bool {
     proxy && !has_token && same_subject
+}
+
+pub enum InventoryAnswer<T> {
+    Full(T),
+    MetadataOnly,
+}
+#[cfg_attr(verus_keep_ghost, verus_spec(rows => ensures
+    rows.is_some() == (answer is Full),
+    answer matches InventoryAnswer::Full(value) ==> rows == Some(value),
+))]
+pub fn full_inventory<T>(answer: InventoryAnswer<T>) -> Option<T> {
+    match answer {
+        InventoryAnswer::Full(rows) => Some(rows),
+        InventoryAnswer::MetadataOnly => None,
+    }
+}
+
+pub enum KeyOwner {
+    Person,
+    Organization,
+    Unknown,
+}
+#[cfg_attr(verus_keep_ghost, verus_spec(personal => ensures
+    personal.is_none() == (owner is Unknown),
+    (personal == Some(true)) == (owner is Person),
+    (personal == Some(false)) == (owner is Organization),
+))]
+pub fn personal_key(owner: KeyOwner) -> Option<bool> {
+    match owner {
+        KeyOwner::Person => Some(true),
+        KeyOwner::Organization => Some(false),
+        KeyOwner::Unknown => None,
+    }
 }
 
 pub enum Inventory {

@@ -51,23 +51,23 @@ pub async fn start(
     })
 }
 
-// verus-boundary 903fe9af200887e235bc3867c847acdeb238b974265d2dafd9c584c29e3d3924 Converts typed management replies and applies org_reply to refused HTTP statuses without exposing provider bodies.
+// verus-boundary 903fe9af200887e235bc3867c847acdeb238b974265d2dafd9c584c29e3d3924 Applies org_reply to the HTTP status of every typed management reply before its body is used, without exposing provider bodies.
 fn provider_reply<T>(
     reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
 ) -> Result<T> {
-    match reply {
-        Ok(reply) => Ok(reply.body),
-        Err(nyxid_api::Error::Http(refusal)) => {
-            match policy::org_reply(refusal.status.as_u16(), false) {
-                policy::OrgReply::SignIn => Err(LOGIN),
-                _ => Err(UNAVAILABLE),
-            }
-        }
-        Err(_) => Err(UNAVAILABLE),
+    let (status, body) = match reply {
+        Ok(reply) => (reply.status, Some(reply.body)),
+        Err(nyxid_api::Error::Http(refusal)) => (refusal.status, None),
+        Err(_) => return Err(UNAVAILABLE),
+    };
+    match policy::org_reply(status.as_u16(), false) {
+        policy::OrgReply::Read => body.ok_or(UNAVAILABLE),
+        policy::OrgReply::SignIn => Err(LOGIN),
+        _ => Err(UNAVAILABLE),
     }
 }
 
-// verus-boundary 50ed5e85d769a7526531e8f7c34e83d2b820c24fd1ead0a595878739b433ade7 Uses caller-specific typed management requests, requires full credential-source evidence, applies inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
+// verus-boundary 50ed5e85d769a7526531e8f7c34e83d2b820c24fd1ead0a595878739b433ade7 Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
 pub(super) async fn destination(
     app: &App,
     token: &str,
@@ -84,16 +84,21 @@ pub(super) async fn destination(
     .map_err(|_| UNAVAILABLE)?
     .with_limits(Duration::from_secs(8), 20 * 1024 * 1024);
     let inventory = provider_reply(client.provision_and_list_keys(&Default::default()).await)?;
-    let nyxid_api::KeyListReadResponse::KeyListResponse(inventory) = inventory else {
-        return Err(UNAVAILABLE);
-    };
+    let inventory = policy::full_inventory(match inventory {
+        nyxid_api::KeyListReadResponse::KeyListResponse(list) => {
+            policy::InventoryAnswer::Full(list)
+        }
+        _ => policy::InventoryAnswer::MetadataOnly,
+    })
+    .ok_or(UNAVAILABLE)?;
     let mut personal = Vec::new();
     for key in inventory.keys {
-        let personal_source = match key.credential_source {
-            nyxid_api::CredentialSourceResponse::Personal {} => true,
-            nyxid_api::CredentialSourceResponse::Org { .. } => false,
-            nyxid_api::CredentialSourceResponse::Unknown(_) => return Err(UNAVAILABLE),
-        };
+        let personal_source = policy::personal_key(match key.credential_source {
+            nyxid_api::CredentialSourceResponse::Personal {} => policy::KeyOwner::Person,
+            nyxid_api::CredentialSourceResponse::Org { .. } => policy::KeyOwner::Organization,
+            nyxid_api::CredentialSourceResponse::Unknown(_) => policy::KeyOwner::Unknown,
+        })
+        .ok_or(UNAVAILABLE)?;
         match policy::inventory_key(
             key.catalog_service_id.as_deref() == Some(&service.id),
             key.catalog_service_slug.as_deref().map(|s| s == slug),

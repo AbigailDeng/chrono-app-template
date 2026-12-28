@@ -233,7 +233,7 @@ impl Keys {
             .await
     }
 
-    // verus-boundary 2c611e2d9b7bf2492dda1ed86105a611d2768debd0c580c2b78992acc490cedf Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
+    // verus-boundary 2c611e2d9b7bf2492dda1ed86105a611d2768debd0c580c2b78992acc490cedf Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; lets token_check choose the verifier, and returns the refusal of the chosen one without trying the other.
     async fn verified_claims(
         &self,
         http: &reqwest::Client,
@@ -286,9 +286,13 @@ impl Keys {
         if matching.next().is_some() {
             return Err(BAD);
         }
-        if let Some(expected) = expected
-            .filter(|_| kid.is_some() && header.typ.as_deref().is_none_or(|kind| kind == "JWT"))
-        {
+        let check = policy::token_check(
+            expected.is_some(),
+            kid.is_some(),
+            header.typ.as_deref().map(|kind| kind == "JWT"),
+        );
+        if let policy::TokenCheck::Library = check {
+            let expected = expected.ok_or(BAD)?;
             let document = serde_json::to_vec(&JwkSet {
                 keys: vec![selected.clone()],
             })
