@@ -92,6 +92,13 @@ jobs:
         with:
           workspaces: api
       - *redis-aof
+      - name: Match the locked runtime to its verified release
+        shell: sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . infra/local/lab/runtime.sh
+          runtime_manifest --release
       - name: Check and test the Rust API
         working-directory: api
         env:

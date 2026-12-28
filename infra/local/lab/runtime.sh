@@ -40,6 +40,21 @@ EOF
         printf 'Cannot verify clean runtime sources at %s.\n' "$oid" >&2
         return "$rc"
     }
+    # Resolve the exact public tag in the API job. The publisher records the
+    # verified main push in its release body. Neither lookup uses "latest".
+    if [ "${1:-}" = --release ]; then
+        published=$(gh api graphql -f query='query($tag:String!) {
+          repository(owner:"ChronoAIProject", name:"chrono-app-runtime") {
+            release(tagName:$tag) { tagName isDraft isPrerelease tag { target { oid } } description }
+          }
+        }' -f tag="v$version" --jq '
+          .data.repository.release |
+          [.tagName,.isDraft,.isPrerelease,.tag.target.oid,.description] | map(tostring) | join(":")') || return
+        case "$published" in
+            "v$version:false:false:$oid:Verified main push $oid. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/"[0-9]*/attempts/[0-9]*) ;;
+            *) printf 'Expected a stable runtime release v%s verified at %s.\n' "$version" "$oid" >&2; return 2 ;;
+        esac
+    fi
     printf 'chrono-app-runtime %s %s\n' "$version" "$oid" >&2
     printf '%s\n' "$manifest"
 )

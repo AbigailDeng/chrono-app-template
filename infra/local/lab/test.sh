@@ -188,6 +188,39 @@ for fault in valid foreign floating short nonhex drift duplicate wrong-head chan
 done
 printf 'Locked runtime source checks passed.\n'
 
+# The API job also checks the published version. The local lab needs no GitHub access.
+gh() {
+    [ "$1 $2 $3" = 'api graphql -f' ] && [ "$5 $6 $7" = '-f tag=v0.1.2 --jq' ] &&
+        [ "$#" = 8 ] || return 99
+    case "$4" in
+        *'repository(owner:"ChronoAIProject", name:"chrono-app-runtime")'*"release(tagName:\$tag)"*) ;;
+        *) return 99 ;;
+    esac
+    printf '%s\n' "$mock_release"
+    return "$github_status"
+}
+declaration=$official package=$official#$revision head=$revision
+cargo_status=0 parse_status=0 git_status=0 diff_status=0
+for fault in valid absent preview draft wrong-version moved changed-commit timeout; do
+    tag=v0.1.2 draft=false preview=false actual=$revision checked=$revision github_status=0 expected=2
+    case "$fault" in
+        valid) expected=0 ;;
+        absent) actual= ;;
+        preview) preview=true ;;
+        draft) draft=true ;;
+        wrong-version) tag=v0.1.1 ;;
+        moved) actual=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+        changed-commit) checked=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+        timeout) github_status=124; expected=124 ;;
+    esac
+    mock_release="$tag:$draft:$preview:$actual:Verified main push $checked. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/42/attempts/1"
+    rc=0
+    manifest=$(runtime_manifest --release 2>/dev/null) || rc=$?
+    [ "$rc" = "$expected" ] || { printf 'release %s: expected %s, got %s\n' "$fault" "$expected" "$rc" >&2; exit 1; }
+    if [ "$rc" = 0 ]; then [ "$manifest" = "$checkout/Cargo.toml" ]; else [ -z "$manifest" ]; fi
+done
+printf 'Published runtime source checks passed.\n'
+
 TEST_REDIS_NO_AOF_URL=foreign TEST_REDIS_DENIED_URL=foreign
 rustup() {
     [ -z "${TEST_REDIS_NO_AOF_URL+x}${TEST_REDIS_DENIED_URL+x}" ] || return 98

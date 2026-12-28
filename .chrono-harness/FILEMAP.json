@@ -78,7 +78,7 @@
     {"path": "infra/local/lab/network/test.sh", "owner": "host", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/node.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/run.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
-    {"path": "infra/local/lab/runtime.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
+    {"path": "infra/local/lab/runtime.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "infra/local/lab/seed.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/storage/check.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
     {"path": "infra/local/lab/storage/common.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
