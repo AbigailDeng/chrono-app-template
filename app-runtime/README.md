@@ -6,6 +6,10 @@ Start with one question. **When the caller sees success, what has already happen
 
 ## Where to start
 
+Find the closest [business scenario](../docs/scenarios/README.md), compare the [patterns](../docs/patterns/README.md) and check the [failure sequence](../docs/anti-patterns/README.md) that could invalidate the guarantee. These references are in Chinese. Entries marked 设计 describe designs that still need implementation and verification.
+
+Run the Rust exercises with dedicated test stores. [Booking receipts](booking.zh.md) separates admission, commit and visibility. [Latest checks](latest.zh.md) rejects late writes and measures per-user concurrency inside one executor. [Window standings](window.zh.md) separates local refresh from exclusive publication. The Chinese walkthroughs include commands, expected observations, recovery and cleanup. None of these exercises starts with the API.
+
 | Question | Starting point |
 |---|---|
 | Which guarantee, enum or retry policy fits my operation? | [Six independent library examples](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.md) cover the contracts, faults and measurements. The six calls below link to the library. |

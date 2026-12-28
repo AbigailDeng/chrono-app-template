@@ -6,6 +6,10 @@
 
 ## 从哪里开始
 
+先按[业务问题](../docs/scenarios/README.md)找到候选，再用[模式目录](../docs/patterns/README.md)比较代价，拿[反例](../docs/anti-patterns/README.md)检查最容易失效的一步。标为“设计”的条目需要调用方另行实现和验证。
+
+想看多项承诺怎样组合，可用专用测试存储运行[同一笔预订](booking.zh.md)、[最新版本检查](latest.zh.md)和[每窗一份榜单](window.zh.md)。三项 Rust 演练都有故障断点、恢复观察、清理与测量范围，不随 API 启动。
+
 | 想解决的问题 | 先读什么 |
 |---|---|
 | 选哪种保证、传哪个枚举、失败后怎样重试 | [独立库的六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md)，包括命令、故障和测量。下方六种方案的链接也指向库仓。 |
