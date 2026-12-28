@@ -609,10 +609,11 @@ async fn typed_setup_preserves_inventory_destinations_and_provider_statuses() {
     service_setup::destination(&app, "caller-two", &service, "studio", ORIGIN)
         .await
         .unwrap();
-    let observed = callers.lock().unwrap();
-    assert!(observed[1] == "Bearer caller-one");
-    assert!(observed[2] == "Bearer caller-two");
-    drop(observed);
+    {
+        let observed = callers.lock().unwrap();
+        assert!(observed[1] == "Bearer caller-one");
+        assert!(observed[2] == "Bearer caller-two");
+    }
     personal["is_active"] = json!(false);
     *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
     assert_eq!(

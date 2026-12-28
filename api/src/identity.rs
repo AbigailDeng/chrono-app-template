@@ -170,6 +170,14 @@ pub(super) async fn read_headers<T: serde::de::DeserializeOwned>(
 
 pub struct Keys(OnDemandRefresh<JwkSet>);
 
+enum Check<'a> {
+    Token {
+        issuer: &'a str,
+        audience: &'a str,
+        proxy: bool,
+    },
+    Id(&'a nyxid_client::Expected<'a>),
+}
 impl Keys {
     // verus-boundary 3e190fc364196c982bbe62ffcaf752b7e6abc657ab2fac4f4190c3fa4a8b2294 Creates a JWKS cache with an explicit fail-closed refresh strategy.
     pub fn new() -> Self {
@@ -205,8 +213,12 @@ impl Keys {
         token: &str,
         proxy: bool,
     ) -> Result<Value> {
-        self.verified_claims(http, uri, issuer, audience, token, proxy, None)
-            .await
+        let check = Check::Token {
+            issuer,
+            audience,
+            proxy,
+        };
+        self.verified_claims(http, uri, token, check).await
     }
 
     // verus-boundary e51821dea564c1a4a93a846a94071e52d06c3466864872e8639c9c3242e29a8a Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
@@ -217,17 +229,8 @@ impl Keys {
         token: &str,
         expected: &nyxid_client::Expected<'_>,
     ) -> Result<Value> {
-        let issuer = expected.issuers.first().ok_or(BAD)?;
-        self.verified_claims(
-            http,
-            uri,
-            issuer,
-            expected.client_id,
-            token,
-            false,
-            Some(expected),
-        )
-        .await
+        self.verified_claims(http, uri, token, Check::Id(expected))
+            .await
     }
 
     // verus-boundary 305bc9e77e7e6b29932cb297e0af02686aea59ea38d7e3fd4e05fde6bf469744 Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
@@ -235,12 +238,22 @@ impl Keys {
         &self,
         http: &reqwest::Client,
         uri: &Url,
-        issuer: &str,
-        audience: &str,
         token: &str,
-        proxy: bool,
-        expected: Option<&nyxid_client::Expected<'_>>,
+        check: Check<'_>,
     ) -> Result<Value> {
+        let (issuer, audience, proxy, expected) = match check {
+            Check::Token {
+                issuer,
+                audience,
+                proxy,
+            } => (issuer, audience, proxy, None),
+            Check::Id(expected) => (
+                *expected.issuers.first().ok_or(BAD)?,
+                expected.client_id,
+                false,
+                Some(expected),
+            ),
+        };
         let header = decode_header(token).map_err(|_| BAD)?;
         let kid = header.kid.as_deref();
         if !policy::jwt_header(

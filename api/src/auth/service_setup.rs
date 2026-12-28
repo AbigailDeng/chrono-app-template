@@ -51,7 +51,7 @@ pub async fn start(
     })
 }
 
-// verus-boundary 10f9bc6b463ce58f69056d67003db050ed2cfa6c4cf4c766bee8962c6cf07eb3 Converts typed management replies and applies org_reply to refused HTTP statuses without exposing provider bodies.
+// verus-boundary 903fe9af200887e235bc3867c847acdeb238b974265d2dafd9c584c29e3d3924 Converts typed management replies and applies org_reply to refused HTTP statuses without exposing provider bodies.
 fn provider_reply<T>(
     reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
 ) -> Result<T> {
