@@ -8,7 +8,7 @@ Build a Nyx app from this GitHub template. The developer center shows how to con
 
 To use a deployed site with a terminal agent, give the agent the site's HTTPS origin and the participation skill. It covers official CLI installation, headless sign-in, personal connections and verifying a requested action. [Read the participation skill](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
-New apps use Summer, MongoDB and Redis. The API and [Summer board and label examples](app-runtime/README.md#run-and-stop-the-examples) pin the same commit of the public [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) library. Cargo fetches the library during the build. Existing apps can keep their code, lockfiles and configuration. [Six runtime contracts and incremental adoption](app-runtime/README.md) · [Local reliability lab](docs/reliability-lab.md)
+New apps use Summer, MongoDB and Redis. Follow [sign-in and proxy verification](docs/architecture.md#how-sign-in-obtains-a-verification-key) to see how this site refreshes signing keys. Cargo fetches the library pinned in the [API lockfile](api/Cargo.lock). Try other features in the [matching library checkout](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.md). [Incremental adoption and rollback](docs/architecture.md#upgrades-and-rollback) · [Local reliability lab](docs/reliability-lab.md)
 
 ## Runtime architecture
 

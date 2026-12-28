@@ -8,9 +8,31 @@
 
 ## 业务设计从默认部署开始
 
-**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](../app-runtime/README.zh.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.zh-CN.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
 
-[API](../api/Cargo.toml) 和[示例包](../app-runtime/Cargo.toml) 分别维护锁文件，固定到公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) 的同一 Git 提交。API 用库的默认按需刷新获取[验签公钥](../api/src/identity.rs)。模板的 [Summer 应用示例](../app-runtime/README.zh.md#运行和停止)展示组件注入、无访问时更新看板，以及打印回执丢失后接手者如何查证。库的[六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md)解释六种取舍、故障和恢复条件。启动 API 不会运行示例。
+### 登录时怎样取得验签公钥
+
+[登录回调](../api/src/auth.rs)和 [NyxID 代理请求](../api/src/identity.rs)都要验签。看 `Keys::claims` 怎样取得公钥，再看 `key_set` 传给 `OnDemandRefresh` 的[刷新条件](../api/src/auth_policy.rs)。同一实例只发起一次并发回源。刷新进行时，其他请求仍能用有效密钥。
+
+如果令牌指定了陌生的密钥编号，缓存满 5 秒就需要刷新。已知密钥的缓存满 300 秒也要刷新。此时回源失败会返回 503，不能再用旧值。对照[过期、取消和重试测试](../api/src/identity.rs)可以看到，刚过 299.999 秒仍能读取，再过 1 毫秒就必须重新获取。
+
+这个页面显示的在线连接数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护。这里没有运行教学看板或发货程序。
+
+### 试用其他运行方式
+
+在 [API 清单](../api/Cargo.toml) 找到 `chrono-app-runtime` 的 `rev`，与[锁文件](../api/Cargo.lock)中同名包的 `source` 末尾提交号核对。本文链接使用这个固定版本。自建应用升级后，请按自己的锁文件打开对应提交。
+
+- [六种调用与取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.zh-CN.md)说明返回时已经发生了什么、能否重试以及需要哪些功能开关。
+- [独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/summer.zh.md)展示首次读取前已经更新的 `/board`，以及 `/labels/{shipment}` 先受理、随后查询原打印凭据的过程。两条路由都由库仓的演示程序提供。
+- 在隔离存储运行[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/booking.zh.md)、[最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/latest.zh.md)和[每窗一份榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/window.zh.md)，分别观察通知漏投、旧任务晚到及持有者过期。
+
+### 升级与回退
+
+1. **保留现状。** 先记录原清单、锁、配置、存储绑定和未完成工作。只阅读新版指南无需改应用。按固定提交逐文件比较，两次更新都要跳过相同内容、保留本地修改。若仍引用 [#297 的本地库](https://github.com/ChronoAIProject/chrono-app-template/tree/fd531a85a1d93ba6f9c077868bc8f1b08a72577e/app-runtime)，保留原目录、构建输入和测试。
+2. **只切一个模块。** 例如让验签公钥使用按需刷新。只改该调用、Git 依赖和锁，复验其余模块的权限、结果和数据。仅用 MongoDB 的应用无需增加 Redis，已绑定 Redis 的应用保留原配置。启用队列前须核实刷盘、保留、切主和证书要求。不能为接入消息流而关闭 TLS 验证。
+3. **撤回。** 停止新的写入。保留能读原协议的处理者，按原键查明每个未决结果，核对命令组和投影组的未读、在途与待确认记录。排空后恢复原调用、清单、锁及镜像并复验。保留已提交结果，失联时不盲目重发。[断言状态恢复](../api/README.zh.md#断言状态恢复)另有交接期限。
+
+### 本站怎样确认一次写入
 
 例如，用户提交讨论回复时，API 校验权限，按话题条件更新 MongoDB，命中并写成后返回 201。换副本或重启后仍可从同一文档读回。一次性代理断言另有跨副本判重需求，ReplayGuard 按签发方、受众、服务和断言编号在默认 MongoDB 中领取唯一记录，得到多数派日志确认后才接受。两条路径都可以在模板默认配置上验收。[讨论读写](../api/src/discussions.rs) · [断言重放保护](../api/src/replay.rs)
 
@@ -66,7 +88,7 @@ API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，�
 
 只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
 
-分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](../app-runtime/examples/periodic.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](../app-runtime/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
+分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_board.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
 
 ### ReplayGuard
 
