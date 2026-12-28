@@ -280,9 +280,18 @@ pub async fn authorize(
     };
     let mut configured = nyxid_client::NyxId::builder(&provider.issuer)
         .issuers([provider.issuer.clone()])
-        .endpoint(nyxid_client::Endpoint::Authorization, provider.authorization_endpoint.as_str())
-        .endpoint(nyxid_client::Endpoint::Token, provider.token_endpoint.as_str())
-        .endpoint(nyxid_client::Endpoint::PublicKeys, provider.jwks_uri.as_str())
+        .endpoint(
+            nyxid_client::Endpoint::Authorization,
+            provider.authorization_endpoint.as_str(),
+        )
+        .endpoint(
+            nyxid_client::Endpoint::Token,
+            provider.token_endpoint.as_str(),
+        )
+        .endpoint(
+            nyxid_client::Endpoint::PublicKeys,
+            provider.jwks_uri.as_str(),
+        )
         .transport(identity::Transport(a.http.clone()));
     if let Some(endpoint) = &provider.introspection_endpoint {
         configured = configured.endpoint(nyxid_client::Endpoint::Introspection, endpoint);
@@ -301,7 +310,12 @@ pub async fn authorize(
         verifier: String,
     }
     let memory = serde_json::to_value(&sign_in.memory).and_then(serde_json::from_value::<Memory>);
-    let Ok(Memory { state, nonce, verifier }) = memory else {
+    let Ok(Memory {
+        state,
+        nonce,
+        verifier,
+    }) = memory
+    else {
         return unavailable();
     };
     let mut r = redirect(sign_in.address.as_str());

@@ -52,13 +52,17 @@ pub async fn start(
 }
 
 // verus-boundary 10f9bc6b463ce58f69056d67003db050ed2cfa6c4cf4c766bee8962c6cf07eb3 Converts typed management replies and applies org_reply to refused HTTP statuses without exposing provider bodies.
-fn provider_reply<T>(reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>) -> Result<T> {
+fn provider_reply<T>(
+    reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
+) -> Result<T> {
     match reply {
         Ok(reply) => Ok(reply.body),
-        Err(nyxid_api::Error::Http(refusal)) => match policy::org_reply(refusal.status.as_u16(), false) {
-            policy::OrgReply::SignIn => Err(LOGIN),
-            _ => Err(UNAVAILABLE),
-        },
+        Err(nyxid_api::Error::Http(refusal)) => {
+            match policy::org_reply(refusal.status.as_u16(), false) {
+                policy::OrgReply::SignIn => Err(LOGIN),
+                _ => Err(UNAVAILABLE),
+            }
+        }
         Err(_) => Err(UNAVAILABLE),
     }
 }
@@ -133,10 +137,12 @@ pub(super) async fn destination(
         return Err(UNAVAILABLE);
     }
     let link = provider_reply(
-        client.create_catalog_link(&nyxid_api::CreateConnectLinkRequest {
-            service_slug: slug.to_owned(),
-            ..Default::default()
-        }).await,
+        client
+            .create_catalog_link(&nyxid_api::CreateConnectLinkRequest {
+                service_slug: slug.to_owned(),
+                ..Default::default()
+            })
+            .await,
     )?;
     let url = endpoint(link.connect_url.expose(), false).map_err(|_| UNAVAILABLE)?;
     let secret = url

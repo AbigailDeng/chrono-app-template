@@ -205,7 +205,8 @@ impl Keys {
         token: &str,
         proxy: bool,
     ) -> Result<Value> {
-        self.verified_claims(http, uri, issuer, audience, token, proxy, None).await
+        self.verified_claims(http, uri, issuer, audience, token, proxy, None)
+            .await
     }
 
     // verus-boundary e51821dea564c1a4a93a846a94071e52d06c3466864872e8639c9c3242e29a8a Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
@@ -217,7 +218,16 @@ impl Keys {
         expected: &nyxid_client::Expected<'_>,
     ) -> Result<Value> {
         let issuer = expected.issuers.first().ok_or(BAD)?;
-        self.verified_claims(http, uri, issuer, expected.client_id, token, false, Some(expected)).await
+        self.verified_claims(
+            http,
+            uri,
+            issuer,
+            expected.client_id,
+            token,
+            false,
+            Some(expected),
+        )
+        .await
     }
 
     // verus-boundary 305bc9e77e7e6b29932cb297e0af02686aea59ea38d7e3fd4e05fde6bf469744 Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; verifies representable ID tokens through NyxID before decoding the identical payload, and uses the original verifier only for other token kinds or legacy ID headers.
@@ -263,10 +273,13 @@ impl Keys {
         if matching.next().is_some() {
             return Err(BAD);
         }
-        if let Some(expected) = expected.filter(|_| {
-            kid.is_some() && header.typ.as_deref().is_none_or(|kind| kind == "JWT")
-        }) {
-            let document = serde_json::to_vec(&JwkSet { keys: vec![selected.clone()] }).map_err(|_| BAD)?;
+        if let Some(expected) = expected
+            .filter(|_| kid.is_some() && header.typ.as_deref().is_none_or(|kind| kind == "JWT"))
+        {
+            let document = serde_json::to_vec(&JwkSet {
+                keys: vec![selected.clone()],
+            })
+            .map_err(|_| BAD)?;
             let keys = nyxid_client::Jwks::from_json(&document).ok_or(BAD)?;
             nyxid_client::verify_id_token(token, &keys, expected).map_err(|_| BAD)?;
             use base64::Engine;
