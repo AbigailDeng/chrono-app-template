@@ -8,15 +8,15 @@
 
 ## 业务设计从默认部署开始
 
-**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。跨副本提交、并发读取、异步收件和外部流程按[六种业务取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.zh-CN.md)选择。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
 
 ### 登录时怎样取得验签公钥
 
-[登录回调](../api/src/auth.rs)和 [NyxID 代理请求](../api/src/identity.rs)都要验签。看 `Keys::claims` 怎样取得公钥，再看 `key_set` 传给 `OnDemandRefresh` 的[刷新条件](../api/src/auth_policy.rs)。同一实例只发起一次并发回源。刷新进行时，其他请求仍能用有效密钥。
+[浏览器登录](../api/src/auth.rs#L355-L365)和 [NyxID 代理请求](../api/src/identity.rs#L296-L315)各自维护公钥缓存，都调用 [`Keys::claims`](../api/src/identity.rs#L140-L192) 验签。`key_set` 把[刷新条件](../api/src/auth_policy.rs#L131-L152)交给 `OnDemandRefresh`。每个缓存同时只发起一次回源。刷新进行时，其他请求仍能用有效密钥。
 
-如果令牌指定了陌生的密钥编号，缓存满 5 秒就需要刷新。已知密钥的缓存满 300 秒也要刷新。此时回源失败会返回 503，不能再用旧值。对照[过期、取消和重试测试](../api/src/identity.rs)可以看到，刚过 299.999 秒仍能读取，再过 1 毫秒就必须重新获取。
+陌生的密钥编号会在缓存满 5 秒时触发刷新。已知密钥的缓存满 300 秒也要刷新。如果公钥服务不可用，代理请求会收到 503，[登录回调](../api/src/auth.rs#L425-L448)会重定向到登录失败页。两条路径都拒绝过期公钥。[边界测试](../api/src/identity.rs#L415-L470)验证第 299.999 秒还能读取，过 1 毫秒就必须刷新，失败或取消后需等 5 秒才能重试。
 
-这个页面显示的在线连接数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护。这里没有运行教学看板或发货程序。
+这个页面的在线人数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护同一个副本内的连接数。本站没有启动演示看板或发货程序。
 
 ### 试用其他运行方式
 

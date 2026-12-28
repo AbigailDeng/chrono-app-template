@@ -8,15 +8,15 @@ Follow requests through the web app and API, then choose how your own app acknow
 
 ## Designing for the default deployment
 
-**New apps use Summer, MongoDB and Redis.** Compose runs both stores locally. Managed creation needs a Redis grant, capacity and a ready instance. Existing installations keep their bindings and can continue with MongoDB alone. Choose a [runtime contract](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.md) based on the result the caller needs. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
+**New apps use Summer, MongoDB and Redis.** Compose runs both stores locally. Managed creation needs a Redis grant, capacity and a ready instance. Existing installations keep their bindings and can continue with MongoDB alone. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
 
 ### How sign-in obtains a verification key
 
-The [sign-in callback](../api/src/auth.rs) and [NyxID proxy requests](../api/src/identity.rs) both verify signatures. Follow `Keys::claims` to `key_set`, which passes the [refresh policy](../api/src/auth_policy.rs) to `OnDemandRefresh`. Each instance allows one fetch at a time. Other requests can still use valid keys during a refresh.
+[Browser sign-in](../api/src/auth.rs#L355-L365) and [NyxID proxy requests](../api/src/identity.rs#L296-L315) each keep their own key cache. Both call [`Keys::claims`](../api/src/identity.rs#L140-L192) to verify signatures. Its `key_set` method passes the [refresh policy](../api/src/auth_policy.rs#L131-L152) to `OnDemandRefresh`. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh.
 
-An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If that fetch fails, the request returns 503 and the expired key stays unusable. The [expiry, cancellation and retry tests](../api/src/identity.rs) show a successful read at 299.999 seconds and a required refresh one millisecond later.
+An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If the key service is unavailable, the proxy request receives 503 and the [sign-in callback](../api/src/auth.rs#L425-L448) redirects to a failed sign-in page. Both paths reject expired keys. The [boundary tests](../api/src/identity.rs#L415-L470) show a successful read at 299.999 seconds, a required refresh one millisecond later and a five-second cooldown after failure or cancellation.
 
-The connection count on this page comes from the [WebSocket client](../web/src/connectionStream.ts) at `/api/v1/live/connections`. [Presence](../api/src/presence.rs) maintains the count. The site starts neither the teaching board nor the shipping application.
+The [WebSocket client](../web/src/connectionStream.ts) on this page connects to `/api/v1/live/connections`. [Presence](../api/src/presence.rs) counts connections on that replica. The site runs neither the board nor the shipping program.
 
 ### Trying other runtime features
 

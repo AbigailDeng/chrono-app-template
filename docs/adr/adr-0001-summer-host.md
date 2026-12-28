@@ -25,7 +25,7 @@ An application author can retrieve a component after Summer's `build()` even whe
 | Explicit invocation after `build()` | One start and finish, released by the caller |
 | Plugin and `run()` | Scheduler dispatch, one start and finish, then the hook |
 
-Both [API](../../api/Cargo.lock) and [example](https://github.com/ChronoAIProject/chrono-app-template/blob/bd8f27bdfef38fc81baa678c20f1c5efb10115e0/app-runtime/Cargo.lock) locks at [the decision baseline](https://github.com/ChronoAIProject/chrono-app-template/tree/bd8f27bdfef38fc81baa678c20f1c5efb10115e0) resolve Summer 0.7.2, summer-web 0.7.3, Axum 0.8.9, Tokio 1.54.1, Kameo 0.22.2, MongoDB 3.10.2, Redis 1.8.3 and chrono-kameo-es 0.7.0. The baseline used chrono-app-runtime 0.1.0. Consult the API lock for the active revision and use the examples from that library commit. Plugin behavior below refers to published crates.
+Both [API](https://github.com/ChronoAIProject/chrono-app-template/blob/bd8f27bdfef38fc81baa678c20f1c5efb10115e0/api/Cargo.lock) and [example](https://github.com/ChronoAIProject/chrono-app-template/blob/bd8f27bdfef38fc81baa678c20f1c5efb10115e0/app-runtime/Cargo.lock) locks at [the decision baseline](https://github.com/ChronoAIProject/chrono-app-template/tree/bd8f27bdfef38fc81baa678c20f1c5efb10115e0) resolve Summer 0.7.2, summer-web 0.7.3, Axum 0.8.9, Tokio 1.54.1, Kameo 0.22.2, MongoDB 3.10.2, Redis 1.8.3 and chrono-kameo-es 0.7.0. The baseline used chrono-app-runtime 0.1.0. Consult the [current API lock](../../api/Cargo.lock) for the active revision and use the examples from that library commit. Plugin behavior below refers to published crates.
 
 ## Decision
 

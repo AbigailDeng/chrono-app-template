@@ -13,7 +13,7 @@
 
 ## 既有场景 01–21
 
-对应[最初的触发与恢复条件](https://github.com/ChronoAIProject/chrono-app-template/issues/282#issuecomment-8120678263)和[逐行实测范围](https://github.com/ChronoAIProject/chrono-app-template/issues/309#issuecomment-8131028648)。已运行的历史证据只适用于当时列出的输入。本次重验 03–06、08 的预订分支、10 的配额分支、11–17 的示例与存储行为。01、02 复核同版回源行为，07、09、18–21 沿用未改动的宿主实现和原验收范围。真实文件授权、外部提供方和具体浏览器部署均需另验。
+对应[最初的触发与恢复条件](https://github.com/ChronoAIProject/chrono-app-template/issues/282#issuecomment-8120678263)和[逐行实测范围](https://github.com/ChronoAIProject/chrono-app-template/issues/309#issuecomment-8131028648)。已运行的历史证据只适用于当时列出的输入。当时的实测覆盖 03–06、08 的预订分支、10 的配额分支、11–17 的示例与存储行为。01、02 复核同版回源行为，07、09、18–21 沿用未改动的宿主实现和原验收范围。真实文件授权、外部提供方和具体浏览器部署均需另验。
 
 | 编号和需求 | 谁决定成功，必须接受什么 | 断点和验收 |
 |---|---|---|

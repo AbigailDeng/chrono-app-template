@@ -21,24 +21,17 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 - [最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/latest.zh.md)用写端条件防止旧结果覆盖。单进程每用户上限不能推导全局限额。
 - [窗口榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/window.zh.md)允许重复计算，通过同一文档的持有代次与截止时间控制正式发布。
 
-## 从业务承诺定位调用
+## 从站点正在运行的代码开始
 
-先看[站点的业务路径](../../../docs/architecture.zh.md#business-design)与下文的框架接入位置。需要协调时依次检查外部步骤、独占提交、可重建的最新值、逐笔命令。同一需求有多个回执时逐步选择。例如定时生成共享榜单，本机生成快照和全站发布是两项结果。
+先核对[业务路径](../../../docs/architecture.zh.md#business-design)和[API 清单](../../../api/Cargo.toml)。选择版本时，要求 `chrono-app-runtime` 的 `rev` 与 [Cargo.lock](../../../api/Cargo.lock) 中同名包的 Git 来源及提交一致。使用该提交的[库指南](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/README.zh-CN.md)查类型、特性、返回值和故障处理。下面三条路径可直接从本站核实。
 
-| 调用方的要求 | 打开的真实代码 |
+| 站点行为 | 调用与验收 |
 | --- | --- |
-| 外部步骤中断后要查证再继续 | [RecoverableWorkflow 的 `recover`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/recoverable_workflow.rs) 选择 `PauseUntilReconciled`。在 [发货程序](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_jobs.rs)的 `lookup` 中核对原凭据。 |
-| 重新领取后必须拒绝旧持有者提交 | [ExclusiveJob 的 `publish`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/exclusive_job.rs) 选择 `PauseWritesOnLostOwnership`。到期或失联时停止旧写。持有期限有硬上限时禁止续期，接管期间可能重复计算。 |
-| 按访问合并回源，过期公钥不得放行 | [API 的 `Keys::new` 和 `key_set`](../../../api/src/identity.rs) 给 OnDemandRefresh 传 `RejectExpired`。[可重建读示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/refresh.rs) 另演示业务允许的 `ServeLastSuccessUpTo`。 |
-| 无人访问仍按窗口更新，只需最近完整值 | [PeriodicSnapshot 的 `mount` 和 `current`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_board.rs) 选 `SkipIntermediateWithin` 和 `Audience::Always`，由 Summer 注册，首次 GET 前已发布。区分本机发布时间、源数据采集年龄和客户端展示期限。 |
-| 返回时预订已提交 | [DurableCommand 的 `save`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/durable_command.rs) 选 `WaitForCommitOrReportUnknown`，确认后返回提交版本。 |
-| 允许先受理预订、稍后查询 | [QueuedCommand 的 `main`](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/queued_command.rs) 选 `AcceptRedeliveryAndDelayedVisibility`，先给消息 ID。与同步命令用同一预约输入，核对受理和提交的时点。 |
+| 登录与代理验签 | [Keys](../../../api/src/identity.rs) 使用 `OnDemandRefresh` 的 `RejectExpired`。[已知密钥缓存满 300 秒](../../../api/src/auth_policy.rs)就必须刷新。复验过期时拒绝旧值、慢刷新时仍能用有效值。 |
+| 在线人数 | [WebSocket](../../../web/src/connectionStream.ts) 请求 `/api/v1/live/connections`。[Presence](../../../api/src/presence.rs) 按副本返回当前连接数，重连取新快照。 |
+| 编辑权限与讨论 | [Policy::save](../../../api/src/permissions.rs) 按组织和预期版本更新，并发编辑同一版本只能成功一次。[讨论](../../../api/src/discussions.rs) 按可见性保护写入，同一可见性下的编辑仍可能都成功。 |
 
-从 [API 清单](../../../api/Cargo.toml) 读取 `chrono-app-runtime` 的 `rev`，核对 [Cargo.lock](../../../api/Cargo.lock) 中同名包的来源与提交。使用该提交的[库入口](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/src/lib.rs)和示例。模板站在 [Keys::claims](../../../api/src/identity.rs) 使用默认按需刷新，过期策略在 [auth_policy.rs](../../../api/src/auth_policy.rs)。页面的[在线人数](../../../web/src/connectionStream.ts)由站点的 Presence 维护。只为真实业务启用可选功能。
-
-库仓的六个正例分别说明取舍和回执，故障和容量演练独立存放。研究常驻任务时看同版库仓的 [Summer 看板](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_board.rs)和[异步发货标签](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/examples/summer_jobs.rs)。看板在第一次 HTTP 请求前就发布结果。发货标签通过组件共享依赖，202 只代表队列已受理，打印结果要另查，确认丢失时先查原凭据。不要把库内的故障注入或压力工具复制到业务 API。
-
-实际运行按[示例说明](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/summer.zh.md)准备隔离服务。逐笔保留的事件不能用只发布最新值的快照代替。把声明与实测分开，验收同时核对提交次数、最终版本和可读时间。
+只有应用确实需要新行为时才接入可选能力。要复现无人访问时的定时更新、异步受理或中断后的原凭据查证，按同版[独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/summer.zh.md)准备隔离服务。不要把演示路由、故障注入或压力工具接入站点。
 
 ### 需要常驻工作时
 
