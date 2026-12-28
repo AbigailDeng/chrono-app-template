@@ -75,7 +75,7 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref :current: --answers
 
 在 `.chrono-harness/FILEMAP.json` 将生产源码绑定到证明根及其测试计划，在 `.chrono-harness/projects.json` 登记带 `--no-cheating` 和 `--no-external-by-default` 的 Verus 操作，并在该生产项目或脚本的测试计划中调度它。已有证明根覆盖该函数时可复用同一操作。对已提交的候选运行 `mise exec -- chrono-harness check`。交付时给出变更的生产函数、它保证的业务结果、对应的操作及实际通过的验证结果。
 
-公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/e20e5fb82810cab7970ae66d48b8de113fab90a6) 在独立仓库维护源码、测试、编译失败反例，以及按需刷新、定时快照、命令、流程和 Summer 生命周期五项严格 Verus 验证。库仓维护[两套 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/e20e5fb82810cab7970ae66d48b8de113fab90a6/summer.zh.md)和三组组合演练。模板验证[实际调用](../api/src/identity.rs)、共享连接和关停。升级时依据 [API 锁文件](../api/Cargo.lock) 核对库仓正式版提交及其验证结果，按[本地实验说明](../docs/reliability-lab.zh.md)复验同版发货程序。
+公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/428ab230f2f38adccd2f047bfa49183dd2eaaad4) 在独立仓库维护源码、测试、编译失败反例，以及按需刷新、定时快照、命令、流程和 Summer 生命周期五项严格 Verus 验证。库仓维护[两套 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/428ab230f2f38adccd2f047bfa49183dd2eaaad4/summer.zh.md)和三组组合演练。模板验证[实际调用](../api/src/identity.rs)、共享连接和关停。升级时依据 [API 锁文件](../api/Cargo.lock) 核对库仓正式版提交及其验证结果，按[本地实验说明](../docs/reliability-lab.zh.md)复验同版发货程序。
 
 [实验发压工具](../docs/reliability-lab.zh.md)使用 `lab-load` 作用域。实验脚本的命令边界用 `mise run app-dev lab-selftest` 离线验证。真实服务的写入只在独立实验环境运行。
 
