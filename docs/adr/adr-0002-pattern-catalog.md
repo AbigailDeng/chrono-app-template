@@ -6,7 +6,7 @@
 
 同一个用户最多跑两个任务。两个副本各给两个许可，就可能同时跑四个。只看到“有信号量”会让接入者作出错误的全局保证。又如，MongoDB 已经保存一笔预订，不代表另一个存储里的通知也已提交。
 
-采用一个[场景入口](../scenarios/README.md)，让开发者或 AI 按每个结果选方案，再从[模式](../patterns/README.md)和[反例](../anti-patterns/README.md)核对成立条件。已有的[六种调用表](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md)是参数与取舍的权威说明。每个业务效果只由控制它的写端确认。
+采用一个[场景入口](../scenarios/README.md)，让开发者或 AI 按每个结果选方案，再从[模式](../patterns/README.md)和[反例](../anti-patterns/README.md)核对成立条件。已有的[六种调用表](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md)是参数与取舍的权威说明。每个业务效果只由控制它的写端确认。
 
 ```text
 给接入者的导航
@@ -43,14 +43,14 @@
 | 范例 | 输入和责任 | 失败、替代与证据 |
 |---|---|---|
 | 同版权限编辑 | 直接。授权组织和期望版本交给 [Policy::save](../../api/src/permissions.rs) 的同一条件写，接受冲突 | 两人改同版只一人成功。重复时需要取回原成功版本则改为绑定请求历史 |
-| 稍后查询预订 | 库和组合。[入队](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/queued_command.rs)按业务键给消息号，消费者提交才有版本。接受重投和可见延迟 | 断开后查原键和待确认列表。必须马上确认名额时选[同步提交](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/durable_command.rs) |
+| 稍后查询预订 | 库和组合。[入队](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/queued_command.rs)按业务键给消息号，消费者提交才有版本。接受重投和可见延迟 | 断开后查原键和待确认列表。必须马上确认名额时选[同步提交](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/durable_command.rs) |
 | 写订单后必发消息 | 设计。若业务变化与待发事实不能共同提交、也无完整可扫描日志，则该要求当前不可兑现 | 数据库提交后、发送前断电就会漏发。要求可靠就补原子边界及恢复协议，否则只承诺可漏提示 |
 
 **依据强度单独判断。** 来源说明给出上游约定，锁与源码证明选中了哪些实现，Verus 后置条件只证明受检函数在前提内的结果，运行回执只覆盖相同输入与外部条件。采用须有真实调用者。未测的接口、环境和容量写未知。一次授权检查不能证明过期后仍可交付数据。
 
 ## 固定版本与复用决定
 
-在[基线 API 锁](https://github.com/ChronoAIProject/chrono-app-template/blob/323ee77efe43cbf41266a08a245b420c92e8c952/api/Cargo.lock#L519-L529)和[示例锁](https://github.com/ChronoAIProject/chrono-app-template/blob/323ee77efe43cbf41266a08a245b420c92e8c952/app-runtime/Cargo.lock#L403-L420)核过运行库 [0.1.1](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md) 和事件库 [0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md)。使用时以[当前 API 锁](../../api/Cargo.lock)与[同版库锁](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/Cargo.lock)为准。若提交发生变化，重新查下表的分派、特性和故障判据。
+在[基线 API 锁](https://github.com/ChronoAIProject/chrono-app-template/blob/323ee77efe43cbf41266a08a245b420c92e8c952/api/Cargo.lock#L519-L529)和[示例锁](https://github.com/ChronoAIProject/chrono-app-template/blob/323ee77efe43cbf41266a08a245b420c92e8c952/app-runtime/Cargo.lock#L403-L420)核过运行库 [0.1.1](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md) 和事件库 [0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md)。使用时以[当前 API 锁](../../api/Cargo.lock)与[同版库锁](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/Cargo.lock)为准。若提交发生变化，重新查下表的分派、特性和故障判据。
 
 | 上游演练 | 能复用的结论 | 缺失前提或范围 |
 |---|---|---|

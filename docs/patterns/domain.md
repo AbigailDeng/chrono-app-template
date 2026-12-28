@@ -17,16 +17,16 @@
 | 模式 | 选用依据和实现 | 代价、边界或反例 |
 |---|---|---|
 | Hexagonal Architecture | 设计 · 当同一规则需要独立于 HTTP、外部协议和存储执行，先确定业务输入与输出 | 隔离有维护成本。只有一项条件写且接口稳定时保留直接入口 |
-| Ports and Adapters | 与上一项共用架构主张。组合 · [流程的 send 和 probe](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/src/workflow.rs)定义需要的操作，[打印与查证](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/summer_jobs.rs#L242-L289)提供适配 | 测试提供方可查不代表真实设备可查。换提供方要复验原键与期限 |
+| Ports and Adapters | 与上一项共用架构主张。组合 · [流程的 send 和 probe](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/src/workflow.rs)定义需要的操作，[打印与查证](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/summer_jobs.rs#L242-L289)提供适配 | 测试提供方可查不代表真实设备可查。换提供方要复验原键与期限 |
 | Dependency Injection | 直接 · [Summer builder](../../api/src/main.rs)共享已配置实例，宿主绑定端口、显式启动和停止 | 同类型不同用途用不同类型标识。组件已能取得仍不能证明工作已启动，[生命周期测试](../../api/tests/summer_host.rs)分开观察 |
 | Repository | 设计 · 按聚合定义读取和保存边界，仅在需要隐藏真实持久化差异时提取 | [Store](../../api/src/store.rs)准备连接与索引，不能自动提供领域仓储。只有原子替换时直接保留写端谓词 |
 | Unit of Work | 设计 · 多项修改必须一起提交时明确同一事务的参与对象和失败处理 | 远端提交不能被本地事务回滚。跨聚合没有共同提交又不许中间态时拒绝，否则[分步查证](consistency.md) |
-| Aggregate | 库 · [预订历史](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/support/ledger.rs)按租户与业务流判断预订、撤销和重复输入，维护一个版本序列 | 不变量过大导致热点。另一聚合的名额不自动受此流保护 |
+| Aggregate | 库 · [预订历史](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/support/ledger.rs)按租户与业务流判断预订、撤销和重复输入，维护一个版本序列 | 不变量过大导致热点。另一聚合的名额不自动受此流保护 |
 | Domain Event | 组合 · 聚合接受的事实写入日志，读取模型可据此补建。通知只提示有新版本 | 重放必须纯计算。观测日志不替代事件，丢通知不能推断事件不存在 |
-| Application Service | 组合 · [发货受理](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/summer_jobs.rs#L150-L199)协调登记、受理和响应，消费者另查效果 | 只适用于回环示例，真实应用另验身份。HTTP 受理不能直接填入打印完成时间 |
+| Application Service | 组合 · [发货受理](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/summer_jobs.rs#L150-L199)协调登记、受理和响应，消费者另查效果 | 只适用于回环示例，真实应用另验身份。HTTP 受理不能直接填入打印完成时间 |
 | Specification | 直接 · [权限判断](../../api/src/permissions/decision.rs)表达主体、范围与条件等可核对谓词 | 判断和写入之间可能变更。若要求仅一次成功，在写端再次比较版本 |
 | Strategy | 库 · 调用者选 `RejectExpired` 或 `ServeLastSuccessUpTo`，由业务说明可否降级 | 枚举能约束参数形状，无法证明选的时间值符合授权期限 |
-| State Machine | 库 · [admit 与 resolve](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/src/workflow_policy.rs)约束 Ready、Unknown、Completed 和 Exhausted 的动作 | Unknown 先查证。终态停止发送。尚有重试预算也不能无凭据重发 |
+| State Machine | 库 · [admit 与 resolve](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/src/workflow_policy.rs)约束 Ready、Unknown、Completed 和 Exhausted 的动作 | Unknown 先查证。终态停止发送。尚有重试预算也不能无凭据重发 |
 | Anti-Corruption Layer | 设计 · 外部语义与领域不同时，在边界转换单位、状态和错误。参考[断言迁移桥接](../../api/src/replay_bridge.rs)的协议隔离范围 | 缺金额单位或新终态时拒绝记账，保留受保护原件。若只是结构变化且语义确定，按版本适配后沿用原判断 |
 
 ## 哪些错误在哪一层发现

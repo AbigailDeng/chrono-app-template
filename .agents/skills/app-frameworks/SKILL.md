@@ -5,7 +5,7 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 
 # 在模板中接入应用功能
 
-先问自己**调用方拿到成功时，哪件事必须已经发生**。从宿主 SPEC 和用户要求中确定触发时机、业务键与授权范围、允许的等待与陈旧上限、能否合并或重复、失联时能否停写。按[唯一选型表、运行方式与恢复条件](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md)逐个判断可观察的结果。
+先问自己**调用方拿到成功时，哪件事必须已经发生**。从宿主 SPEC 和用户要求中确定触发时机、业务键与授权范围、允许的等待与陈旧上限、能否合并或重复、失联时能否停写。按[唯一选型表、运行方式与恢复条件](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md)逐个判断可观察的结果。
 
 - 条件齐全，先用一句话说明保证、代价和需求依据。随后列出方案、必保结果、接受的代价、排除最接近方案的理由、故障动作、实现入口、验收反例。在真实调用或注册处传入相应 Rust 枚举和边界值，不能从连接配置推断。
 - 只说“用 Redis 尽快处理预订”时，只追问“返回时必须已预订成功，还是允许先给受理凭据、稍后查询结果？”条件已经明确就直接选。缺少决定性条件时先不生成调用，也不代填时限。
@@ -17,13 +17,13 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 
 遇到多个承诺，分别列出上面的七项决定，并假设进程在两个回执之间退出。逐项定位原键、权威记录、恢复者和不能盲目执行的动作。三个可运行的组合都使用隔离的测试输入。
 
-- [同一笔预订](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/booking.zh.md)区分消息 ID、提交版本和最低版本读取。
-- [最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/latest.zh.md)用写端条件防止旧结果覆盖。单进程每用户上限不能推导全局限额。
-- [窗口榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/window.zh.md)允许重复计算，通过同一文档的持有代次与截止时间控制正式发布。
+- [同一笔预订](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/booking.zh.md)区分消息 ID、提交版本和最低版本读取。
+- [最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/latest.zh.md)用写端条件防止旧结果覆盖。单进程每用户上限不能推导全局限额。
+- [窗口榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/window.zh.md)允许重复计算，通过同一文档的持有代次与截止时间控制正式发布。
 
 ## 从站点正在运行的代码开始
 
-先核对[业务路径](../../../docs/architecture.zh.md#business-design)和[API 清单](../../../api/Cargo.toml)。选择版本时，要求 `chrono-app-runtime` 的 `rev` 与 [Cargo.lock](../../../api/Cargo.lock) 中同名包的 Git 来源及提交一致。使用该提交的[库指南](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md)查类型、特性、返回值和故障处理。下面三条路径可直接从本站核实。
+先核对[业务路径](../../../docs/architecture.zh.md#business-design)和[API 清单](../../../api/Cargo.toml)。选择版本时，要求 `chrono-app-runtime` 的 `rev` 与 [Cargo.lock](../../../api/Cargo.lock) 中同名包的 Git 来源及提交一致。使用该提交的[库指南](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md)查类型、特性、返回值和故障处理。下面三条路径可直接从本站核实。
 
 | 站点行为 | 调用与验收 |
 | --- | --- |
@@ -31,13 +31,13 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 | 在线人数 | [WebSocket](../../../web/src/connectionStream.ts) 请求 `/api/v1/live/connections`。[Presence](../../../api/src/presence.rs) 按副本返回当前连接数，重连取新快照。 |
 | 编辑权限与讨论 | [Policy::save](../../../api/src/permissions.rs) 按组织和预期版本更新，并发编辑同一版本只能成功一次。[讨论](../../../api/src/discussions.rs) 按可见性保护写入，同一可见性下的编辑仍可能都成功。 |
 
-只有应用确实需要新行为时才接入可选能力。要复现无人访问时的定时更新、异步受理或中断后的原凭据查证，按同版[独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/summer.zh.md)准备隔离服务。不要把演示路由、故障注入或压力工具接入站点。
+只有应用确实需要新行为时才接入可选能力。要复现无人访问时的定时更新、异步受理或中断后的原凭据查证，按同版[独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/summer.zh.md)准备隔离服务。不要把演示路由、故障注入或压力工具接入站点。
 
 ### 需要常驻工作时
 
-1. 先看[与应用同版的六个最小调用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md)。普通条件写、验签回源和现有 Presence 沿用各自直接入口。常驻任务才启用 `summer` 和所选特性。按[宿主决定](../../../docs/adr/adr-0001-summer-host.md)区分日历触发、每副本加载、持有者发布。
-2. 按[装配和停止示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/README.zh-CN.md#在-summer-中管理常驻任务)声明具名回调和业务取舍。不同用途的同类型组件用新类型区分。由 `RuntimePlugin` 登记，`build` 后显式 `Running::start`。工作函数用真实依赖和首个结果判定就绪。浏览器、测试端和全局 App 都不负责启动。
-3. 按[共享宿主](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/support/host.rs)同时处理故障和停止，在接收请求前核实就绪。快照自行计时，消费交给 `RedisStream::consume`。只在持久成功或已记录最终拒绝后确认。用[独立驱动](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/tests/shipping/recovery.rs)复现结果未知、接管和排空，留意测试与生产入口的配置差异。
+1. 先看[与应用同版的六个最小调用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md)。普通条件写、验签回源和现有 Presence 沿用各自直接入口。常驻任务才启用 `summer` 和所选特性。按[宿主决定](../../../docs/adr/adr-0001-summer-host.md)区分日历触发、每副本加载、持有者发布。
+2. 按[装配和停止示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/README.zh-CN.md#在-summer-中管理常驻任务)声明具名回调和业务取舍。不同用途的同类型组件用新类型区分。由 `RuntimePlugin` 登记，`build` 后显式 `Running::start`。工作函数用真实依赖和首个结果判定就绪。浏览器、测试端和全局 App 都不负责启动。
+3. 按[共享宿主](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/support/host.rs)同时处理故障和停止，在接收请求前核实就绪。快照自行计时，消费交给 `RedisStream::consume`。只在持久成功或已记录最终拒绝后确认。用[独立驱动](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/tests/shipping/recovery.rs)复现结果未知、接管和排空，留意测试与生产入口的配置差异。
 
 ## 新建与更新
 
@@ -55,7 +55,7 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 
 ## 逐项分析 chrono-kameo-es 的 DEMO
 
-从宿主 [API 锁文件](../../../api/Cargo.lock) 核对来源。同版[库锁文件](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/Cargo.lock)与站点所用的 `chrono-kameo-es` 均指向 v0.7.0 的 `9102cd16f0f6a793662aabfd758453daec76dc47`。旧应用按自己的锁和既有绑定核对，不能直接套用新版消息协议。前端另查 `web/package-lock.json`。
+从宿主 [API 锁文件](../../../api/Cargo.lock) 核对来源。同版[库锁文件](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/Cargo.lock)与站点所用的 `chrono-kameo-es` 均指向 v0.7.0 的 `9102cd16f0f6a793662aabfd758453daec76dc47`。旧应用按自己的锁和既有绑定核对，不能直接套用新版消息协议。前端另查 `web/package-lock.json`。
 
 在依赖仓的固定提交按[运行条件和场景白名单](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md)复现。无参 `cargo run --locked --example order` 无需数据库。`cargo run --locked --example order_cluster -- tournament` 需要带专用库名的 `MONGODB_URI`，`realtime` 还要提供 `REDIS_URL`。先查[订单分派](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/support/business_policy.rs)和[集群子命令](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order_cluster.rs)，再沿对应入口读到以下结果。
 
@@ -76,7 +76,7 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 - [API 主入口](../../../api/src/main.rs) 通过 Summer 的 `add_component` 登记共享实例，在现有 Axum 路由核对身份、HTTP 状态和 OpenAPI。复用 [MongoDB 连接与索引初始化](../../../api/src/store.rs)。[讨论](../../../api/src/discussions.rs)按已读可见性保护写入。同版编辑只允许一次成功时看[权限的 `Policy::save`](../../../api/src/permissions.rs)。一次性领取看 [ReplayGuard](../../../api/src/replay.rs)，第二次领取必须拒绝。
 - 只需独立的版本化查询文档时，查[MongoCrud](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/crud.md)和[MongoProjection](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/projection.rs)。用最低版本读取、乱序更新和漏通知补建验证结果。固定版本缓存按权限域与版本隔离，按业务期限失效，核对冷读、热读和回源次数。
 - [在线连接](../../../api/src/presence.rs) 用 Kameo 和 Tokio `watch` 发布当前值，重连先读最新快照。页面可见性、跨标签协调和卸载取消由 [Web 客户端](../../../web/src/LiveConnections.tsx) 所在的前端处理。只需限制并发时用原生信号量与超时，阻塞计算隔离执行，取消时归还许可。指标与日志沿用宿主的关停期限。
-- 例如每十分钟更新本机榜单，参照[定时示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/examples/summer_board.rs)传入周期、允许的最大年龄、时钟与加载器。业务只要求有人订阅才更新时才选 `Audience::WhileSubscribed`。验收包括冷启动、时钟回拨、无人访问、慢加载、恢复与 `shutdown().await`。需要逐个核对变化对象时调用 `board.invalidate(Change::Key(key)).await`，收到确认只代表登记了变更。见[定时测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/9ad03277b69af94f60fa93eded86a7cc52942ecc/tests/periodic.rs)和[架构与数据](../../../docs/architecture.zh.md#business-design)。
+- 例如每十分钟更新本机榜单，参照[定时示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/examples/summer_board.rs)传入周期、允许的最大年龄、时钟与加载器。业务只要求有人订阅才更新时才选 `Audience::WhileSubscribed`。验收包括冷启动、时钟回拨、无人访问、慢加载、恢复与 `shutdown().await`。需要逐个核对变化对象时调用 `board.invalidate(Change::Key(key)).await`，收到确认只代表登记了变更。见[定时测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2f90b4ef5ab5ea9d28366a616bceea701174c73e/tests/periodic.rs)和[架构与数据](../../../docs/architecture.zh.md#business-design)。
 
 ## 把 SPEC 的判断落到生产代码
 
