@@ -137,3 +137,96 @@ done
 scenario=live
 wait_for_heartbeats
 printf 'Fresh node heartbeat checks passed.\n'
+
+# Keep the resolver offline. Simulate both the API declaration and the package
+# actually resolved by Cargo, including a checkout path with a space.
+. infra/local/lab/runtime.sh
+revision=0123456789abcdef0123456789abcdef01234567
+official="git+https://github.com/ChronoAIProject/chrono-app-runtime?rev=$revision"
+checkout='/mock/Cargo home/checkout'
+rustup() {
+    [ "$*" = 'run --install 1.97.0 cargo metadata --locked --format-version 1 --manifest-path api/Cargo.toml' ] || return 99
+    printf 'resolved graph\n'
+    return "$cargo_status"
+}
+jq() {
+    [ "$#" = 2 ] && [ "$1" = -er ] && [ -n "$2" ] || return 99
+    IFS= read -r graph && [ "$graph" = 'resolved graph' ] || return 99
+    printf '%s\n' "$declaration" "$package" "0.1.2" "$checkout/Cargo.toml"
+    if [ "$fault" = duplicate ]; then printf 'another dependency\n'; fi
+    return "$parse_status"
+}
+git() {
+    case "$*" in
+        "-C $checkout rev-parse --verify HEAD") printf '%s\n' "$head"; return "$git_status" ;;
+        "-C $checkout diff --quiet HEAD --") return "$diff_status" ;;
+        *) return 99 ;;
+    esac
+}
+for fault in valid foreign floating short nonhex drift duplicate wrong-head changed missing invalid timeout; do
+    declaration=$official package=$official#$revision head=$revision
+    cargo_status=0 parse_status=0 git_status=0 diff_status=0 expected=2
+    case "$fault" in
+        valid) expected=0 ;;
+        foreign) declaration="git+https://example.invalid/other?rev=$revision"; package=$declaration#$revision ;;
+        floating) declaration="git+https://github.com/ChronoAIProject/chrono-app-runtime?branch=dev"; package=$declaration#$revision ;;
+        short|nonhex)
+            if [ "$fault" = short ]; then head=0123456; else head=z${revision#?}; fi
+            declaration="${official%=*}=$head"; package=$declaration#$head ;;
+        drift) package=$official#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+        duplicate) ;;
+        wrong-head) head=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
+        changed) diff_status=1; expected=1 ;;
+        missing) git_status=128; expected=128 ;;
+        invalid) parse_status=4; expected=4 ;;
+        timeout) cargo_status=124; expected=124 ;;
+    esac
+    rc=0
+    manifest=$(runtime_manifest 2>/dev/null) || rc=$?
+    [ "$rc" = "$expected" ] || { printf '%s: expected %s, got %s\n' "$fault" "$expected" "$rc" >&2; exit 1; }
+    if [ "$rc" = 0 ]; then [ "$manifest" = "$checkout/Cargo.toml" ]; else [ -z "$manifest" ]; fi
+done
+printf 'Locked runtime source checks passed.\n'
+
+TEST_REDIS_NO_AOF_URL=foreign TEST_REDIS_DENIED_URL=foreign
+rustup() {
+    [ -z "${TEST_REDIS_NO_AOF_URL+x}${TEST_REDIS_DENIED_URL+x}" ] || return 98
+    [ "$7" = --manifest-path ] && [ "$8" = "$checkout/Cargo.toml" ] || return 99
+    [ "$*" = "run --install 1.97.0 cargo test --locked --manifest-path $checkout/Cargo.toml --target-dir .chrono-harness/state/lab-load/cargo --features commands,workflow,summer --example summer_jobs $arguments" ] || return 99
+    printf 'test output\n'
+    return "$cargo_status"
+}
+arguments=--no-run cargo_status=0
+[ "$(runtime_test "$checkout/Cargo.toml" --no-run)" = 'test output' ]
+arguments='-- --ignored --exact application_job_recovery --show-output'
+for cargo_status in 0 101 124; do
+    rc=0
+    output=$(runtime_test "$checkout/Cargo.toml" -- --ignored --exact application_job_recovery --show-output) || rc=$?
+    [ "$rc" = "$cargo_status" ] && [ "$output" = 'test output' ] || exit 1
+done
+printf 'Isolated shipping test command checks passed.\n'
+
+name=application_job_recovery
+one='test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 5 filtered out'
+zero='test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out'
+for fault in pass empty wrong ignored duplicate nonzero timeout; do
+    named="    $name" result=$one extra=$zero cargo_status=0 expected=1
+    case "$fault" in
+        pass) expected=0 ;;
+        empty) named=; result=$zero ;;
+        wrong) named="    ${name}_other" ;;
+        ignored) result='test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 5 filtered out' ;;
+        duplicate) extra=$one ;;
+        nonzero) cargo_status=101; expected=101 ;;
+        timeout) cargo_status=124; expected=124 ;;
+    esac
+    rc=0
+    contract_result "$cargo_status" "$name" >/dev/null <<EOF || rc=$?
+successes:
+$named
+$result
+$extra
+EOF
+    [ "$rc" = "$expected" ] || { printf '%s: expected %s, got %s\n' "$fault" "$expected" "$rc" >&2; exit 1; }
+done
+printf 'Exact contract result checks passed.\n'

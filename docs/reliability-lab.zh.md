@@ -83,6 +83,21 @@ LAB_RPS=16 LAB_SECONDS=60 mise run app-dev lab-soak
 
 **完整耐久验收**要清除这两个覆盖值，确保供电、磁盘和同一账号会话可持续使用，连续跑完默认 8 小时。检查每个负载窗口、会话更新、资源样本、最终对账和退出码。缩短、拼接或中断的运行单独记录。完整路线图还要求分别验证表中的存储、契约、故障和扩缩动作。
 
+## 只验证契约
+
+单独复验领取、签名、客户端共享和发货恢复时，只需启动专属集群。以下步骤使用[临时存储 Pod](../infra/local/lab/contracts.yaml)，无需部署站点、创建身份或建立负载会话。
+
+```sh
+mise run app-dev lab-selftest
+mise run app-dev lab-cluster
+mise run app-dev lab-contracts
+mise run app-dev lab-down
+```
+
+离线自检模拟 Git 来源错误、检出版本不符、超时、测试失败和筛选为空。集群实验使用实际的回环端口与存储。在命令打印的 `results/contracts.*` 目录核对 `revision`、`worktree`、`mongo`、`redis`、`authenticated`、`clients` 和 `summer_jobs` 五组 `.log` 与 `.exit`，以及清理后的总退出码 `exit`。失败时保留现场。
+
+在 `summer_jobs.log` 中沿发货单 42 的 HTTP 202 回执读到 `Unknown`，再核对恢复后的 `Completed` 和原打印凭据。中断时有 `interrupted pending=1`，接管后应有 `shipment=42 labels=1 pending=0`。检查两条 `ack=failed` 记录，运行中一条还应有 `read_failure=true`。最后核对 `backlog=32 effects=32 pending=0`。本地 Redis 主节点开启追加日志（AOF），没有副本。CI 另提供拒绝写入和未开启 AOF 的两个独立实例。
+
 ## 读懂结果
 
 用 `git rev-parse --path-format=absolute --git-common-dir` 定位 Git 公共目录。进入其下的 `chrono-app/reliability/`，以命令打印的本次目录为准。

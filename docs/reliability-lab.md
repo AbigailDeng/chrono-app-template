@@ -83,6 +83,21 @@ LAB_RPS=16 LAB_SECONDS=60 mise run app-dev lab-soak
 
 **Full endurance acceptance** requires clearing both overrides, keeping power, disk and the same account available, and completing the default eight hours continuously. Check every workload window, renewals, resource samples, final reconciliation and exit status. Report shortened, stitched or interrupted runs separately. The full roadmap also requires separate storage, contract, fault and scaling exercises.
 
+## Run just the contract checks
+
+For claims, signatures, shared clients and shipping recovery, start only the dedicated cluster. These steps use a temporary [storage Pod](../infra/local/lab/contracts.yaml) and need no site deployment, identity provisioning or load session.
+
+```sh
+mise run app-dev lab-selftest
+mise run app-dev lab-cluster
+mise run app-dev lab-contracts
+mise run app-dev lab-down
+```
+
+The offline self-test uses command mocks for an unexpected Git source, a mismatched checkout, a timeout, a failed test and a filter matching nothing. The cluster run exercises the real loopback ports and storage. In the printed `results/contracts.*` directory, check `revision`, `worktree`, the five pairs of `.log` and `.exit` files (`mongo`, `redis`, `authenticated`, `clients`, `summer_jobs`) and the final `exit` after cleanup. Keep failed runs for diagnosis.
+
+In `summer_jobs.log`, follow shipment 42 from HTTP 202 through `Unknown` to `Completed` with its original print receipt. Expect `interrupted pending=1` followed by `shipment=42 labels=1 pending=0`. Check both `ack=failed` records, including `read_failure=true` while running, and the final `backlog=32 effects=32 pending=0`. The local Redis primary uses append-only persistence (AOF) without a replica. CI additionally supplies separate brokers for admission refusal and missing AOF.
+
 ## Read the evidence
 
 Locate the Git common directory with `git rev-parse --path-format=absolute --git-common-dir`. Under `chrono-app/reliability/`, use the exact directory printed by the current command.
