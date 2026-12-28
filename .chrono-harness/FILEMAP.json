@@ -8,7 +8,7 @@
     {"path": ".chrono-harness/FILEMAP.json", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:rust-contract-inventory"}], "verification": {"role": "data", "roots": []}},
     {"path": ".chrono-harness/USAGE.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".chrono-harness/USAGE.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": ".chrono-harness/ci/app-jobs.sh", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}, {"kind": "runtime-input", "to": "project:web"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
+    {"path": ".chrono-harness/ci/app-jobs.sh", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
     {"path": ".chrono-harness/ci/bootstrap.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": []},
     {"path": ".chrono-harness/ci/check.json", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:rust-contract-inventory"}], "verification": {"role": "data", "roots": []}},
     {"path": ".chrono-harness/ci/deploy-current.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
@@ -36,8 +36,6 @@
     {"path": ".chrono-harness/worktree.json", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".config/mise/conf.d/.gitignore", "owner": "host", "surface": "membership", "cost": "unmeasured", "edges": []},
     {"path": ".config/mise/conf.d/app.toml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
-    {"path": "app-runtime/README.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": "app-runtime/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/scenarios/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/adr/adr-0002-pattern-catalog.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/patterns/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
@@ -49,8 +47,6 @@
     {"path": "docs/patterns/scheduling.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/patterns/domain.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/anti-patterns/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": "app-runtime/booking.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": "app-runtime/latest.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/reliability-lab.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "docs/reliability-lab.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "infra/local/lab/context.sh", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:lab-load-tests"}]},
@@ -115,12 +111,12 @@
     {"path": ".github/PULL_REQUEST_TEMPLATE.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".github/dependabot.yml", "owner": "host", "surface": "membership", "cost": "unmeasured", "edges": []},
     {"path": ".github/roadmap.cjs", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": []},
-    {"path": ".github/workflows/api.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
+    {"path": ".github/workflows/api.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": ".github/workflows/dependabot-auto-merge.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": []},
     {"path": ".github/workflows/deploy-check.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
     {"path": ".github/workflows/file-checks.yml", "owner": "host", "surface": "membership", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".github/workflows/issue-roadmap.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": []},
-    {"path": ".github/workflows/publish.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}, {"kind": "runtime-input", "to": "project:web"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
+    {"path": ".github/workflows/publish.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "runtime-input", "to": "project:deploy-spec"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
     {"path": ".github/workflows/web.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "test-execution", "to": "test:web-tests"}]},
     {"path": ".gitignore", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": []},
     {"path": "AGENTS.md", "owner": "host", "surface": "instruction-policy", "cost": "unmeasured", "edges": [], "symlink": "CLAUDE.md"},
@@ -128,8 +124,8 @@
     {"path": "CLAUDE.md", "owner": "host", "surface": "instruction-policy", "cost": "unmeasured", "edges": []},
     {"path": "README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": "README.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": "api/Cargo.lock", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "api/Cargo.toml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}, {"kind": "test-execution", "to": "test:app-runtime-tests"}]},
+    {"path": "api/Cargo.lock", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
+    {"path": "api/Cargo.toml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "api/Dockerfile", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "api/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "api/README.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
@@ -156,17 +152,6 @@
     {"path": "api/src/store.rs", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "api/tests/behavior.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "api/tests/summer_host.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:api-tests"}]},
-    {"path": "app-runtime/Cargo.toml", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/Cargo.lock", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/examples/host.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/examples/periodic.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/tests/board/acceptance.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/tests/booking.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/tests/window.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/window.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
-    {"path": "app-runtime/examples/summer_jobs.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/tests/shipping/recovery.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
-    {"path": "app-runtime/tests/latest.rs", "owner": "api-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:app-runtime-tests"}]},
     {"path": "docs/adr/adr-0001-summer-host.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "app.config.json", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:api-tests"}]},
     {"path": "docs/architecture.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "test-execution", "to": "test:web-tests"}]},
@@ -278,13 +263,6 @@
       "timeout_seconds": 600,
       "output_limit_bytes": 2097152
     },
-    "test:app-runtime-tests": {
-      "operations": [
-        "test.app-runtime"
-      ],
-      "timeout_seconds": 600,
-      "output_limit_bytes": 2097152
-    },
     "test:api-tests": {
       "operations": [
         "validate.api-rust-contracts",
@@ -339,10 +317,6 @@
   },
   "test_costs": [
     {"test": "lab-load-tests", "cost": "unmeasured"},
-    {
-      "test": "app-runtime-tests",
-      "cost": "unmeasured"
-    },
     {
       "test": "api-tests",
       "cost": "unmeasured"

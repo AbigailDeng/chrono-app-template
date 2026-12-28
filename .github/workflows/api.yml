@@ -2,9 +2,6 @@ name: API checks
 on:
   workflow_call:
     inputs:
-      runtime:
-        type: boolean
-        required: true
       tests:
         type: boolean
         required: true
@@ -22,18 +19,16 @@ on:
 permissions:
   contents: read
 jobs:
-  check-runtime:
-    if: inputs.runtime
+  check-api:
+    if: inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
-      redis: &redis
+      redis:
         image: redis:8.6.2-alpine
         ports:
           - 6379/tcp
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 12 --health-timeout 3s
-      volatile: *redis
-      denied: *redis
       mongodb: &mongo
         image: mongo:7.0.34
         ports:
@@ -46,52 +41,15 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - &rust
-        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
         with:
           toolchain: 1.97.0
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
-          workspaces: app-runtime
-      - &redis-aof
-        name: Enable Redis append-only persistence
-        run: docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET appendonly yes appendfsync always
-      - name: Simulate a full broker for admission tests
-        run: docker exec "${{ job.services.denied.id }}" redis-cli -e CONFIG SET appendonly yes appendfsync always maxmemory-policy noeviction maxmemory 1
-      - name: Check Summer examples with Redis and MongoDB
-        working-directory: app-runtime
-        env:
-          TEST_REDIS_URL: redis://127.0.0.1:${{ job.services.redis.ports['6379'] }}/
-          TEST_REDIS_NO_AOF_URL: redis://127.0.0.1:${{ job.services.volatile.ports['6379'] }}/
-          TEST_REDIS_DENIED_URL: redis://127.0.0.1:${{ job.services.denied.ports['6379'] }}/
-          TEST_MONGODB_URI: mongodb://127.0.0.1:${{ job.services.mongodb.ports['27017'] }}
-        run: |
-          runtime_source() {
-            cargo metadata --locked --no-deps --format-version 1 --manifest-path "$1" |
-              jq -er '[.packages[].dependencies[] | select(.name == "chrono-app-runtime") | .source] | select(length == 1) | .[0] | select(test("^git\\+https://github.com/ChronoAIProject/chrono-app-runtime\\?rev=[0-9a-f]{40}$"))'
-          }
-          example_source=$(runtime_source Cargo.toml)
-          api_source=$(runtime_source ../api/Cargo.toml)
-          test "$example_source" = "$api_source"
-          cargo fmt --check
-          cargo clippy --locked --all-features --all-targets -- -D warnings
-          cargo test --locked --all-features
-          cargo test --locked --all-features -- --ignored
-  check-api:
-    if: inputs.tests
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    services:
-      redis: *redis
-      mongodb: *mongo
-    steps:
-      - *checkout
-      - *rust
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
-        with:
           workspaces: api
-      - *redis-aof
+      - name: Enable Redis append-only persistence
+        run: docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET appendonly yes appendfsync always
       - name: Match the locked runtime to its verified release
         shell: sh
         env:
