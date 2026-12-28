@@ -1,14 +1,14 @@
 # chrono-app-runtime 选型和接入
 
-[English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [示例清单](Cargo.toml) · [示例锁文件](Cargo.lock) · [公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/612743812f06d133f252e6086e7c5bed3e010775)
+[English](README.md) · [应用框架技能](../.agents/skills/app-frameworks/SKILL.md) · [API 实际调用](../api/src/identity.rs) · [示例清单](Cargo.toml) · [示例锁文件](Cargo.lock) · [公共库](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e)
 
-先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/tests/storage/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
+先确定**调用方拿到成功时，哪件事已经发生**。同一笔预订，拿到提交版本 1，页面可以显示“预订已提交”。只拿到消息 ID，页面只能显示“已受理”，还要另查结果。[预订示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/storage/commands.rs) 的 `handoff` 用同一份输入演练这两条路径。
 
 ## 从哪里开始
 
 | 想解决的问题 | 先读什么 |
 |---|---|
-| 选哪种保证、传哪个枚举、失败后怎样重试 | [独立库的六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/README.zh-CN.md)，包括命令、故障和测量。下方六种方案的链接也指向库仓。 |
+| 选哪种保证、传哪个枚举、失败后怎样重试 | [独立库的六个独立示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md)，包括命令、故障和测量。下方六种方案的链接也指向库仓。 |
 | 怎样在应用中注册组件、响应 HTTP、处理重投和退出 | 模板中的 [Summer 看板](examples/periodic.rs)和[发货标签](examples/summer_jobs.rs)。两个程序都能单独运行。 |
 | 正常运行的 API 在哪里使用公共库 | [验签密钥缓存](../api/src/identity.rs)共享按需刷新实例。[Summer 装配](../api/src/main.rs)负责依赖和路由。 |
 
@@ -26,22 +26,22 @@
 
 ## 六种方案的调用与回执
 
-表中链接指向完整示例。把业务参数、类型和导入与调用一起复制。Rust 导入路径从 `chrono_app_runtime` 开始。[默认模块](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/src/lib.rs) 只启用按需刷新，其他模块按表中功能名启用。引入库不会启动后台任务。
+表中链接指向完整示例。把业务参数、类型和导入与调用一起复制。Rust 导入路径从 `chrono_app_runtime` 开始。[默认模块](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/lib.rs) 只启用按需刷新，其他模块按表中功能名启用。引入库不会启动后台任务。
 
 | 入口和功能 | 选择和必填输入 | 返回值、代价和使用边界 |
 |---|---|---|
-| [OnDemandRefresh](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/refresh.rs) · 默认 | 每个独立来源共享 `OnDemandRefresh::new(RefreshTradeoff::RejectExpired)`。用 `cache.get_or_refresh(fresh, retry_ready, fetch, cooldown_error).await` 传入新鲜度、冷却、惰性回源和错误 | 有效命中直接返回 `Arc<T>`，未命中可等待，等待后复查。回源失败或冷却时拒绝失效值。无人访问还要更新时用定时快照 |
-| [PeriodicSnapshot](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/periodic.rs) · `periodic` | `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期为正整数毫秒，年龄上限为正，提供 UTC 毫秒时钟和可取消加载器 | 允许跳过中间版本。本机 `Completion::Published(revision)` 后用 `board.read().await` 检查 `stale` 或 `Cold`、`Expired`、`Stopped`。失败不更新时间。逐笔记账不能跳版 |
-| [DurableCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/durable_command.rs) · `commands` · `save` | `DurableCommand::WaitForCommitOrReportUnknown.open(journal)`，再用 `writer.commit(&request, Ledger::history).await`。按租户和聚合分流，传请求号、期望版本和输入，历史判断保持纯函数 | 等持久确认才给 `Committed { key, revision }`。同键同参取原版本，异参冲突，缺前置等待，失联查证。不能在提交前给成功凭条 |
-| [QueuedCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/queued_command.rs) · `commands` · `main` | `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&commands, &request).await?`。保留原业务键，消息 ID 单独记录 | `Accepted { key, message_id }` 只确认本地刷盘后的受理。允许重复投递和查询滞后。失联按原键核对。要求返回时已提交的请求不能用它 |
-| [ExclusiveJob](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/exclusive_job.rs) · `commands` · `publish` | `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, table, &key).await?`。使用专用集合、带作用域的作业键和非零 `NonZeroU32` 毫秒租期 | 取得 `Some(lease)` 后，允许延期才续租。硬性持有期限内不能靠续租延长资格。只有 `lease.publish(result).await?` 为真才算同一文档发布完成。接受接管等待。无票或零匹配就停写，失联查原件。租约无法保证外部接口只执行一次 |
-| [RecoverableWorkflow](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/examples/recoverable_workflow.rs) · `workflow` · `recover` | `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`。超时为 `NonZeroU32`，重试预算为整项操作共用的 `u16`。用 `run.register(key, input_ref, steps).await?` 绑定不可变输入、计划和非零 `NonZeroU16` 步数 | `run.drive(key, send, probe).await?` 返回进度。先记 `Unknown`，有步骤回执才推进。接受暂停或 `Exhausted`，整项成功看 `Completed`。单文档原子更新足够时直接条件写 |
+| [OnDemandRefresh](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/refresh.rs) · 默认 | 每个独立来源共享 `OnDemandRefresh::new(RefreshTradeoff::RejectExpired)`。用 `cache.get_or_refresh(fresh, retry_ready, fetch, cooldown_error).await` 传入新鲜度、冷却、惰性回源和错误 | 有效命中直接返回 `Arc<T>`，未命中可等待，等待后复查。回源失败或冷却时拒绝失效值。无人访问还要更新时用定时快照 |
+| [PeriodicSnapshot](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/periodic.rs) · `periodic` | `PeriodicSnapshot::start(period, PeriodicTradeoff::SkipIntermediateWithin(max_age), Audience::Always, clock, load)?`。周期为正整数毫秒，年龄上限为正，提供 UTC 毫秒时钟和可取消加载器 | 允许跳过中间版本。本机 `Completion::Published(revision)` 后用 `board.read().await` 检查 `stale` 或 `Cold`、`Expired`、`Stopped`。失败不更新时间。逐笔记账不能跳版 |
+| [DurableCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/durable_command.rs) · `commands` · `save` | `DurableCommand::WaitForCommitOrReportUnknown.open(journal)`，再用 `writer.commit(&request, Ledger::history).await`。按租户和聚合分流，传请求号、期望版本和输入，历史判断保持纯函数 | 等持久确认才给 `Committed { key, revision }`。同键同参取原版本，异参冲突，缺前置等待，失联查证。不能在提交前给成功凭条 |
+| [QueuedCommand](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/queued_command.rs) · `commands` · `main` | `QueuedCommand::AcceptRedeliveryAndDelayedVisibility.enqueue(&commands, &request).await?`。保留原业务键，消息 ID 单独记录 | `Accepted { key, message_id }` 只确认本地刷盘后的受理。允许重复投递和查询滞后。失联按原键核对。要求返回时已提交的请求不能用它 |
+| [ExclusiveJob](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/exclusive_job.rs) · `commands` · `publish` | `ExclusiveJob::PauseWritesOnLostOwnership { lease_ms }.acquire(db, table, &key).await?`。使用专用集合、带作用域的作业键和非零 `NonZeroU32` 毫秒租期 | 取得 `Some(lease)` 后，允许延期才续租。硬性持有期限内不能靠续租延长资格。只有 `lease.publish(result).await?` 为真才算同一文档发布完成。接受接管等待。无票或零匹配就停写，失联查原件。租约无法保证外部接口只执行一次 |
+| [RecoverableWorkflow](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/examples/recoverable_workflow.rs) · `workflow` · `recover` | `RecoverableWorkflow::new(db, scope, WorkflowTradeoff::PauseUntilReconciled { timeout_ms, max_retries }).await?`。超时为 `NonZeroU32`，重试预算为整项操作共用的 `u16`。用 `run.register(key, input_ref, steps).await?` 绑定不可变输入、计划和非零 `NonZeroU16` 步数 | `run.drive(key, send, probe).await?` 返回进度。先记 `Unknown`，有步骤回执才推进。接受暂停或 `Exhausted`，整项成功看 `Completed`。单文档原子更新足够时直接条件写 |
 
 ### 新鲜度、授权和变更通知
 
-- [按需刷新](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/src/refresh.rs) 取消后保留尝试时间。允许回源失败或冷却时返回旧值，才选 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。上限按上次成功起算，含上限本身。正常命中仍由 `fresh` 判断，硬性年龄上限须同时写进该判断。[验签策略](../api/src/auth_policy.rs) 在缺键且缓存已满 5 秒时刷新，满 300 秒必须重新取，重试冷却 5 秒。固定版本文件把授权域、用户、资源和版本放进实例键，读取前和回传前核对原访问期限。命中不能续期。
-- [定时快照](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/src/periodic.rs) 在有人观看时用 `board.subscribe()` 持有订阅。选 `Audience::WhileSubscribed` 时，最后一个订阅释放后不再启动空读，重新订阅后等下一个窗口或变更通知。加载器设置 I/O 超时，返回 `Some((revision, complete_view))` 或失败时的 `None`。年龄按本机成功发布时间算。成功重读同一版本也会刷新发布时间。若业务限制的是采集年龄，请保存可信采集时间，返回和展示前分别核对期限。
-- 全局版本覆盖整份视图时用 `board.invalidate(Change::Revision(revision)).await`。每个对象都要核对时用 `board.invalidate(Change::Key(key)).await`。成功只表示已登记变更。加载期间同键合并，异键分别保留，超过 64 个不同待查键转为 `Scope::All`。即使收到 `Scope::Keys` 也要返回完整替换视图。[边界用例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/tests/periodic.rs) 覆盖 64 和 65 个键。
+- [按需刷新](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/refresh.rs) 取消后保留尝试时间。允许回源失败或冷却时返回旧值，才选 `RefreshTradeoff::ServeLastSuccessUpTo(limit)`。上限按上次成功起算，含上限本身。正常命中仍由 `fresh` 判断，硬性年龄上限须同时写进该判断。[验签策略](../api/src/auth_policy.rs) 在缺键且缓存已满 5 秒时刷新，满 300 秒必须重新取，重试冷却 5 秒。固定版本文件把授权域、用户、资源和版本放进实例键，读取前和回传前核对原访问期限。命中不能续期。
+- [定时快照](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/periodic.rs) 在有人观看时用 `board.subscribe()` 持有订阅。选 `Audience::WhileSubscribed` 时，最后一个订阅释放后不再启动空读，重新订阅后等下一个窗口或变更通知。加载器设置 I/O 超时，返回 `Some((revision, complete_view))` 或失败时的 `None`。年龄按本机成功发布时间算。成功重读同一版本也会刷新发布时间。若业务限制的是采集年龄，请保存可信采集时间，返回和展示前分别核对期限。
+- 全局版本覆盖整份视图时用 `board.invalidate(Change::Revision(revision)).await`。每个对象都要核对时用 `board.invalidate(Change::Key(key)).await`。成功只表示已登记变更。加载期间同键合并，异键分别保留，超过 64 个不同待查键转为 `Scope::All`。即使收到 `Scope::Keys` 也要返回完整替换视图。[边界用例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/periodic.rs) 覆盖 64 和 65 个键。
 
 ## 运行和停止
 
@@ -112,13 +112,13 @@ cargo +1.97.0 test --locked --manifest-path app-runtime/Cargo.toml --all-feature
 | 单文档写入 | [权限](../api/src/permissions.rs) 的 `Policy::save` 在版本 0 时唯一插入，随后按组织和 `expected_revision` 条件替换并递增版本。重复插入或零匹配返回冲突。[讨论](../api/src/discussions.rs) 的 `load_row` 按已读可见性保护写入，同一可见性下的两次编辑仍可能都成功 |
 | 初始化、一次性领取 | [Store::threads](../api/src/store.rs) 用 `OnceCell::get_or_try_init` 建索引，失败可重试。[ReplayGuard::claim](../api/src/replay.rs) 跨副本共享持久存储，重复使用同一有效凭据会被拒绝 |
 | 当前在线数、进程内顺序 | [Presence::start](../api/src/presence.rs) 通过 Kameo 顺序处理，WebSocket 和 `watch` 传当前值。重连取新快照。跨节点用 Pub/Sub 发可丢提示，另验租期和连接代次 |
-| 可重建查询 | [rebuild](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/tests/storage/commands.rs) 用 `Journal::project_at_least` 补写 `MongoProjection`。查询区分 `Missing`、`Behind`、`Ready` 和存储错误。撤回也写更高版本，漏通知从权威快照和后续事件补建 |
-| 单所有者有序写回 | [single_writer](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/tests/storage/commands.rs) 用独立键的 `RedisQueue` 和 `Entity::write_behind_with_queue`。`execute` 只确认入队。交接前停收、`writer.flush().await?` 并等待旧写者退出 |
+| 可重建查询 | [rebuild](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/storage/commands.rs) 用 `Journal::project_at_least` 补写 `MongoProjection`。查询区分 `Missing`、`Behind`、`Ready` 和存储错误。撤回也写更高版本，漏通知从权威快照和后续事件补建 |
+| 单所有者有序写回 | [single_writer](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/storage/commands.rs) 用独立键的 `RedisQueue` 和 `Entity::write_behind_with_queue`。`execute` 只确认入队。交接前停收、`writer.flush().await?` 并等待旧写者退出 |
 | 页面、传输和观测 | 浏览器处理可见性、跨页协调和卸载取消。传输用独立信号量和超时，超额可用 `try_acquire_owned` 拒绝，取消时交还许可。阻塞计算放独立执行池。允许丢失的样本用 tracing 并限制退出等待，业务回执独立于指标导出 |
 
 ## 架构决定与恢复
 
-[chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/612743812f06d133f252e6086e7c5bed3e010775) 在独立公共仓库维护六种方案的实现、库测试、编译失败反例和五项严格 Verus 验证。模板维护 API、Summer 应用示例及其存储验收。通用示例的[库仓代码](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/README.zh-CN.md)与依赖锁在同一提交。应用负责身份、业务模型和运行配置。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。
+[chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) 在独立公共仓库维护六种方案的实现、库测试、编译失败反例和五项严格 Verus 验证。模板维护 API、Summer 应用示例及其存储验收。通用示例的[库仓代码](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.zh-CN.md)与依赖锁在同一提交。应用负责身份、业务模型和运行配置。回执类型区分受理和提交，调用方不能把消息 ID 当成提交版本。只有现有六种合同和直接入口都无法满足可复现的业务验收时，才扩展方案。
 
 [API 清单](../api/Cargo.toml)和[示例清单](Cargo.toml)在 `chrono-app-runtime` 依赖中用 `rev` 固定库仓 `main` 上已合入的同一提交。两者独立构建，分别维护 [API 锁文件](../api/Cargo.lock)和[示例锁文件](Cargo.lock)。升级时核对两个清单和两份锁文件中解析出的完整提交号一致，检查对应库版本的验证结果，再复验调用方。构建无需在旁边检出库仓，也不依赖共享 Cargo 工作区。
 
@@ -133,11 +133,11 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
   +-> 到期记录 -> 流程尝试 -> 远端查证 -> 下一步、暂停或完成
 ```
 
-- [Summer 入口](../api/src/main.rs) 在已有 Tokio 运行时装配组件。[公钥](../api/src/identity.rs) 是 API 已接入的按需刷新。其他路径按业务显式启用。本机 actor 串行无法排除另一副本。[独占发布](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/src/commands.rs) 在同一文档上校验服务端时间、持有者、代次和结果缺失。加载与发布分开，可重放的判断禁止发外部请求。
+- [Summer 入口](../api/src/main.rs) 在已有 Tokio 运行时装配组件。[公钥](../api/src/identity.rs) 是 API 已接入的按需刷新。其他路径按业务显式启用。本机 actor 串行无法排除另一副本。[独占发布](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/commands.rs) 在同一文档上校验服务端时间、持有者、代次和结果缺失。加载与发布分开，可重放的判断禁止发外部请求。
 - [chrono-kameo-es 0.7.0](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47) 的 [StorageScenario 示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs) 展示固定存储组合。[RedisStream](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/messaging.rs) 使用 JSON。按应用、环境、租户、协议版本和用途分流，保持写组与投影组名称稳定、实例名独立。示例用一次性库名隔离。`booking-writers`、`booking-projection` 的示例每次处理一项，接管等待 30 秒。按实际负载的最长处理时间、暂停和网络尾延迟重测。阻塞读使用独立连接。
 - 持久提交后发通知再确认命令，[投影](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/src/projection.rs) 写成后确认通知。三次投递耗尽后保留原 ID 与待确认原件。补前置或修复输入后按业务键查证并关联新旧 ID。示例每条流只有预订和撤回两项。实际历史应覆盖整个重试窗口，要求完整重放时保留所有事件，超过文档容量前拆分聚合。
 - [保留与容量](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/stream-retention.md) 取决于所有必要组的未读和待确认下界。确认不会释放全部空间。只有已安全消费且满足恢复和保留要求的前缀才可裁剪。按实测每笔字节数、到达率和最长停机时间留预算，扣除既有保留、消费组和 AOF 余量。空间不足拒绝新受理，恢复速率必须高于到达率。
-- [流程](https://github.com/ChronoAIProject/chrono-app-runtime/blob/612743812f06d133f252e6086e7c5bed3e010775/src/workflow.rs) 按应用、租户和提供方配额分域，用作用域和业务键标识进度，按版本条件更新。外部幂等键固定到操作和步骤，尝试号只用于追踪。重启和到期扫描用 `run.due().await?`，与收件分开，不同键有界并发。`run.defer_scope(deadline).await?` 只延长冷却，暂停未来准入。已发出的请求仍须查证。只有确认原请求已终止且无效果，或原键幂等窗口足够覆盖重放时才可重发。仅对已确认且业务允许撤销的步骤补偿。
+- [流程](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/workflow.rs) 按应用、租户和提供方配额分域，用作用域和业务键标识进度，按版本条件更新。外部幂等键固定到操作和步骤，尝试号只用于追踪。重启和到期扫描用 `run.due().await?`，与收件分开，不同键有界并发。`run.defer_scope(deadline).await?` 只延长冷却，暂停未来准入。已发出的请求仍须查证。只有确认原请求已终止且无效果，或原键幂等窗口足够覆盖重放时才可重发。仅对已确认且业务允许撤销的步骤补偿。
 
 ## 新建、更新和回退
 
