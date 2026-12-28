@@ -51,7 +51,7 @@ pub async fn start(
     })
 }
 
-// verus-boundary 903fe9af200887e235bc3867c847acdeb238b974265d2dafd9c584c29e3d3924 Applies org_reply to the HTTP status of every typed management reply before its body is used, without exposing provider bodies.
+// verus-boundary 6459a36b9f96d27c101f44e5b3a32f1549a136873d7ea21ca62811ac9d49edb0 Applies org_reply to the HTTP status of every typed management reply before its body is used, without exposing provider bodies.
 fn provider_reply<T>(
     reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
 ) -> Result<T> {
@@ -67,7 +67,7 @@ fn provider_reply<T>(
     }
 }
 
-// verus-boundary 50ed5e85d769a7526531e8f7c34e83d2b820c24fd1ead0a595878739b433ade7 Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
+// verus-boundary 7e15b60afb85c94c2aaf99f0c6956767722ec5f2ea5a39831c69c1cf47829f92 Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
 pub(super) async fn destination(
     app: &App,
     token: &str,
