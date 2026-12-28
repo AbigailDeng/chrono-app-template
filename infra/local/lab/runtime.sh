@@ -50,10 +50,17 @@ EOF
         }' -f tag="v$version" --jq '
           .data.repository.release |
           [.tagName,.isDraft,.isPrerelease,.tag.target.oid,.description] | map(tostring) | join(":")') || return
+        prefix="v$version:false:false:$oid:Verified main push $oid. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/"
         case "$published" in
-            "v$version:false:false:$oid:Verified main push $oid. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/"[0-9]*/attempts/[0-9]*) ;;
+            "$prefix"*/attempts/*) ;;
             *) printf 'Expected a stable runtime release v%s verified at %s.\n' "$version" "$oid" >&2; return 2 ;;
         esac
+        receipt=${published#"$prefix"}
+        for number in "${receipt%%/attempts/*}" "${receipt#*/attempts/}"; do
+            case "$number" in
+                ''|0*|*[!0-9]*) printf 'Invalid runtime check run or attempt.\n' >&2; return 2 ;;
+            esac
+        done
     fi
     printf 'chrono-app-runtime %s %s\n' "$version" "$oid" >&2
     printf '%s\n' "$manifest"

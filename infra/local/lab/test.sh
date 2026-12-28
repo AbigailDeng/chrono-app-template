@@ -201,8 +201,9 @@ gh() {
 }
 declaration=$official package=$official#$revision head=$revision
 cargo_status=0 parse_status=0 git_status=0 diff_status=0
-for fault in valid absent preview draft wrong-version moved changed-commit timeout; do
+for fault in valid absent preview draft wrong-version moved changed-commit bad-run bad-attempt zero extra timeout; do
     tag=v0.1.2 draft=false preview=false actual=$revision checked=$revision github_status=0 expected=2
+    source=42/attempts/1
     case "$fault" in
         valid) expected=0 ;;
         absent) actual= ;;
@@ -211,9 +212,13 @@ for fault in valid absent preview draft wrong-version moved changed-commit timeo
         wrong-version) tag=v0.1.1 ;;
         moved) actual=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa ;;
         changed-commit) checked=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ;;
+        bad-run) source=42draft/attempts/1 ;;
+        bad-attempt) source=42/attempts/1draft ;;
+        zero) source=42/attempts/0 ;;
+        extra) source=42/attempts/1/attempts/2 ;;
         timeout) github_status=124; expected=124 ;;
     esac
-    mock_release="$tag:$draft:$preview:$actual:Verified main push $checked. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/42/attempts/1"
+    mock_release="$tag:$draft:$preview:$actual:Verified main push $checked. https://github.com/ChronoAIProject/chrono-app-runtime/actions/runs/$source"
     rc=0
     manifest=$(runtime_manifest --release 2>/dev/null) || rc=$?
     [ "$rc" = "$expected" ] || { printf 'release %s: expected %s, got %s\n' "$fault" "$expected" "$rc" >&2; exit 1; }
