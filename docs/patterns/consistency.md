@@ -15,7 +15,7 @@
 | Fencing Token | 库 · [Lease::update](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/src/commands.rs#L293-L324) 同文档核对 owner、generation、结果不存在和租期仍有效 | 代次只保护执行该检查的端点。另一系统若不校验旧代次，仍可能接受迟到操作。结果未知要查文档 |
 | Leader Election | 设计 · 在一组成员中选协调者，需要成员变更、仲裁和失效处理 | 协调者可能暂不可用。只需按作业键提交时选租约。选出领导者也不能免除旧写检查 |
 
-在[窗口演练](../../app-runtime/window.zh.md)里，让 A 首次写入前就过期。此时即使 B 还没领取也要拒绝 A。B 领取后 A 续期失败。B 写入后 A 再写仍失败。换到下一窗口，使用新业务键。写端若是外部打印机，必须另有它自己认得的原键或凭据。
+在[窗口演练](../../app-runtime/window.zh.md)里，让 A 首次写入前就过期。此时即使 B 还没领取也要拒绝 A。B 领取并发布后 A 再写仍失败。另见[续租测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/storage/commands.rs#L339-L372)，A 到期后续租失败，换手后不能再释放或发布。换到下一窗口，使用新业务键。写端若是外部打印机，必须另有它自己认得的原键或凭据。
 
 ## 两个系统能否共同提交
 

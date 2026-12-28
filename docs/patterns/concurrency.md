@@ -24,3 +24,5 @@
 同一用户的 A、B 占满两个许可时，C 只能等待或按约被拒。对另一个用户 D，若要求独立推进就保留独立准入机会。A 取消必须等实际执行区退出才归还许可。若阻塞计算仍在另一线程运行，不能因等待者取消就归还。租约能挡住旧结果，但未必能停止旧 CPU 计算。
 
 [同版周期测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/periodic.rs)覆盖加载期间更高版本、慢读与被阻塞的邮箱、64 个不同待查键和第 65 个键全读。读到已覆盖的版本可以跳过多余扫描。按键失效仍需返回完整替换视图。用[刷新测试](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/tests/refresh.rs)核对等待者复查、慢回源时已有有效读取和取消冷却。任务退出参考 [Tokio 的关闭方法](https://tokio.rs/tokio/topics/shutdown)。
+
+在[同版库根目录](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e)运行 `cargo +1.97.0 test --locked --all-features --test periodic --test refresh`。核对 `bounded_dirty_set_rechecks_every_key_or_requests_a_full_read` 与 `slow_load_coalesces_newer_versions_while_another_key_can_finish` 均通过。模板侧的许可与迟到写按[最新版本演练](../../app-runtime/latest.zh.md)另验。

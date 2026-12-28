@@ -161,6 +161,6 @@ Summer 注册 Application、MongoDB Database 和已配置的 Redis ConnectionMan
 
 | 阶段 | 从模板合并到宿主同路径的内容 |
 |---|---|
-| 可选的应用示例 | 复制 `app-runtime/` 的清单、锁文件、`examples/`、`tests/` 和双语指南。合并 [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的示例检查，以及 [.gitignore](../.gitignore) 的目标目录 |
+| 可选的应用示例 | 复制 `app-runtime/` 的清单、锁文件、`examples/`、`tests/`、双语指南和三份教程（`booking.zh.md`、`latest.zh.md`、`window.zh.md`）。指向目录外的链接请在同一提交的完整模板中打开，避免误读宿主的同名文件。合并 [FILEMAP.json](../.chrono-harness/FILEMAP.json)、[projects.json](../.chrono-harness/projects.json)、[workflow.json](../.chrono-harness/workflow.json)、[ci/check.json](../.chrono-harness/ci/check.json)、[ci/app-jobs.sh](../.chrono-harness/ci/app-jobs.sh) 中的示例检查，以及 [.gitignore](../.gitignore) 的目标目录 |
 | 示例的 CI | [api.yml](../.github/workflows/api.yml) 和 [publish.yml](../.github/workflows/publish.yml) 中的示例测试选择、输入、服务及执行步骤。保留宿主其他作业 |
 | 单模块采用 | [生产镜像](../api/Dockerfile)和[开发镜像](../infra/local/api.Dockerfile)按 API 清单和锁文件获取 Git 依赖。只有在所有旧调用方完成迁移和验收后，才撤下旧库的镜像复制步骤、[构建上下文](../.dockerignore)例外及对应本地登记。保留宿主其他检查 |
