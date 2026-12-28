@@ -14,7 +14,7 @@ lab-ca = []
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
 
 [dependencies]
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "2ca7e2af4e443c35006fb889f93207854c9d2a3e" }
+chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "52d947849e89f43cd702556e1184dd4afe92a28c" }
 chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.7.0" }
 axum = "0.8"
 base64 = "0.23"

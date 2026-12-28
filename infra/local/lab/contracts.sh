@@ -39,18 +39,15 @@ trap 'exit 130' HUP INT TERM
 
 export CARGO_PROFILE_DEV_DEBUG=0
 unset TEST_REDIS_CA_FILE
-api_test() {
-    rustup run --install 1.97.0 cargo test --locked --manifest-path api/Cargo.toml \
-        --target-dir .chrono-harness/state/api/cargo "$@"
-}
+. infra/local/lab/runtime.sh
 
 # Keep compilation and its network downloads outside the assertion expiry window.
-runtime_test() {
-    rustup run --install 1.97.0 cargo test --locked --manifest-path app-runtime/Cargo.toml \
-        --target-dir .chrono-harness/state/app-runtime/cargo --all-features "$@"
-}
-api_test --no-run
-runtime_test --no-run
+printf 'Checking the runtime revision and compiling tests. See %s/prepare.log\n' "$run"
+{
+    runtime=$(runtime_manifest)
+    api_test --no-run
+    runtime_test "$runtime" --no-run
+} >"$run/prepare.log" 2>&1
 kubectl create -f infra/local/lab/contracts.yaml -o json >"$run/pod.json"
 uid=$(jq -er '.metadata.uid | select(length>0)' "$run/pod.json")
 pod=$(jq -er '.metadata.name | select(startswith("contracts-")) | "pod/" + .' "$run/pod.json")
@@ -80,25 +77,16 @@ export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
 check_contract() {
     file="$run/$1"
     rc=0
-    api_test "$2" -- --ignored --exact --test-threads=1 --show-output >"$file.log" 2>&1 || rc=$?
+    contract_test "$runtime" "$2" >"$file.log" 2>&1 || rc=$?
     printf '%s\n' "$rc" >"$file.exit"
-    [ "$rc" -eq 0 ] || { printf 'Contract failed, see %s.log\n' "$file" >&2; exit "$rc"; }
-    # A logger can interrupt the progress line. Use the named successes footer
-    # and the final count, since a filter matching zero tests exits zero.
-    grep -Fx "    $2" "$file.log"
-    grep -E '^test result: ok[.] 1 passed; 0 failed;|^15001 fresh ' "$file.log"
-    grep -q '^test result: ok[.] 1 passed; 0 failed;' "$file.log"
+    contract_result "$rc" "$2" <"$file.log" || {
+        rc=$?
+        printf 'Expected one successful %s, see %s.log\n' "$2" "$file" >&2
+        exit "$rc"
+    }
 }
 check_contract mongo replay::tests::mongo_replicas_claim_live_assertions_and_reject_every_replay
 check_contract redis replay::tests::redis_replicas_claim_live_assertions_and_reject_every_replay
 check_contract authenticated auth::tests::redis_proxy_validates_signature_claims_and_single_use
-
 check_contract clients auth::tests::summer_shares_the_configured_clients_without_changing_the_claim_provider
-# The application demonstrates one HTTP receipt, an interrupted consumer,
-# and recovery of the same effect through the shared Summer components.
-rc=0
-runtime_test --example summer_jobs -- --ignored --exact application_job_recovery --show-output >"$run/summer_jobs.log" 2>&1 || rc=$?
-printf '%s\n' "$rc" >"$run/summer_jobs.exit"
-[ "$rc" -eq 0 ] || exit "$rc"
-grep -Fx '    application_job_recovery' "$run/summer_jobs.log"
-grep -E '^test result: ok[.] 1 passed; 0 failed;' "$run/summer_jobs.log"
+check_contract summer_jobs application_job_recovery

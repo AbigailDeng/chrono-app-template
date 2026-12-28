@@ -8,9 +8,31 @@ Follow requests through the web app and API, then choose how your own app acknow
 
 ## Designing for the default deployment
 
-**New apps use Summer, MongoDB and Redis.** Compose runs both stores locally. Managed creation needs a Redis grant, capacity and a ready instance. Existing installations keep their bindings and can continue with MongoDB alone. Choose a [runtime contract](../app-runtime/README.md) based on the result the caller needs. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
+**New apps use Summer, MongoDB and Redis.** Compose runs both stores locally. Managed creation needs a Redis grant, capacity and a ready instance. Existing installations keep their bindings and can continue with MongoDB alone. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
 
-The [API](../api/Cargo.toml) and [example package](../app-runtime/Cargo.toml) pin the same Git revision of [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e). Each has its own lockfile. The API uses the library’s default on-demand refresh for [signing keys](../api/src/identity.rs). The [Summer applications](../app-runtime/README.md#run-and-stop-the-examples) show how to wire components, update an idle board and recover a lost print receipt. The [six independent library examples](https://github.com/ChronoAIProject/chrono-app-runtime/blob/2ca7e2af4e443c35006fb889f93207854c9d2a3e/README.md) explain the six contracts and how to recover from failures. Running an example enables just the features it requests. Starting the API never runs the examples.
+### How sign-in obtains a verification key
+
+[Browser sign-in](../api/src/auth.rs#L355-L365) and [NyxID proxy requests](../api/src/identity.rs#L296-L315) each keep their own key cache. Both call [`Keys::claims`](../api/src/identity.rs#L140-L192) to verify signatures. Its `key_set` method passes the [refresh policy](../api/src/auth_policy.rs#L131-L152) to `OnDemandRefresh`. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh.
+
+An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If the key service is unavailable, the proxy request receives 503 and the [sign-in callback](../api/src/auth.rs#L425-L448) redirects to a failed sign-in page. Both paths reject expired keys. The [boundary tests](../api/src/identity.rs#L415-L470) show a successful read at 299.999 seconds, a required refresh one millisecond later and a five-second cooldown after failure or cancellation.
+
+The [WebSocket client](../web/src/connectionStream.ts) on this page connects to `/api/v1/live/connections`. [Presence](../api/src/presence.rs) counts connections on that replica. The site runs neither the board nor the shipping program.
+
+### Trying other runtime features
+
+Find the `chrono-app-runtime` revision in the [API manifest](../api/Cargo.toml) and compare it with the commit at the end of the package’s `source` in the [lockfile](../api/Cargo.lock). The links here use that revision. After upgrading your own app, open the commit in your lockfile.
+
+- [Six runtime contracts](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md) explain what each successful call guarantees, when to retry and which features to enable.
+- The library’s [standalone board](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_board.rs) updates before the first read of `/board`. The [shipping program](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_jobs.rs) accepts work at `/labels/{shipment}` and lets you retrieve the original print receipt later. Only those programs expose these routes.
+- With isolated stores, exercise a [missing reservation notice](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/booking.zh.md), a [late version check](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/latest.zh.md) or a [ranking publisher whose lease expires](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/window.zh.md). The walkthroughs are in Chinese.
+
+### Upgrades and rollback
+
+1. **Keep existing behavior.** Record the original manifest, lockfile, settings, store bindings and pending work. Reading new guides requires no code changes. Compare files against a fixed revision on each update. Skip identical content and keep local edits. Apps still using the [local library from #297](https://github.com/ChronoAIProject/chrono-app-template/tree/fd531a85a1d93ba6f9c077868bc8f1b08a72577e/app-runtime) must keep that directory, build inputs and tests.
+2. **Switch one module.** For example, adopt on-demand refresh for signing keys. Change just the call, Git dependency and lockfile. Verify permissions, results and data in untouched modules. MongoDB-only installations can stay that way. Keep existing Redis bindings. Confirm disk persistence, retention, failover and certificate requirements before using a queue. Keep TLS verification enabled.
+3. **Roll back.** Stop new writes. Keep workers that can read each protocol until you reconcile unknown outcomes by their original keys. Drain unread, in-flight and pending entries in both the command and projection groups. Restore the old call, manifest, lockfile and image, then verify them again. Preserve committed results and investigate lost responses before retrying. [Assertion recovery](../api/README.md#assertion-recovery) has its own handover deadlines.
+
+### When the site confirms a write
 
 For example, the discussion API authorizes a reply, conditionally updates the topic in MongoDB and returns 201 after the write matches and succeeds. Another replica can read the reply after a restart. A single-use proxy assertion needs cross-replica deduplication. ReplayGuard claims a unique record keyed by issuer, audience, service and assertion ID in MongoDB and waits for majority journal acknowledgement. Both operations work with the default resources. [Discussion writes](../api/src/discussions.rs) · [ReplayGuard](../api/src/replay.rs)
 
@@ -66,7 +88,7 @@ Each protected operation verifies the caller with NyxID and reads the current Mo
 
 For a single job, start the native component explicitly and keep its handle. For a set of workers, require each one to report readiness or an error before serving the finalized Axum router. On failure, stop and join those already started. During shutdown, stop taking work and wait for accepted operations. A late HTTP upgrade shares the original three-second WebSocket deadline. The API then stops Presence and waits for it to exit.
 
-Choose the trigger and the evidence of success separately. A calendar job needs a scheduled firing. The [board](../app-runtime/examples/periodic.rs) needs a published snapshot on each replica before the first read. A globally visible write needs ownership checked at the destination. The [shipping example](../app-runtime/examples/summer_jobs.rs) returns a queue ID at admission and verifies a separate print receipt. A disconnected browser cannot establish the outcome.
+Choose the trigger and the evidence of success separately. A calendar job needs a scheduled firing. The [board](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_board.rs) needs a published snapshot on each replica before the first read. A globally visible write needs ownership checked at the destination. The [shipping example](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_jobs.rs) returns a queue ID at admission and verifies a separate print receipt. A disconnected browser cannot establish the outcome.
 
 ### ReplayGuard
 
