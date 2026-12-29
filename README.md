@@ -45,7 +45,7 @@ Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1
 
 ### Run Android browser checks
 
-Run `sh web/review-android.sh SERIAL chrome 5194` and `sh web/review-android.sh SERIAL webview 5194` one at a time on isolated devices. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review, performance readings and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
+Run `sh web/review-android.sh SERIAL chrome 5194` or `sh web/review-android.sh SERIAL webview 5194` one at a time on dedicated Android emulators. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review, performance readings and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
 
 ### Run iOS Safari checks
 

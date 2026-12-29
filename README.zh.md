@@ -45,7 +45,7 @@ ORDER BY os_family, metric
 
 ### 在 Android 浏览器验收
 
-在隔离 Android 设备上分别执行 `sh web/review-android.sh SERIAL chrome 5194` 和 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核、性能读数和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。详见 [Android 测试说明](web/mobile-android.md)。
+在电脑上准备好 adb 和 xmllint。用 `adb devices -l` 确认专用模拟器编号，替换 SERIAL。按已安装的浏览器执行 `sh web/review-android.sh SERIAL chrome 5194` 或 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核、性能读数和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。脚本保留 6 张本地截图，退出时恢复旋转设置并移除本次端口转发。上线前用实体手机复核中文输入、系统手势和弱网。详见 [Android 测试说明](web/mobile-android.md)。
 
 ### 在 iOS Safari 验收
 
