@@ -772,7 +772,7 @@ pub(crate) async fn grant_administrator<'a>(
     let provider = browser.provider(&a.http).await?;
     if !policy::grant_provider(
         a.org_base.origin() == provider.token_endpoint.origin(),
-        issuer == provider.issuer,
+        identity::same_issuer(issuer, &provider.issuer),
     ) {
         return Err(ORG_DOWN);
     }

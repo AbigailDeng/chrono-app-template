@@ -9,12 +9,28 @@ pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity")
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
 
+/// NyxID's two public addresses identify the same issuer while its API migrates.
+pub(crate) const NYXID_PUBLIC_ISSUERS: [&str; 2] = [
+    "https://auth.nyxid.ai",
+    "https://nyx-api.chrono-ai.fun",
+];
+
+pub(crate) fn same_issuer(left: &str, right: &str) -> bool {
+    left == right
+        || (NYXID_PUBLIC_ISSUERS.contains(&left) && NYXID_PUBLIC_ISSUERS.contains(&right))
+}
+
 // verus-boundary cc39a8826c5bd6c7a742665331c6abce42e9b9191fdcd5193bf7dfb44db02e2b Configures the NyxID issuer, access audience, public keys, UserInfo address, key lifetime and HTTP transport.
 pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder> {
     let profile = a.org_base.join("/oauth/userinfo").map_err(|_| DOWN)?;
+    let names = if NYXID_PUBLIC_ISSUERS.contains(&issuer) {
+        NYXID_PUBLIC_ISSUERS.to_vec()
+    } else {
+        vec![issuer]
+    };
     Ok(nyxid_client::NyxId::builder(issuer)
-        .issuers([issuer])
-        .audiences([issuer])
+        .issuers(names.clone())
+        .audiences(names)
         .endpoint(nyxid_client::Endpoint::PublicKeys, jwks.as_str())
         .endpoint(nyxid_client::Endpoint::UserInfo, profile.as_str())
         .question_timeout(Duration::from_secs(8))

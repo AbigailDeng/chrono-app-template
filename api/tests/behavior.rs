@@ -2925,7 +2925,8 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     const TARGET: &str = "2e8fd33f-d76d-46ef-86bb-fe79b7b598c5";
     const EXISTING: &str = "0705a6af-3cc5-44c4-8f39-3b334e590c1f";
     const FOREIGN: &str = "ad429e7a-8477-49ca-8505-5b90b9ed4256";
-    const ISSUER: &str = "https://issuer.example";
+    const ISSUER: &str = "https://nyx-api.chrono-ai.fun";
+    const IDENTITY_ISSUER: &str = "https://auth.nyxid.ai";
     let profile = Arc::new(Mutex::new(("person", true)));
     let membership = Arc::new(Mutex::new(("admin", Value::Null)));
     let upstream = MockServer::start(
@@ -3008,7 +3009,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     .await;
 
     env.insert("NYXID_SERVICE_ID".into(), CUSTOM.into());
-    env.insert("NYXID_JWT_ISSUER".into(), ISSUER.into());
+    env.insert("NYXID_JWT_ISSUER".into(), IDENTITY_ISSUER.into());
     env.insert("NYXID_JWT_AUDIENCE".into(), ORIGIN.into());
     env.insert(
         "NYXID_JWKS_URL".into(),
@@ -3062,7 +3063,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
         headers.insert(
             "x-nyxid-identity-token",
             signed(&json!({
-                "iss":ISSUER,"aud":ORIGIN,"sub":subject,"exp":now()+60,"iat":now(),
+                "iss":IDENTITY_ISSUER,"aud":ORIGIN,"sub":subject,"exp":now()+60,"iat":now(),
                 "jti":ObjectId::new().to_string(),"nyx_service_id":service,
             }))
             .parse()
