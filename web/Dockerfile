@@ -6,11 +6,11 @@ COPY locales.json /app/locales.json
 COPY docs/quickstart*.md docs/identity*.md docs/architecture*.md docs/deployment*.md /app/docs/
 COPY web/ ./
 ARG SOURCE_REPOSITORY
-RUN npm run build
+RUN npm run build && chmod -R a=rX dist
 
 FROM nginxinc/nginx-unprivileged:stable-alpine
 COPY --chmod=0444 web/nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build --chmod=a=rX /app/web/dist/ /usr/share/nginx/html/
+COPY --from=build /app/web/dist/ /usr/share/nginx/html/
 USER 101:101
 EXPOSE 8080
 # chrono-cd names the Deployment and Service alike. The Pod name adds a
