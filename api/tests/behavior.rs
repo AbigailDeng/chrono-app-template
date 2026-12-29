@@ -370,6 +370,9 @@ async fn account_links_follow_the_hosted_deployment_identity() {
     };
     let a = Application::new(defaults(), &env).await.unwrap();
     assert_eq!(config(a).await["agentService"], json!({"id":"custom"}));
+    env.insert("NYXID_JWT_ISSUER".into(), "https://auth.nyxid.ai".into());
+    let a = Application::new(defaults(), &env).await.unwrap();
+    assert_eq!(config(a).await["agentService"], json!({"id":"custom"}));
     env.insert("NYXID_ADDITIONAL_SERVICE_IDS".into(), "extra,".into());
     assert!(Application::new(defaults(), &env).await.is_err());
     env.remove("NYXID_ADDITIONAL_SERVICE_IDS");
@@ -3301,6 +3304,33 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
         json!([TARGET])
     );
 
+    // A candidate registered before a change of discovery address keeps the previous issuer.
+    let registrations = app
+        .store
+        .db
+        .collection::<mongodb::bson::Document>("organizationPermissions");
+    let registered = async |issuer: &str| {
+        registrations
+            .update_one(
+                doc! {"_id": ORG},
+                doc! {"$set": {
+                    "verified_service_accounts":{(ACTION.id):{(TARGET):issuer}}
+                }},
+            )
+            .await
+            .unwrap();
+    };
+    registered("https://third.example").await;
+    expect(
+        &app,
+        M::PUT,
+        &path,
+        &proxy(),
+        json!({"revision":2,"allowed":true}),
+        403,
+    )
+    .await;
+    registered(IDENTITY_ISSUER).await;
     for (previous, allowed, revision) in [(2, true, 3), (3, false, 4), (4, true, 5), (5, true, 5)] {
         assert_eq!(
             expect(
