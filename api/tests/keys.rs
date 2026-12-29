@@ -64,7 +64,15 @@ async fn cached_signatures_finish_while_one_rotation_is_in_flight() {
     let services = services();
     let token = assertion("test");
     let next = assertion("next");
-    cache.identity(&services, &token).await.unwrap();
+    assert_eq!(
+        cache
+            .identity(&services, &token)
+            .await
+            .unwrap()
+            .repeatable()
+            .subject,
+        "user"
+    );
     assert!(cache.identity(&services, &next).await.is_err());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     sleep(Duration::from_millis(5050)).await;
