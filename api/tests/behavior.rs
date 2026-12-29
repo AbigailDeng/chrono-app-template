@@ -658,7 +658,9 @@ async fn typed_setup_preserves_inventory_destinations_and_provider_statuses() {
         id: "studio-id".into(),
         catalog_slug: Some("studio".into()),
     };
-    let destination = || service_setup::destination(&app, "caller-one", &service, "studio", ORIGIN);
+    let first = grant("https://issuer.example", "caller-one");
+    let second = grant("https://issuer.example", "caller-two");
+    let destination = || service_setup::destination(&app, &first, &service, "studio", ORIGIN);
     assert_eq!(
         destination().await.unwrap().as_str(),
         "https://nyxid.ai/connect/nyx_clk_fixture"
@@ -669,13 +671,13 @@ async fn typed_setup_preserves_inventory_destinations_and_provider_statuses() {
         destination().await.unwrap().as_str(),
         "https://nyxid.ai/keys?tab=nyxid&action=setup-agent&service=mine"
     );
-    service_setup::destination(&app, "caller-two", &service, "studio", ORIGIN)
+    service_setup::destination(&app, &second, &service, "studio", ORIGIN)
         .await
         .unwrap();
     {
         let observed = callers.lock().unwrap();
-        assert!(observed[1] == "Bearer caller-one");
-        assert!(observed[2] == "Bearer caller-two");
+        assert!(observed[1] == format!("Bearer {first}"));
+        assert!(observed[2] == format!("Bearer {second}"));
     }
     personal["is_active"] = json!(false);
     *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
@@ -867,10 +869,16 @@ async fn typed_setup_does_not_retry_a_lost_link_response() {
         catalog_slug: Some("studio".into()),
     };
     assert_eq!(
-        service_setup::destination(&app, "caller", &service, "studio", ORIGIN)
-            .await
-            .unwrap_err()
-            .0,
+        service_setup::destination(
+            &app,
+            &grant("https://issuer.example", "caller"),
+            &service,
+            "studio",
+            ORIGIN
+        )
+        .await
+        .unwrap_err()
+        .0,
         StatusCode::SERVICE_UNAVAILABLE
     );
     assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 1);
@@ -917,7 +925,13 @@ async fn typed_setup_preserves_unauthorized_without_reading_refusal_bodies() {
         };
         let result = tokio::time::timeout(
             Duration::from_secs(1),
-            service_setup::destination(&app, "caller", &service, "studio", ORIGIN),
+            service_setup::destination(
+                &app,
+                &grant("https://issuer.example", "caller"),
+                &service,
+                "studio",
+                ORIGIN,
+            ),
         )
         .await;
         assert!(
@@ -1026,11 +1040,12 @@ async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
 async fn id_token_library_binds_claims_without_signature_failure_fallback() {
     let keys =
         nyxid_client::Jwks::from_json(&serde_json::to_vec(&jwks().await.0).unwrap()).unwrap();
+    let access = grant("https://issuer.example", "alice");
     let expected = nyxid_client::Expected {
         client_id: "client",
         issuers: &["https://issuer.example"],
         nonce: Some("nonce"),
-        access_token: Some("access"),
+        access_token: Some(&access),
     };
     let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice", "azp":"client"});
     let verify = |token: &str| nyxid_client::verify_id_token(token, &keys, &expected);
@@ -1056,7 +1071,7 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
     }
     let mut hashed = claims.clone();
     hashed["at_hash"] =
-        json!(B64.encode(&digest::digest(&digest::SHA256, b"access").as_ref()[..16]));
+        json!(B64.encode(&digest::digest(&digest::SHA256, access.as_bytes()).as_ref()[..16]));
     assert!(verify(&signed(&hashed)).is_ok());
     let mut damaged = signed(&claims).into_bytes();
     let signature = damaged.iter().rposition(|byte| *byte == b'.').unwrap() + 1;
@@ -1101,8 +1116,9 @@ async fn pre_migration_session_and_grant_envelopes_remain_readable() {
     assert_eq!(restored.user.subject, "legacy-user");
     assert_eq!(restored.grant.as_deref(), Some("legacy-grant"));
     let purpose = "grant:legacy-user:legacy-grant";
-    let grant = legacy(purpose, json!("fixture-access"), [2; 12]);
-    assert!(browser.open::<String>(purpose, &grant).as_deref() == Some("fixture-access"));
+    let access = grant("https://issuer.example", "legacy-user");
+    let grant = legacy(purpose, json!(access), [2; 12]);
+    assert!(browser.open::<String>(purpose, &grant).unwrap() == access);
     assert!(browser
         .open::<String>("grant:other:legacy-grant", &grant)
         .is_none());
