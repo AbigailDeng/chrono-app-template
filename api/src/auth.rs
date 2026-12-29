@@ -344,17 +344,14 @@ pub async fn authorize(
     cookie(&mut r, b.cookie(&purpose, &flow, 600));
     r
 }
-// verus-boundary fc1374737fc4789053294b0c1d822282e0df08dd92991994239afcf899e60efc Passes callback fields to finish_sign_in, applies login_subject, display_chars, session_end and grant_expiry, then seals the cookie and stores the MongoDB grant.
+// verus-boundary de9a52cb4dd51a9f710cbbaca3861890f1672bdcd3cb68a8c81213682cc14315 Passes callback fields to finish_sign_in, applies login_subject, display_chars, session_end and grant_expiry, then seals the cookie and stores the MongoDB grant.
 async fn start_session(
     a: &App,
     b: &Browser,
     memory: SignInMemory,
     query: HashMap<String, String>,
 ) -> Result<String> {
-    use serde::de::value::{Error, MapDeserializer};
-    let callback =
-        nyxid_client::Callback::deserialize(MapDeserializer::<_, Error>::new(query.into_iter()))
-            .map_err(|_| BAD)?;
+    let callback = serde_json::from_value(json!(query)).map_err(|_| BAD)?;
     let signed = b
         .nyxid(a)
         .await?
