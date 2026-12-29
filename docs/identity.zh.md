@@ -23,7 +23,7 @@
 
 API 用 PKCE S256 交换授权码，核对 state 和 nonce，验证 ID token 的签名、签发方、受众及有效期。API 从已核验的声明读取主体和可选的显示名称，设置加密的 HttpOnly 会话 Cookie，并通过 `GET /api/auth/nyxid/session` 提供个人资料。会话最长一小时，ID token 提前到期时，会话随之到期。
 
-固定版本的 NyxID Rust 库生成浏览器授权请求、验证支持的 ID token，并提供类型化的账户接入调用。模板保留会话格式和授权策略。[接入与兼容性说明](../api/oauth.zh.md#rust-库接入)
+`nyxid-client` 处理登录、验签和实时身份核对。`nyxid-api` 查询账户、组织和服务连接。[API 清单](../api/Cargo.toml) 固定两个库的版本。升级时将两个 `rev` 改为同一已发布提交，更新并核对 [锁文件](../api/Cargo.lock)，再运行 API 测试。[升级步骤与登录兼容性](../api/oauth.zh.md#rust-库接入)
 
 API 在 MongoDB 中加密保存用于查询组织信息的 OAuth 授权。浏览器会话和访问令牌中任一项到期，授权即到期。「退出登录」会删除授权并清除本站会话。如果删除授权失败，退出操作返回 503，服务恢复后可以重试。轮换 Cookie 密钥会使现有浏览器会话失效。[OAuth 配置与授权有效期](../api/oauth.zh.md)
 
@@ -90,6 +90,8 @@ Agent -> NyxID checks Key, service and applicable operation      |
                                          |
                         for Agent: one complete claim path must match
 ```
+
+API 用 `identity` 验证代理断言，再用 `once` 在共享存储中登记。若同时提供两种凭据，优先用 `delegation` 核对服务委托标头。否则用 `forwarded_token` 将转发的 Bearer 令牌绑定到本次断言的主体。它支持没有客户端编号的第一方会话、其他应用的访问令牌和同一主体的服务账号。直接调用的服务账号另需通过 `access_token`、动作范围和实时资料检查。
 
 网页登录后使用本站会话。Agent 先经过 NyxID 的服务授权。需要实时角色的操作使用委托令牌或支持的转发访问令牌。组织主体查询自身组织时，NyxID 在组织授权接口返回 `admin`；请求其他组织的资源则查询其在目标组织的资格。启用委托令牌注入的连接会在网关拒绝带操作范围限制的 Key。只有到达本站的请求才会执行后台规则。普通签名断言标识主体和服务，其中的 `jti` 标识本次断言。[NyxID 委托限制](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [组织授权](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
 

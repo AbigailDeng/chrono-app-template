@@ -23,7 +23,7 @@ After signing in to the site, select **Use services with Nyx Assistant** and rev
 
 The API exchanges the authorization code using PKCE S256, checks state and nonce, and verifies the ID token signature, issuer, audience and expiry. It takes the subject and optional display name from the verified claims, sets an encrypted HttpOnly session cookie and serves the profile through `GET /api/auth/nyxid/session`. The session lasts at most one hour and expires earlier if the ID token does.
 
-The pinned NyxID Rust libraries generate browser authorization requests, verify supported ID tokens and provide typed account-setup calls. The template keeps the session format and authorization policies. [Integration and compatibility details](../api/oauth.md#rust-library-integration)
+`nyxid-client` handles sign-in, signatures and live identity checks. `nyxid-api` reads accounts, organizations and service connections. The [API manifest](../api/Cargo.toml) pins both libraries. To upgrade, move both `rev` values to the same published commit, update and review the [lockfile](../api/Cargo.lock), then run the API tests. [Upgrade commands and sign-in compatibility](../api/oauth.md#rust-library-integration)
 
 The API keeps an encrypted OAuth access grant in MongoDB for organization lookups. It expires when the browser session or access token expires, whichever comes first. **Sign out** deletes the grant and clears this site's session. If grant deletion fails, sign-out returns 503 and can be retried after recovery. Rotating the cookie key invalidates existing browser sessions. [Browser OAuth setup and grant lifetime](../api/oauth.md)
 
@@ -88,6 +88,8 @@ Agent -> NyxID checks Key, service and applicable operation      |
                                          |
                         for Agent: one complete claim path must match
 ```
+
+The API verifies the proxy assertion with `identity` and claims it in the shared store with `once`. The service delegation header takes precedence and goes through `delegation`. Otherwise `forwarded_token` binds a forwarded bearer to this request’s verified subject. It accepts first-party sessions without a client ID, other apps’ access tokens and matching service accounts. Direct service accounts go through `access_token`, the registered action’s scope check and a live profile check.
 
 The site checks the current role for the target organization. NyxID's organization authorization lookup reports direct ownership of the same organization as `admin`. An organization Key used on another organization's service must qualify for that target organization. A connection that injects a delegation token refuses Keys carrying operation scopes at the gateway. An app-side role setting can only apply to requests the gateway delivers. The normal signed assertion carries the subject and service. Its `jti` identifies this assertion. The site uses these inputs to decide each request. [NyxID delegation limits](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [Organization authorization](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
 

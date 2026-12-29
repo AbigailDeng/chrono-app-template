@@ -61,10 +61,10 @@ API 将 OAuth 访问令牌加密存入 MongoDB 的 `discussionOAuthGrants` 集�
 
 ## Rust 库接入
 
-API 将 `nyxid-client` 0.5.0 和 `nyxid-api` 0.1.0 固定到 NyxID 修订 `582d5aec792025e3f37bca31e5263017058014c0`，共用同一个 client 包并选择 AWS-LC 签名后端。两者复用应用的 HTTP 客户端，包括 TLS 配置、拒绝重定向和八秒时限。管理接口响应另有 20 MiB 上限。
+[API 清单](Cargo.toml)将 `nyxid-client` 和 `nyxid-api` 固定到同一个 NyxID 提交。升级时，把两个 `rev` 改为同一已发布提交的完整哈希。在仓库根目录运行 `cargo update --manifest-path api/Cargo.toml -p nyxid-client -p nyxid-api`，核对 [Cargo.lock](Cargo.lock) 中两个包的来源和版本，运行 `cargo test --locked --manifest-path api/Cargo.toml`，一起提交清单和锁文件。
 
-OIDC 发现仍提供各端点。`start_sign_in` 生成授权请求、state、nonce 和 PKCE 材料，原有加密 flow 元组保存这些内容。模板先选出唯一匹配的公钥，再用 `verify_id_token` 验证支持的 ID token。缺少 key ID 或使用旧式非 JWT type 标头的令牌沿用原验证器；库拒绝签名或声明后绝不会回退。
+`nyxid-client` 分别为浏览器登录和代理请求维护一个共享客户端，各用自己的签发方和密钥地址。应用从配置的发现文档读取并检查登录端点。登录时把 `start_sign_in` 返回的完整 `SignInMemory` 和语言加密存入十分钟有效的 Cookie。`finish_sign_in` 核对回调、交换授权码并验证 ID token。没有 `kid` 或带自定义类型的 ID token 会被拒绝。更新期间正在登录的用户可能需要重新开始。原有会话和已保存授权继续有效，期限不变。
 
-模板保留授权码交换、授权方与主体检查、会话期限、加密 Cookie、授权存储和退出行为。库的 `finish_sign_in` 不暴露这些策略所需的全部原始声明。既有会话、授权记录和待完成登录的 flow 元组格式不变，不新增刷新令牌流程。
+读取已保存授权时，API 用 `access_token` 限定本站的客户端并核对会话主体。需要当前资料时，`profile` 向 UserInfo 核对主体。权限编辑器用 `confirm` 读取当前声明，客户端秘密只发送到与令牌端点同源的内省端点。`nyxid-api` 按调用者凭据读取账户、组织、成员、服务账号和个人连接，并按需创建目录确认链接。
 
-个人连接清单、目录查询和托管目录链接创建使用类型化管理接口，每个已验证调用者单独创建客户端。仅含元数据的清单或畸形所有权证据不会获得授权。链接只创建一次，响应丢失也不重发。组织授权、委托、userinfo 和 introspection 保留既有调用者凭据与检查。
+两个库共用应用的 HTTP 客户端、TLS 设置和禁止重定向的策略。每个请求的八秒时限包含响应体。GET 等待响应头满四秒时可在剩余时间内重试一次。POST 只发送一次。管理接口响应上限为 20 MiB。

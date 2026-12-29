@@ -12,9 +12,9 @@ Follow requests through the web app and API, then choose how your own app acknow
 
 ### How sign-in obtains a verification key
 
-[Browser sign-in](../api/src/auth.rs#L355-L365) and [NyxID proxy requests](../api/src/identity.rs#L296-L315) each keep their own key cache. Both call [`Keys::claims`](../api/src/identity.rs#L140-L192) to verify signatures. Its `key_set` method passes the [refresh policy](../api/src/auth_policy.rs#L131-L152) to `OnDemandRefresh`. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh.
+[Browser sign-in](../api/src/auth.rs) and [NyxID proxy requests](../api/src/identity.rs) each use a shared `nyxid-client` instance and key cache. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh. A caller leaving does not cancel the shared fetch.
 
-An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If the key service is unavailable, the proxy request receives 503 and the [sign-in callback](../api/src/auth.rs#L425-L448) redirects to a failed sign-in page. Both paths reject expired keys. The [boundary tests](../api/src/identity.rs#L415-L470) show a successful read at 299.999 seconds, a required refresh one millisecond later and a five-second cooldown after failure or cancellation.
+An unknown key ID can trigger a refresh after five seconds. Known keys last at most 300 seconds. Sign-in refreshes them earlier. After a failed fetch the next attempt can start after one second. [Key tests](../api/tests/keys.rs) cover concurrent reads, rotation, expiry and retry. Without usable keys, the proxy receives 503 and the [callback](../api/src/auth.rs) redirects to a failed sign-in page.
 
 The [WebSocket client](../web/src/connectionStream.ts) on this page connects to `/api/v1/live/connections`. [Presence](../api/src/presence.rs) counts connections on that replica. The site runs neither the board nor the shipping program.
 
