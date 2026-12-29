@@ -1128,24 +1128,17 @@ async fn pre_migration_session_and_grant_envelopes_remain_readable() {
     );
 }
 
+async fn slow_keys() -> Body {
+    let document = serde_json::to_vec(&jwks().await.0).unwrap();
+    Body::from_stream(futures_util::stream::once(async move {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        Ok::<_, std::io::Error>(document)
+    }))
+}
+
 #[tokio::test]
 async fn proxy_library_deadline_cannot_replace_the_existing_body_read_contract() {
-    let document = serde_json::to_vec(&jwks().await.0).unwrap();
-    let provider = MockServer::start(Router::new().route(
-        "/keys",
-        get(move || {
-            let document = document.clone();
-            async move {
-                axum::response::Response::new(Body::from_stream(futures_util::stream::once(
-                    async move {
-                        tokio::time::sleep(Duration::from_secs(6)).await;
-                        Ok::<_, std::io::Error>(document)
-                    },
-                )))
-            }
-        }),
-    ))
-    .await;
+    let provider = MockServer::start(Router::new().route("/keys", get(slow_keys))).await;
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
         .build()
@@ -1820,16 +1813,71 @@ async fn oidc_login_pkce_org_roles_and_logout() {
     let params = Arc::new(Mutex::new(HashMap::<String, String>::new()));
     let role = Arc::new(Mutex::new("admin".to_owned()));
     let overrides = Arc::new(Mutex::new(json!({})));
-    let routes=Router::new().route("/keys",get(jwks)).route("/token",post({
-   let params=params.clone();let overrides=overrides.clone();move|Form(form):Form<HashMap<String,String>>|{let params=params.clone();let overrides=overrides.clone();async move{
-       let p=params.lock().unwrap();assert_eq!(form["client_secret"],"test-client-secret");assert_eq!(form["code"],"fixture");
-       assert_eq!(B64.encode(digest::digest(&digest::SHA256,form["code_verifier"].as_bytes())),p["code_challenge"]);
-       let mut claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
-       for (field,value) in overrides.lock().unwrap().as_object().unwrap(){claims[field]=value.clone();}
-       Json(json!({"token_type":"Bearer","access_token":grant("https://identity.example","alice"),"id_token":signed(&claims),"expires_in":300}))
-   }}})).route("/oauth/userinfo",get(|h:HeaderMap|async move{assert_eq!(h["authorization"],format!("Bearer {}",grant("https://identity.example","alice")));Json(json!({"sub":"alice"}))}))
-   .route("/api/v1/orgs",get(||async{Json(json!({"orgs":[{"id":"org","slug":"Team","your_role":"admin","created_at":"then","display_name":null,"avatar_url":null,"contact_email":null}]}))}))
-   .route("/api/v1/orgs/org/authorization",get({let role=role.clone();move||{let r=role.lock().unwrap().clone();async move{if r=="revoked"{return StatusCode::FORBIDDEN.into_response()}org_authorization("org",&r).into_response()}}}));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let posts = Arc::new(AtomicUsize::new(0));
+    let routes = Router::new()
+        .route("/keys", get({
+            let reads = reads.clone();
+            move || {
+                let attempt = reads.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    match attempt {
+                        0 => {
+                            use futures_util::StreamExt;
+                            let partial = futures_util::stream::once(async { Ok::<_, std::io::Error>("{") });
+                            let cut = futures_util::stream::once(async {
+                                tokio::time::sleep(Duration::from_millis(20)).await;
+                                Err::<&str, _>(std::io::Error::other("interrupted key body"))
+                            });
+                            Body::from_stream(partial.chain(cut)).into_response()
+                        }
+                        1 => jwks().await.into_response(),
+                        _ => slow_keys().await.into_response(),
+                    }
+                }
+            }
+        }))
+        .route("/token", post({
+            let params = params.clone();
+            let overrides = overrides.clone();
+            let posts = posts.clone();
+            move |Form(form):Form<HashMap<String,String>>| {
+                posts.fetch_add(1, Ordering::SeqCst);
+                let params = params.clone();
+                let overrides = overrides.clone();
+                async move {
+                    let p = params.lock().unwrap();
+                    assert_eq!(form["client_secret"], "test-client-secret");
+                    assert_eq!(form["code"], "fixture");
+                    assert_eq!(B64.encode(digest::digest(&digest::SHA256,form["code_verifier"].as_bytes())),p["code_challenge"]);
+                    let mut claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
+                    for (field,value) in overrides.lock().unwrap().as_object().unwrap() {
+                        claims[field]=value.clone();
+                    }
+                    Json(json!({"token_type":"Bearer","access_token":grant("https://identity.example","alice"),"id_token":signed(&claims),"expires_in":300}))
+                }
+            }
+        }))
+        .route("/oauth/userinfo",get(|h:HeaderMap|async move {
+            assert_eq!(h["authorization"], format!("Bearer {}",grant("https://identity.example","alice")));
+            Json(json!({"sub":"alice"}))
+        }))
+        .route("/api/v1/orgs",get(||async {
+            Json(json!({"orgs":[{"id":"org","slug":"Team","your_role":"admin","created_at":"then","display_name":null,"avatar_url":null,"contact_email":null}]}))
+        }))
+        .route("/api/v1/orgs/org/authorization",get({
+            let role=role.clone();
+            move || {
+                let r=role.lock().unwrap().clone();
+                async move {
+                    if r=="revoked" {
+                        return StatusCode::FORBIDDEN.into_response()
+                    }
+                    org_authorization("org",&r).into_response()
+                }
+            }
+        }));
     let srv = MockServer::start(routes).await;
     Arc::get_mut(&mut a).unwrap().org_base = srv.url.clone();
     let b = a.browser.as_ref().unwrap();
@@ -1878,6 +1926,11 @@ async fn oidc_login_pkce_org_roles_and_logout() {
         .unwrap();
     h.insert("cookie", flow.parse().unwrap());
     let path = format!("/api/auth/nyxid/callback?code=fixture&state={}", q["state"]);
+    let (_, cut, _) = call(&a, M::GET, &path, h.clone(), Value::Null).await;
+    assert_eq!(cut[LOCATION], "/zh/account?auth=failed");
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(posts.load(Ordering::SeqCst), 0);
+    tokio::time::sleep(Duration::from_millis(1050)).await;
     for invalid in [
         json!({"azp":"another-client"}),
         json!({"aud":["client","another-client"]}),
@@ -1902,8 +1955,12 @@ async fn oidc_login_pkce_org_roles_and_logout() {
         );
     }
     *overrides.lock().unwrap() = json!({});
+    assert_eq!(posts.load(Ordering::SeqCst), 3);
+    b.nyxid(&a).await.unwrap().forget_keys();
     let (_, reply, _) = call(&a, M::GET, &path, h, Value::Null).await;
     assert_eq!(reply["location"], "/zh/account");
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    assert_eq!(posts.load(Ordering::SeqCst), 4);
     let session = reply
         .get_all(SET_COOKIE)
         .iter()
