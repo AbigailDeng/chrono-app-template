@@ -5,6 +5,7 @@ import { connect } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { compileGuide, guideEdition } from './src/guideMarkdown.ts'
 
 const root = (path: string) => fileURLToPath(new URL(path, import.meta.url))
@@ -40,7 +41,7 @@ const ports = (process.env.APP_DEV_API_PORTS ?? process.env.PORT ?? '3001').spli
 
 export default defineConfig({
   define: { 'import.meta.env.VITE_SOURCE_URL': JSON.stringify(sourceUrl) },
-  plugins: [react(), {
+  plugins: [react(), tailwindcss(), {
     name: 'repository-developer-guides',
     enforce: 'pre',
     async load(id) {
