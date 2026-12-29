@@ -59,6 +59,8 @@ ORDER BY os_family, metric
 
 让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
+新应用默认使用 Summer、MongoDB 和 Redis。沿[登录与代理验签](docs/architecture.zh.md#登录时怎样取得验签公钥)查看本站如何按需刷新公钥。Cargo 按 [API 锁文件](api/Cargo.lock)获取公共库，其他用法可在[同版库仓](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.zh-CN.md)独立运行。[逐个模块采用与回退](docs/architecture.zh.md#升级与回退) · [本地可靠性实验](docs/reliability-lab.zh.md)
+
 ## 运行时架构
 
 架构指南沿浏览器请求介绍 chrono-cd、API、NyxID 和 MongoDB 的职责，解释 ReplayGuard，并对照 MongoDB 直接读写、有序 actor 命令、MongoDB 和 Elasticsearch 查询投影的适用场景。[请求路径与恢复](docs/architecture.zh.md#运行时架构) · [业务选型与自动扩容](docs/architecture.zh.md#业务选型与自动扩容)
@@ -81,6 +83,8 @@ mise run app-dev
 桌面侧栏可以收起，窄屏下从左上角打开导航，按 Esc 返回。用户中心分别显示网页登录、服务配置和助手 Key 的状态。只有确认管理权限后才会出现组织权限入口。
 
 讨论和权限草稿只保存在当前页面内。切换语言会保留草稿，离开编辑页前会提示确认。如果权限保存失败，请先核对最新版本。重新应用会把修改带入编辑器，核对差异后需要再次保存。账号或组织变更、管理权限失效时会清除原权限草稿。
+
+按需开启通知中心、连接管理、活动记录与访问统计。四项默认关闭，配置、权限与回退见[工作区模块指南](docs/workspace.zh.md)。
 
 ## 使用讨论区
 

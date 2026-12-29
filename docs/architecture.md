@@ -8,7 +8,31 @@ Follow requests through the web app and API, then choose how your own app acknow
 
 ## Designing for the default deployment
 
-**The first deployment provisions MongoDB alone.** Local development runs MongoDB and Redis to exercise failure scenarios across configurations. Check the target deployment before selecting a store. Redis Streams provider support and a Redis service in CI describe capabilities of the library and test environment. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
+**New apps use Summer, MongoDB and Redis.** Compose runs both stores locally. Managed creation needs a Redis grant, capacity and a ready instance. Existing installations keep their bindings and can continue with MongoDB alone. [First-create spec](../infra/chrono-cd/src/release.rs) · [Local and deployment configuration](../infra/chrono-cd/README.md)
+
+### How sign-in obtains a verification key
+
+[Browser sign-in](../api/src/auth.rs#L355-L365) and [NyxID proxy requests](../api/src/identity.rs#L296-L315) each keep their own key cache. Both call [`Keys::claims`](../api/src/identity.rs#L140-L192) to verify signatures. Its `key_set` method passes the [refresh policy](../api/src/auth_policy.rs#L131-L152) to `OnDemandRefresh`. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh.
+
+An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If the key service is unavailable, the proxy request receives 503 and the [sign-in callback](../api/src/auth.rs#L425-L448) redirects to a failed sign-in page. Both paths reject expired keys. The [boundary tests](../api/src/identity.rs#L415-L470) show a successful read at 299.999 seconds, a required refresh one millisecond later and a five-second cooldown after failure or cancellation.
+
+The [WebSocket client](../web/src/connectionStream.ts) on this page connects to `/api/v1/live/connections`. [Presence](../api/src/presence.rs) counts connections on that replica. The site runs neither the board nor the shipping program.
+
+### Trying other runtime features
+
+Find the `chrono-app-runtime` revision in the [API manifest](../api/Cargo.toml) and compare it with the commit at the end of the package’s `source` in the [lockfile](../api/Cargo.lock). The links here use that revision. After upgrading your own app, open the commit in your lockfile.
+
+- [Six runtime contracts](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md) explain what each successful call guarantees, when to retry and which features to enable.
+- The library’s [standalone board](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_board.rs) updates before the first read of `/board`. The [shipping program](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_jobs.rs) accepts work at `/labels/{shipment}` and lets you retrieve the original print receipt later. Only those programs expose these routes.
+- With isolated stores, exercise a [missing reservation notice](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/booking.zh.md), a [late version check](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/latest.zh.md) or a [ranking publisher whose lease expires](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/window.zh.md). The walkthroughs are in Chinese.
+
+### Upgrades and rollback
+
+1. **Keep existing behavior.** Record the original manifest, lockfile, settings, store bindings and pending work. Reading new guides requires no code changes. Compare files against a fixed revision on each update. Skip identical content and keep local edits. Apps still using the [local library from #297](https://github.com/ChronoAIProject/chrono-app-template/tree/fd531a85a1d93ba6f9c077868bc8f1b08a72577e/app-runtime) must keep that directory, build inputs and tests.
+2. **Switch one module.** For example, adopt on-demand refresh for signing keys. Change just the call, Git dependency and lockfile. Verify permissions, results and data in untouched modules. MongoDB-only installations can stay that way. Keep existing Redis bindings. Confirm disk persistence, retention, failover and certificate requirements before using a queue. Keep TLS verification enabled.
+3. **Roll back.** Stop new writes. Keep workers that can read each protocol until you reconcile unknown outcomes by their original keys. Drain unread, in-flight and pending entries in both the command and projection groups. Restore the old call, manifest, lockfile and image, then verify them again. Preserve committed results and investigate lost responses before retrying. [Assertion recovery](../api/README.md#assertion-recovery) has its own handover deadlines.
+
+### When the site confirms a write
 
 For example, the discussion API authorizes a reply, conditionally updates the topic in MongoDB and returns 201 after the write matches and succeeds. Another replica can read the reply after a restart. A single-use proxy assertion needs cross-replica deduplication. ReplayGuard claims a unique record keyed by issuer, audience, service and assertion ID in MongoDB and waits for majority journal acknowledgement. Both operations work with the default resources. [Discussion writes](../api/src/discussions.rs) · [ReplayGuard](../api/src/replay.rs)
 
@@ -56,7 +80,15 @@ Look up the response's `X-Request-Id` as `request_id` in the logs. The server ge
 
 The API reads `APP_CONFIG_PATH` (default `../app.config.json`) and the deployment environment into one shared `Application`. The Rust entry point registers that instance with summer-rs and mounts its Axum routes with `WebPlugin`. The public `GET /api/app` handler reads the shared settings through `Component<App>`. Add a business route to the existing router to use the same database and identity verifier. Register its organization action in `permissions::ACTIONS` when the application needs an administrator-managed grant. [Service assembly](../api/src/main.rs) · [Public configuration handler](../api/src/catalog.rs) · [Organization actions](../api/src/permissions.rs)
 
-The host binds `PORT` (default 3001) and serves the finalized router. Bind errors propagate to the process exit. Application-specific workers can run alongside that server. Each protected operation verifies the caller with NyxID and reads the current MongoDB policy. Casbin reuses its compiled enforcer while the policy matches, so an administrator’s edit takes effect on the next request.
+Each protected operation verifies the caller with NyxID and reads the current MongoDB policy. Casbin reuses its compiled enforcer while the policy matches, so an administrator’s edit takes effect on the next request.
+
+### Who starts a background task?
+
+**The API owns startup and shutdown.** It binds `PORT` (default 3001) before opening the stores. A busy port returns an error to the process. Summer's `build()` makes components available. A plugin that only calls `add_scheduler` leaves its task idle here. Switching to `run()` would also hand the listener and signal handling to `WebPlugin`. See the [controlled experiment](../api/tests/summer_host.rs) and [decision record](adr/adr-0001-summer-host.md).
+
+For a single job, start the native component explicitly and keep its handle. For a set of workers, require each one to report readiness or an error before serving the finalized Axum router. On failure, stop and join those already started. During shutdown, stop taking work and wait for accepted operations. A late HTTP upgrade shares the original three-second WebSocket deadline. The API then stops Presence and waits for it to exit.
+
+Choose the trigger and the evidence of success separately. A calendar job needs a scheduled firing. The [board](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_board.rs) needs a published snapshot on each replica before the first read. A globally visible write needs ownership checked at the destination. The [shipping example](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_jobs.rs) returns a queue ID at admission and verifies a separate print receipt. A disconnected browser cannot establish the outcome.
 
 ### ReplayGuard
 
@@ -101,7 +133,7 @@ Entity.execute
 
 All three actor modes share `execute`. Write-behind rejects new commands at capacity and allows one additional in-flight write. A new owner restores the snapshot and journal, then verifies and drains outstanding deliveries before accepting commands. To change queues, stop admission, successfully `flush()` and retire the old writer before transferring ownership. Recover an uncertain enqueue or append using the original queue.
 
-In the order example, set `ORDER_WRITE_MODE=write_behind`. Set `WRITE_QUEUE_PROVIDER` to `memory`, `redis` or `kafka`. The default is `memory`. Redis and Kafka have their own connection settings. For Kafka, enable the Cargo feature `kafka`. [Provider settings and runnable example](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1#执行一条命令)
+In the order example, set `ORDER_WRITE_MODE=write_behind`. Set `WRITE_QUEUE_PROVIDER` to `memory`, `redis` or `kafka`. The default is `memory`. Redis and Kafka have their own connection settings. For Kafka, enable the Cargo feature `kafka`. [Provider settings and runnable example](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47#执行一条命令)
 
 ### Discussion writes and assertion claims
 
@@ -109,7 +141,7 @@ Discussion writes decode authorized JSON into a Serde request type and run its `
 
 Use ordinary MongoDB documents for discussions, comments and OAuth grants. The template already checks permissions against current documents. Posting a reply returns HTTP 201 after MongoDB acknowledges a conditional update that matches the thread. After an API restart, the next request reads the thread and its replies from the same MongoDB collection. Add API replicas behind the load balancer as traffic grows. Check query plans, connection counts and database capacity alongside API CPU. [Discussion spaces and storage](../api/README.md#discussion-spaces)
 
-Use an event-sourced Kameo actor when commands for the same business entity must agree on their order, or when the business needs to reconstruct past decisions. An order service can put each order in its own stream. Independent streams can run on different workers. A single hot stream still serializes writes. [Order example](https://github.com/ChronoAIProject/chrono-kameo-es/blob/v0.5.1/examples/order.rs)
+Use an event-sourced Kameo actor when commands for the same business entity must agree on their order, or when the business needs to reconstruct past decisions. An order service can put each order in its own stream. Independent streams can run on different workers. A single hot stream still serializes writes. [Order example](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs)
 
 ### Cursor pagination and indexes
 
@@ -132,8 +164,8 @@ Check the winning plan to see which index the `IXSCAN` uses and whether a separa
 
 ### Query projections and autoscaling
 
-For a separate read model, a projection worker reads a snapshot and later events and writes a versioned query document. **MongoDB** supports indexed filtering, sorting and cursor pagination. **Elasticsearch** supports tokenized text, relevance ranking and search aggregations. Both accept retryable updates and preserve newer versions when workers finish out of order. Queue jobs by stream ID, retry failed jobs and reconcile missed streams. Use authoritative state for authorization and decisions that must see a just-committed write. [Projection implementations and examples](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1#构建查询投影)
+For a separate read model, a projection worker reads a snapshot and later events and writes a versioned query document. **MongoDB** supports indexed filtering, sorting and cursor pagination. **Elasticsearch** supports tokenized text, relevance ranking and search aggregations. Both accept retryable updates and preserve newer versions when workers finish out of order. Queue jobs by stream ID, retry failed jobs and reconcile missed streams. Use authoritative state for authorization and decisions that must see a just-committed write. [Projection implementations and examples](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47#构建查询投影)
 
 The deployment platform controls automatic scaling. On Kubernetes with resource requests and the metrics API, an HPA can scale the API Deployment by CPU. A queue-based autoscaler can scale workers by backlog or the age of their oldest pending job. Pick limits against the database connection budget. The chrono-cd tenant deployment used by this template has a fixed replica count. The platform’s internal scope supports `autoscaling: {min_replicas, max_replicas, cpu_utilization}`. Production throughput and autoscaling thresholds for this app have not been measured. [Kubernetes Horizontal Pod Autoscaling](https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/)
 
-The shared Rust library owns the event and snapshot providers and both projection implementations. [Library and runnable Kameo order example](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1)
+The `chrono-kameo-es` library owns the event and snapshot providers and both projection implementations. The `commands` feature of `chrono-app-runtime` uses its journal and streams to distinguish a committed revision from a queue receipt. [Library and runnable Kameo order example](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47)

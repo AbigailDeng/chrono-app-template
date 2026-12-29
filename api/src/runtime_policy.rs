@@ -111,3 +111,18 @@ pub fn public_service<T>(hosted: Option<bool>, service: Option<T>) -> Option<T> 
         None
     }
 }
+
+/// Only an explicit Redis provider inherits the original local fallback.
+/// Provisioning a URL never changes the selected assertion backend.
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    endpoint.is_some() ==> result == endpoint,
+    endpoint.is_none() && redis_provider ==> result == Some(local),
+    endpoint.is_none() && !redis_provider ==> result.is_none(),
+))]
+pub fn redis_endpoint<T>(endpoint: Option<T>, redis_provider: bool, local: T) -> Option<T> {
+    match endpoint {
+        Some(url) => Some(url),
+        None if redis_provider => Some(local),
+        None => None,
+    }
+}

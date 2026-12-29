@@ -190,7 +190,7 @@ struct Session<'a> {
 }
 
 impl Session<'_> {
-    // verus-boundary bc112e40dadd8f488580aee6d5653fa9236741992173cda45bb2f65721ad9def Sends the generation-bound HTTP request and handles the explicit missing-app decision via policy::missing.
+    // verus-boundary 013cc7d60c9a23e4e4c9fd6ec5369919095e0bcb49437bead836f7aea8a91504 Sends the generation-bound HTTP request and handles the explicit missing-app decision via policy::missing and diagnostics via create_hint.
     fn call(
         &mut self,
         path: &str,
@@ -227,14 +227,27 @@ impl Session<'_> {
                 } else {
                     ""
                 };
-            bail!("chrono-cd {method} {path} HTTP {status} {code}");
+            let hint = match policy::create_hint(
+                matches!(write, Some((_, 0))),
+                status,
+                code == "quota_exceeded",
+            ) {
+                policy::CreateHint::CheckGrant => {
+                    " Check the create spec, redis.enabled and platform support before retrying."
+                }
+                policy::CreateHint::CheckQuota => {
+                    " Check account quotas including Redis max_instances before retrying."
+                }
+                policy::CreateHint::Other => "",
+            };
+            bail!("chrono-cd {method} {path} HTTP {status} {code}{hint}");
         }
         Ok(Some(
             serde_json::from_slice(&bytes).context("invalid chrono-cd response")?,
         ))
     }
 }
-// verus-boundary 3f88dafc61afcfbb511a53fdf49f88545febb5db8abf735d21420fa874483778 Orchestrates the chrono-cd requests, startup wait and final readback using the identity, generation, image, write and capacity predicates.
+// verus-boundary d479fdd115fbccf14a061609d1f439fc544b70ac873e70505146ee03e2f25a92 Orchestrates the chrono-cd requests, startup wait and final readback using the identity, generation, image, write and capacity predicates.
 pub fn deploy(
     target: &Target,
     key: &str,
@@ -328,6 +341,14 @@ pub fn deploy(
     );
     for (name, service) in object(&services)? {
         let live = &actual["spec"]["services"][name];
+        ensure!(
+            policy::redis_available(
+                spec["services"][name]["addon_env"]["redis"].is_object(),
+                actual["addons"]["redis"]["state"] == "ready",
+            ),
+            "Check addons.redis.state and wait for ready, then verify with CD_VERIFY_GENERATION={}",
+            actual["generation"]
+        );
         let digest = service["image"]
             .as_str()
             .and_then(|image| image.split_once('@'))

@@ -41,6 +41,7 @@ jobs:
     outputs:
       web: ${{ steps.delta.outputs.web }}
       api: ${{ steps.delta.outputs.api }}
+      api-tests: ${{ steps.delta.outputs.api-tests }}
       api-image: ${{ steps.delta.outputs.api-image }}
       spec: ${{ steps.delta.outputs.spec }}
       publish: ${{ steps.delta.outputs.publish }}
@@ -122,6 +123,7 @@ jobs:
           fi
           echo "api-image=$api" >> "$GITHUB_OUTPUT"
           if [[ "$api_tests" == true ]]; then api=true; fi
+          echo "api-tests=$api" >> "$GITHUB_OUTPUT"
           printf 'web=%s\napi=%s\nspec=%s\npublish=%s\n' "$web" "$api" "$spec" "$publish" >> "$GITHUB_OUTPUT"
   files:
     if: github.event_name != 'push' || github.ref_name == github.event.repository.default_branch
@@ -137,6 +139,7 @@ jobs:
     if: needs.select.outputs.api == 'true'
     uses: ./.github/workflows/api.yml
     with:
+      tests: ${{ needs.select.outputs.api-tests == 'true' }}
       image: ${{ needs.select.outputs.api-image == 'true' }}
       release: ${{ needs.select.outputs.publish == 'true' }}
   spec:
@@ -261,27 +264,7 @@ jobs:
           workspaces: infra/chrono-cd
       - name: Check for superseding releases under the deployment lock
         id: current
-        shell: bash
-        run: |
-          git fetch --no-tags origin "refs/heads/$GITHUB_REF_NAME"
-          tip=$(git rev-parse FETCH_HEAD)
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" "$tip"; then
-            echo 'Deployment skipped. The candidate is outside the current default-branch history.' >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
-          if [[ "$tip" != "$GITHUB_SHA" ]]; then
-            sh .chrono-harness/ci/bootstrap.sh
-            later=$(git rev-list --first-parent "$GITHUB_SHA..$tip")
-            for revision in $later; do
-              base=$(git rev-parse "$revision^1")
-              selected=$(bash .chrono-harness/ci/app-jobs.sh "$base" "$revision")
-              if jq -e '.web or .api or .spec' <<< "$selected" >/dev/null; then
-                echo 'Deployment skipped. A later default-branch commit changed release inputs.' >> "$GITHUB_STEP_SUMMARY"
-                exit 0
-              fi
-            done
-          fi
-          echo 'deploy=true' >> "$GITHUB_OUTPUT"
+        run: sh .chrono-harness/ci/deploy-current.sh
       - name: Apply and verify chrono-cd rollout
         id: rollout
         if: steps.current.outputs.deploy == 'true'

@@ -26,7 +26,7 @@ mise run harness-setup
 从应用的最新 `dev` 创建 integration 分支，将命令中的标签替换为本次选定的正式版本。用旧发行版、新发行版和宿主文件处理冲突，保留本仓的仓库绑定、已登记的 `check`、双语内容以及 npm 和 Cargo 依赖更新。
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.2.8 \
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.2.10 \
   --answers-file .chrono-harness/template-answers.yml
 mise run harness-setup
 ```
@@ -74,6 +74,10 @@ uvx --from copier==9.19.1 copier update --defaults --vcs-ref :current: --answers
 每项 Rust 业务判断，先写明调用方在成功、拒绝及边界输入下可以观察到的结果，再在实际执行判断的生产函数上用 `ensures` 表达这些结果。例如分页契约约定页长为零时返回空页和空游标。需要 HTTP、数据库或外部服务时，把它们提供的事实传给已验证的判断函数，并用行为测试核对事实的取得和结果的使用。
 
 在 `.chrono-harness/FILEMAP.json` 将生产源码绑定到证明根及其测试计划，在 `.chrono-harness/projects.json` 登记带 `--no-cheating` 和 `--no-external-by-default` 的 Verus 操作，并在该生产项目或脚本的测试计划中调度它。已有证明根覆盖该函数时可复用同一操作。对已提交的候选运行 `mise exec -- chrono-harness check`。交付时给出变更的生产函数、它保证的业务结果、对应的操作及实际通过的验证结果。
+
+公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/52d947849e89f43cd702556e1184dd4afe92a28c) 在独立仓库维护源码、测试、编译失败反例，以及按需刷新、定时快照、命令、流程和 Summer 生命周期五项严格 Verus 验证。库仓维护[两套 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/summer.zh.md)和三组组合演练。模板验证[实际调用](../api/src/identity.rs)、共享连接和关停。升级时依据 [API 锁文件](../api/Cargo.lock) 核对库仓正式版提交及其验证结果，按[本地实验说明](../docs/reliability-lab.zh.md)复验同版发货程序。
+
+[实验发压工具](../docs/reliability-lab.zh.md)使用 `lab-load` 作用域。实验脚本的命令边界用 `mise run app-dev lab-selftest` 离线验证。真实服务的写入只在独立实验环境运行。
 
 API 和部署规范的测试计划分别用已安装的 `chrono-judge-registration rust-contracts .chrono-harness/config.json api` 和 `deploy-spec` 作用域检查生产函数。变更项目、测试计划或文件登记时，`validate.rust-contract-inventory` 会核对完整登记。新增 Rust 生产单元时，在其正常测试计划中登记该单元的契约检查，并为其生产源码登记相应的测试边。
 

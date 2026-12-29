@@ -4,6 +4,8 @@
 
 派生仓的 GitHub Actions 构建并推送两个 Linux amd64 镜像。首次上线可在本机用自己的 NyxID 登录。配置生产环境后，默认分支由 GitHub Actions 自动更新。仓库里的 `app.config.json` 随 API 镜像发布。
 
+[生产镜像](../../api/Dockerfile)和[本地开发镜像](../local/api.Dockerfile)都由 Cargo 按 [API 清单](../../api/Cargo.toml)和[锁文件](../../api/Cargo.lock)获取 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/52d947849e89f43cd702556e1184dd4afe92a28c)。首次构建没有缓存时，构建环境需要能访问这个公开 Git 提交。两种镜像均无需单独检出库仓或复制独立演示。升级依赖保留已有 MongoDB 和 Redis 绑定。
+
 ## 首次上线
 
 1. 在自己的仓库打开 **Actions → Publish Nyx app → Run workflow**，选择要发布的分支。填项目名 `project` 和应用名 `app`。个人应用留空 `org_id`。组织应用填写自己的 NyxID 组织 UUID，使用具有该组织管理员角色的账号。项目会随第一个应用创建。 在所选提交上，用 `git rev-parse HEAD` 的完整 SHA 填 `candidate`，用 `git merge-base HEAD origin/默认分支名` 的结果填 `base`。若结果等于 HEAD，填第一父提交 `git rev-parse HEAD^1`。没有父提交时留空 `base` 并勾选 `initial`。
@@ -17,6 +19,10 @@
 ## 代理身份事件存储
 
 所有 API 副本共用同一 Redis 或 MongoDB 存储领取一次性断言。现有部署先发布双写过渡镜像，核实所有 API Pod 已使用该摘要，等待旧断言过期，再发布独立键镜像。回滚时沿用相同的过渡摘要和有效期窗口。[升级与回滚步骤](../../api/README.zh.md#断言状态恢复)
+
+## Redis
+
+首次创建需 `redis.enabled`、实例配额和平台容量。清单使用 `noeviction`，API 绑定 `REDIS_URL` 和 `REDIS_CA_FILE`。创建受拒先核对权限或配额。实例未就绪时核对 `addons.redis.state` 并使用原 generation 只读复验。禁止为更新重建资源。连接成功无法证明支持可靠队列。启用前见[取舍和恢复](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.zh-CN.md)。
 
 ## MongoDB
 
