@@ -45,6 +45,7 @@ pub const MODERATE_COMMENTS: Action =
 pub const CREATE_THREAD: Action =
     Action::legacy("discussion.create-thread", &["admin", "member"], true);
 pub const ACTIONS: &[&Action] = &[&MODERATE_COMMENTS, &CREATE_THREAD];
+pub const DISCUSSION_REPORT: Action = Action::new("agent.discussion-report");
 const ROLES: [&str; 3] = ["admin", "member", "viewer"];
 const CONFLICT: ApiError = ApiError(StatusCode::CONFLICT, "policy_conflict");
 const POLICY_ERROR: ApiError = ApiError(StatusCode::INTERNAL_SERVER_ERROR, "invalid_policy");
@@ -424,7 +425,7 @@ pub(crate) fn service_account_id(subject: &str) -> bool {
 #[derive(Default)]
 pub struct PolicyCache(Mutex<Option<(Policy, Enforcer)>>);
 
-// verus-boundary 4f25636202175ab013a205fbc4a82358083cf8e97b8dda0ce28fbd9622151d7b Reads the stored action condition and Casbin grant. Verified proxy_condition selects the condition by Principal kind; supplied signed JSON is matched before permitted combines the observation with the grant.
+// verus-boundary a3c234805d7646d5a28ce8d591fe82b1bab0470858f69253923d794b31bb565b Reads the stored action condition and Casbin grant. Verified proxy_condition selects the condition by Principal kind; supplied signed JSON is matched before permitted combines the observation with the grant.
 pub async fn allowed(
     a: &App,
     organization: &str,
@@ -449,7 +450,10 @@ pub async fn allowed(
     let enforcer = match cache.as_ref() {
         Some((loaded, enforcer)) if *loaded == policy => enforcer,
         _ => {
-            let enforcer = policy.enforcer(a.actions).await.map_err(|_| POLICY_ERROR)?;
+            let enforcer = policy
+                .enforcer(&a.actions)
+                .await
+                .map_err(|_| POLICY_ERROR)?;
             &cache.insert((policy, enforcer)).1
         }
     };

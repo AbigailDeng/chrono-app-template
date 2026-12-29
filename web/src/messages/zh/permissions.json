@@ -94,5 +94,6 @@
   "ruleChanged": "可用的业务操作或角色已变更，请按最新规则重新编辑。",
   "noActions": "此部署尚未登记业务操作。",
   "unsaved": "更改未保存",
-  "discard": "确定放弃这份权限草稿吗？"
+  "discard": "确定放弃这份权限草稿吗？",
+  "action.agent.discussion-report": "创建和运行组织讨论统计，其他获授权管理员可审批"
 }

@@ -56,5 +56,6 @@
   "next": "Next",
   "page": "{page} of {pages}",
   "clear": "Clear search",
-  "noResults": "No matches. Clear the search or load older threads."
+  "noResults": "No matches. Clear the search or load older threads.",
+  "tasksIntro": "Request a summary of discussion counts for this organization. Only a report owner can run it."
 }

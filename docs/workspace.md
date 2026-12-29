@@ -23,6 +23,9 @@ Add the following `modules` object to the root of `app.config.json`, keep the si
 | `activity` · Activity | One row per accessible thread. The time is the latest thread edit or reply update. Select a current organization to see its threads. Switching scopes clears the table. Lost access hides the data and gives you a retry and account link. |
 | `connections` · Connections | Check the public health endpoint with an eight-second timeout and recheck the current browser session. The service row shows the deployment binding. Follow the account and identity links to check an individual Agent Key with NyxID. |
 | `analytics` · Privacy | Offer session consent only on a correctly configured site. Enabling this flag alone sends no events. |
+| `tasks` · Agent tasks | Request a [discussion report](reports.md) with a configured `NYXID_ORG_ID` and explicit grants. |
+| `approvals` · Require approval | Requires `tasks`. A different authorized administrator must approve before the owner can run. |
+| `costs` · Show cost details | Requires `tasks`. Show the estimate separately from usage after completion. |
 
 The first two modules use `GET /api/v1/threads` with a pinned browser subject. A request loads up to 20 threads in creation order. The server applies the existing space check before projecting the optional `lastReplyAt` time. No discussion bodies are returned by the list. The inbox sorts replies within the loaded set. The activity view summarizes the current state, so a deletion can remove a row. It provides no permanent audit log. Refresh, returning to the tab or editing discussions in this page updates the data. Refresh loads the first batch.
 
