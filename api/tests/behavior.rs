@@ -1330,6 +1330,11 @@ async fn proxy_contract(redis_url: Option<String>) {
             .route(
                 "/api/v1/orgs/org/authorization",
                 get(|h: HeaderMap| async move {
+                    if h.contains_key("x-api-key") {
+                        assert!(h["x-api-key"] == "nyxid_ag_alice");
+                        assert!(!h.contains_key("authorization"));
+                        return org_authorization("org", "member");
+                    }
                     let auth = &h["authorization"];
                     let role = if *auth == format!("Bearer {}", grant(ISSUER,"alice")) || *auth == format!("Bearer {}",delegation("delegated-admin")) {
                         "admin"
@@ -1528,6 +1533,17 @@ async fn proxy_contract(redis_url: Option<String>) {
     );
     assert!(!context.to_string().contains("nyxid_ag_"));
     assert_eq!(calls.load(Ordering::SeqCst), before + 2);
+    let org_threads = "/api/v1/threads?space=organization&orgId=org";
+    expect(
+        &a,
+        M::GET,
+        org_threads,
+        &forwarded_request("nyxid_ag_alice"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), before + 4);
     for (token, error, reads) in [
         ("nyxid_ag_bob", "invalid_identity", 1),
         ("nyxid_ag_disabled", "invalid_identity", 1),
@@ -1537,7 +1553,7 @@ async fn proxy_contract(redis_url: Option<String>) {
         let denied = expect(
             &a,
             M::GET,
-            "/api/v1/threads?space=organization&orgId=org",
+            org_threads,
             &forwarded_request(token),
             Value::Null,
             401,
@@ -2830,7 +2846,7 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
         .unwrap()
         .unwrap();
     assert_eq!(account.kind, "proxy");
-    assert!(account.verified_token(&app).await.unwrap() == signed(&token_claims));
+    assert!(account.verified_token(&app).await.unwrap().expose() == signed(&token_claims));
     token_claims["permissions"] = json!(["workflow.approved"]);
     let headers = bearer(&token_claims);
     async fn check(app: &App, headers: &HeaderMap, action: &Action) -> Result<bool> {

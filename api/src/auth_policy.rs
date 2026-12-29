@@ -289,7 +289,7 @@ pub fn known_role(admin: bool, member: bool, viewer: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (id && active)))]
-pub fn delegated_profile(id: bool, active: bool) -> bool {
+pub fn active_subject(id: bool, active: bool) -> bool {
     id && active
 }
 

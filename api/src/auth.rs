@@ -16,7 +16,7 @@ use base64::{
     Engine,
 };
 use mongodb::bson::{doc, DateTime};
-use nyxid_client::{Accepted, AccessToken, Endpoint, NyxId, SignInMemory};
+use nyxid_client::{Accepted, AccessToken, Endpoint, Identity, NyxId, Secret, SignInMemory};
 use ring::{
     aead,
     rand::{SecureRandom, SystemRandom},
@@ -512,8 +512,8 @@ pub async fn logout(State(a): State<App>, h: HeaderMap) -> Result<Response> {
 const DELEGATION_HEADER: &str = "x-nyxid-delegation-token";
 
 enum ProxyCredential {
-    Bearer(NyxId, AccessToken),
-    Delegated(String),
+    Forwarded(NyxId, Box<Identity>, Secret),
+    Delegated(Secret),
 }
 
 // verus-boundary daaa178197647ebb94b48c6431a06c85d78166761ec1ed92a20402efc6ccd65f Converts the complete Bearer byte grammar checked by valid_text into the HTTP identity error or a borrowed header value.
@@ -602,7 +602,7 @@ pub async fn actor(a: &App, h: &HeaderMap, method: &Method) -> Result<Option<Act
 }
 
 /// Direct service credentials are accepted only by routes that pass their registered action.
-// verus-boundary 53aa4b0774964916f0b67977b493c9a8bf869c44551f83c73e205ec89a57f5f2 Applies channel and proxy_delete to headers, binds delegation or forwarded_token to the verified proxy identity and applies needs_login and expected_account.
+// verus-boundary d26ae8436b05088736154227396aed07fee9e76f78936e9c0b57a8de33ccdf3f Applies channel and proxy_delete, checks delegation against the signed identity, retains any forwarded bearer for the request and applies needs_login and expected_account.
 pub async fn action_actor(
     a: &App,
     h: &HeaderMap,
@@ -628,7 +628,7 @@ pub async fn action_actor(
         }
         policy::Channel::Invalid => return Err(BAD),
         policy::Channel::Proxy => {
-            let (client, _, c) = a.identity.verify(a, h).await?;
+            let (client, _, mut c) = a.identity.verify(a, h).await?;
             let delete_scope = policy::proxy_delete(
                 method == Method::DELETE,
                 registered.is_some(),
@@ -637,6 +637,18 @@ pub async fn action_actor(
             if matches!(delete_scope, policy::DeleteScope::BrowserOnly) {
                 return Err(ApiError(StatusCode::FORBIDDEN, "browser_write_required"));
             }
+            let user = User {
+                subject: c.subject.clone(),
+                name: c
+                    .name
+                    .as_deref()
+                    .map(|s| policy::display_chars(s).into_iter().collect()),
+            };
+            let claims = permissions::Claims {
+                roles: std::mem::take(&mut c.roles),
+                groups: std::mem::take(&mut c.groups),
+                permissions: std::mem::take(&mut c.permissions),
+            };
             let token = if let Some(value) = one(h, DELEGATION_HEADER)? {
                 let token = valid_token(value)?;
                 let delegation = client.delegation(token).await.map_err(identity::failure)?;
@@ -646,33 +658,19 @@ pub async fn action_actor(
                 ) {
                     return Err(BAD);
                 }
-                Some(ProxyCredential::Delegated(token.to_owned()))
-            } else if let Some(token) = forwarded_bearer(h)? {
-                let access = client
-                    .forwarded_token(&c, token)
-                    .await
-                    .map_err(identity::failure)?;
-                Some(ProxyCredential::Bearer(client.clone(), access))
+                Some(ProxyCredential::Delegated(token.into()))
             } else {
-                None
+                forwarded_bearer(h)?.map(|token| {
+                    ProxyCredential::Forwarded(client.clone(), Box::new(c), token.into())
+                })
             };
             if matches!(delete_scope, policy::DeleteScope::MissingCredential) {
                 return Err(DENIED);
             }
             Some(Actor {
-                user: User {
-                    subject: c.subject,
-                    name: c
-                        .name
-                        .as_deref()
-                        .map(|s| policy::display_chars(s).into_iter().collect()),
-                },
+                user,
                 kind: "proxy",
-                permission_claims: Some(permissions::Claims {
-                    roles: c.roles,
-                    groups: c.groups,
-                    permissions: c.permissions,
-                }),
+                permission_claims: Some(claims),
                 token,
                 grant: None,
             })
@@ -709,7 +707,7 @@ pub async fn action_actor(
     }
     Ok(actor)
 }
-// verus-boundary ecc5b685fc68b28cbf51032af8c5230eccbe0d64250226afcabd1a2a0eb503bb Builds the shared management client with the app transport and attaches only the current caller’s credential to its clone.
+// verus-boundary ab9980ea507e59b2527eee00dbb88dc37a56caba33c5abdc1650522da85367c5 Attaches only the current caller’s API key or bearer to a clone of the shared anonymous management client.
 async fn management(a: &App, token: &str) -> Result<nyxid_api::Client> {
     let client = a
         .management
@@ -724,9 +722,12 @@ async fn management(a: &App, token: &str) -> Result<nyxid_api::Client> {
             .map_err(|_| ORG_DOWN)
         })
         .await?;
-    Ok(client
-        .clone()
-        .with_credential(nyxid_api::Credential::Bearer(token.into())))
+    let credential = if nyxid_client::is_agent_key(token) {
+        nyxid_api::Credential::ApiKey(token.into())
+    } else {
+        nyxid_api::Credential::Bearer(token.into())
+    };
+    Ok(client.clone().with_credential(credential))
 }
 
 // verus-boundary 44cfe3c4bb2aff792786154a554cbdde606661f3e4fd92f8c84eb8ddcaf684c3 Converts typed NyxID success, unauthorized and unavailable responses to the app HTTP results.
@@ -824,7 +825,7 @@ impl Actor {
         }
     }
 
-    // verus-boundary be04a0676b746d99934de8729257bf3825c3f51e35392cbb5687b49104b91603 Fetches the named account over authenticated HTTP and passes the returned identity, owner, purpose and status into service_owner.
+    // verus-boundary 6cde6cbc3b7cc9ce589240476c2afe9a45fddd19a4fc1386e833b1d0667ba973 Fetches the named account over authenticated HTTP and passes the returned identity, owner, purpose and status into service_owner.
     pub(crate) async fn verify_service_account_owner(
         &self,
         a: &App,
@@ -832,7 +833,7 @@ impl Actor {
         subject: &str,
     ) -> Result<bool> {
         let token = self.verified_token(a).await?;
-        let api = management(a, &token).await?;
+        let api = management(a, token.expose()).await?;
         let Some(account) = membership(api.get_service_account(subject).await)? else {
             return Ok(false);
         };
@@ -904,27 +905,50 @@ impl Actor {
         browser.confirm(client, &token).await
     }
 
-    // verus-boundary dc74375c06bd1683f3b85d93eaa47a50d2511f4ffff20d4fe80c03c9071daaac Checks delegated accounts with delegated_profile, loads browser grants when needed, and verifies other token subjects through provider userinfo.
-    async fn verified_token(&self, a: &App) -> Result<String> {
+    // verus-boundary acdf68976275b0dd3c097ba9a26e71625927591d570c11f720dabd889881b1e8 Checks live delegation or Agent Key replies with active_subject, binds forwarded access to this request’s verified identity and checks UserInfo for signed access tokens.
+    async fn verified_token(&self, a: &App) -> Result<Secret> {
         if let Some(ProxyCredential::Delegated(token)) = &self.token {
-            let api = management(a, token).await?;
+            let api = management(a, token.expose()).await?;
             let account = membership(api.get_account_authorization().await)?.ok_or(BAD)?;
-            if !policy::delegated_profile(account.id == self.user.subject, account.is_active) {
+            if !policy::active_subject(account.id == self.user.subject, account.is_active) {
                 return Err(BAD);
             }
             return Ok(token.clone());
         }
-        if let Some(ProxyCredential::Bearer(client, token)) = &self.token {
-            profile(client, token).await?;
-            return Ok(token.token().expose().to_owned());
+        if let Some(ProxyCredential::Forwarded(client, identity, token)) = &self.token {
+            if nyxid_client::is_agent_key(token.expose()) {
+                let api = management(a, token.expose()).await?;
+                let query = nyxid_api::GetMeQuery {
+                    view: Some("identity".into()),
+                };
+                let Some(nyxid_api::CurrentIdentityResponse::AgentKeyIdentityResponse(key)) =
+                    membership(api.get_me(&query).await)?
+                else {
+                    return Err(BAD);
+                };
+                if !policy::active_subject(key.id == identity.subject, key.status == "active") {
+                    return Err(BAD);
+                }
+            } else {
+                let access = client
+                    .forwarded_token(identity, token.expose())
+                    .await
+                    .map_err(|e| match e {
+                        nyxid_client::Error::Refused(nyxid_client::Refusal::Subject) => BAD,
+                        nyxid_client::Error::Refused(_) => ORG_LOGIN,
+                        _ => ORG_DOWN,
+                    })?;
+                profile(client, &access).await?;
+            }
+            return Ok(token.clone());
         }
         let (client, token) = self.browser_grant(a).await?;
         profile(client, &token).await?;
-        Ok(token.token().expose().to_owned())
+        Ok(token.token().clone())
     }
-    // verus-boundary c444efea8feca5892f7db9eee9d5efea3dd1a2aa1ff030ba075568c2d1179de3 Supplies each typed organization ID and name length to org_row, checks known_role and serializes the response.
+    // verus-boundary 28a84d09af6e6388f59d63e24e27fdef2e897a319aedf7a2cf5f911da010762f Supplies each typed organization ID and name length to org_row, checks known_role and serializes the response.
     pub async fn organizations(&self, a: &App) -> Result<Vec<Value>> {
-        let api = management(a, &self.verified_token(a).await?).await?;
+        let api = management(a, self.verified_token(a).await?.expose()).await?;
         answer(api.list_orgs().await)?
             .orgs
             .into_iter()
@@ -937,7 +961,7 @@ impl Actor {
             })
             .collect()
     }
-    // verus-boundary e4141ed5dd03b50e22291353db04fac337ade96fe68d5668b11f4e73f74fe3a0 Checks org_id, returns the signed_viewer result when applicable, otherwise fetches the named live membership and decodes its role.
+    // verus-boundary dae7a75a35b6ec0c9abe86a3cd96428241b00e7f9604cb2a13ea79cc2c912f1e Checks org_id, returns the signed_viewer result when applicable, otherwise fetches the named live membership and decodes its role.
     pub async fn role(&self, a: &App, id: &str) -> Result<Option<String>> {
         if !org_id(id) {
             return Ok(None);
@@ -951,7 +975,7 @@ impl Actor {
             // Grant organizational write roles only from a live membership response.
             return Ok(Some("viewer".into()));
         }
-        let api = management(a, &self.verified_token(a).await?).await?;
+        let api = management(a, self.verified_token(a).await?.expose()).await?;
         let Some(row) = membership(api.get_org_authorization(id).await)? else {
             return Ok(None);
         };

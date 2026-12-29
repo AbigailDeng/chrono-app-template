@@ -9,7 +9,7 @@ pub struct SetupForm {
 
 const UNAVAILABLE: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
 
-// verus-boundary 9a95447c95811b7c8c1be95dcf2ef3d7ebc978193728f5dcadaa004209ba4841 Passes the configured service/slug and hosted browser to setup_binding, checks the HTTP Origin and applies setup_subject to the sealed session before retrieving a token and redirecting.
+// verus-boundary b119b567d1be82ac3eb0e4651ed9076af4cc524c052e669e50dfc9f3aa9cfd8b Passes the configured service/slug and hosted browser to setup_binding, checks the HTTP Origin and applies setup_subject to the sealed session before retrieving a token and redirecting.
 pub async fn start(
     State(app): State<App>,
     headers: HeaderMap,
@@ -41,7 +41,7 @@ pub async fn start(
     };
     let result = async {
         let token = actor.verified_token(&app).await?;
-        destination(&app, &token, service, slug, &browser.origin).await
+        destination(&app, token.expose(), service, slug, &browser.origin).await
     }
     .await;
     Ok(match result {
