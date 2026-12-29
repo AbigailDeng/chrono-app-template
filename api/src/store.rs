@@ -77,7 +77,7 @@ impl Store {
                 .build(),
         )
     }
-    // verus-boundary 419be25d91731808b549dd54136d110569756c77d86b48fc0b3c3ff73d23d07b Parses MongoDB options, configures the driver and uses configured_database to select the explicit or URI database before applying the app default. Builds the lazy Redis manager selected by redis_endpoint.
+    // verus-boundary a3a936cf900556f6fca5c0186ff5ab8308ebd45c56a8285dccb2cd539681a8ea Parses MongoDB options, configures the driver and uses configured_database to select the explicit or URI database before applying the app default. Builds the lazy Redis manager selected by redis_endpoint.
     pub async fn new(env: &Settings) -> std::result::Result<Self, Box<dyn Error>> {
         let mut opts = ClientOptions::parse(
             env.get("MONGODB_URI")

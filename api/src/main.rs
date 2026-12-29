@@ -82,7 +82,7 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary cd38da32b4b5ba5694226701d80aad9d3d78bc7983def0224dcca25261e67be5 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the client, stores, actors and registered actions using task_configuration and task_module.
+    // verus-boundary 5adfbdf4b480997166b8f412b9b148a17662fe83439a6ab9a35b2d7ddf23d94c Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the client, stores, actors and registered actions using task_configuration and task_module.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -199,7 +199,7 @@ async fn request_latency(request: Request, next: Next) -> Response {
     response
 }
 
-// verus-boundary eda5946735db11e344ae9595e6851669f8a888a3cdad8ab1ee0708fda47ae892 Registers Axum routes including verified task_module opt-in, middleware and fixed response headers for Summer.
+// verus-boundary f729c3e422bcdb5b8026872f099c9a7d8a1644b13cd1ae3bb742f6871f29d126 Registers Axum routes including verified task_module opt-in, middleware and fixed response headers for Summer.
 async fn router(app: App) -> std::result::Result<Router, Box<dyn Error>> {
     // Login and logout must remain reachable even when the old session is invalid.
     let browser = Router::new()
