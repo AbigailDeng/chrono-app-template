@@ -2033,8 +2033,8 @@ dependencies = [
 
 [[package]]
 name = "nyxid-api"
-version = "0.1.0"
-source = "git+https://github.com/ChronoAIProject/NyxID?rev=582d5aec792025e3f37bca31e5263017058014c0#582d5aec792025e3f37bca31e5263017058014c0"
+version = "0.2.0"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28#8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28"
 dependencies = [
  "futures-util",
  "gloo-timers",
@@ -2050,8 +2050,8 @@ dependencies = [
 
 [[package]]
 name = "nyxid-client"
-version = "0.5.0"
-source = "git+https://github.com/ChronoAIProject/NyxID?rev=582d5aec792025e3f37bca31e5263017058014c0#582d5aec792025e3f37bca31e5263017058014c0"
+version = "0.6.0"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28#8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.3",

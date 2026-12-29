@@ -14,8 +14,8 @@ lab-ca = []
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
 
 [dependencies]
-nyxid-client = { git = "https://github.com/ChronoAIProject/NyxID", rev = "582d5aec792025e3f37bca31e5263017058014c0", default-features = false, features = ["aws-lc-rs"] }
-nyxid-api = { git = "https://github.com/ChronoAIProject/NyxID", rev = "582d5aec792025e3f37bca31e5263017058014c0", default-features = false, features = ["aws-lc-rs"] }
+nyxid-client = { git = "https://github.com/ChronoAIProject/NyxID", rev = "8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28", default-features = false, features = ["aws-lc-rs"] }
+nyxid-api = { git = "https://github.com/ChronoAIProject/NyxID", rev = "8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28", default-features = false, features = ["aws-lc-rs"] }
 chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "52d947849e89f43cd702556e1184dd4afe92a28c" }
 chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.7.0" }
 axum = "0.8"
