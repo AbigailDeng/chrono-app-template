@@ -2,6 +2,17 @@
 
 **English** · [简体中文](README.zh.md)
 
+## Try the standalone campaign review
+
+Create and clone a project from the template. With Node.js 24 or newer, run these commands at the repository root.
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
+```
+
+Open the [English](http://127.0.0.1:5194/en/demo) or [Chinese](http://127.0.0.1:5194/zh/demo) demo, also linked under Project links in the local Developer Center. Edit a headline, switch languages, approve or return each poster and undo a decision. Refresh to reset the in-memory samples. No API, database or sign-in service is required. Production builds exclude this demo by default. Set `VITE_REVIEW_DEMO=true` at build time to enable it.
+
 Build a Nyx app from this GitHub template. The developer center shows how to connect browser sign-in and agent identity, customize the interface, and publish your own site through chrono-cd. React and TypeScript serve the web interface at `/`. A Rust API built with Axum, Kameo, Tokio and MongoDB runs as a separate service on the same origin at `/api`. [Use this template](https://github.com/ChronoAIProject/chrono-app-template/generate) · [Open the developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [中文开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers)
 
 [Quick start](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/quickstart) · [API, identity and Assistant](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/identity) · [Architecture and data](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/architecture) · [Deploy and verify](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/deployment)
