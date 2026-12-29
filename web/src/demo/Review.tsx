@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ArrowRight, Check, Languages, LockKeyhole, RotateCcw, Undo2 } from 'lucide-react'
 import { messages } from '../messages'
+import { useMonitor } from './Monitor'
 import { Badge, Button, Feedback, Input } from '../ui/Controls'
 import './review.css'
 
@@ -16,6 +17,7 @@ export function Review({ initialLocale }: { initialLocale: 'en' | 'zh' }) {
   })
   const [invalid, setInvalid] = useState(false)
   const t = messages(locale, 'review')
+  const { record, panel } = useMonitor(locale)
   const { status, headline = t[active + 'Headline'] } = drafts[active]
   const next = designs.find(id => drafts[id].status === 'waiting')
   const reviewed = designs.filter(id => drafts[id].status !== 'waiting').length
@@ -39,6 +41,7 @@ export function Review({ initialLocale }: { initialLocale: 'en' | 'zh' }) {
   function decide(result: 'approved' | 'returned') {
     if (!headline.trim()) { setInvalid(true); return }
     update({ status: result })
+    record(result === 'approved' ? 'demo_review_approved' : 'demo_review_returned')
   }
 
   return <div className="review ui-sample" data-theme="light">
@@ -92,6 +95,7 @@ export function Review({ initialLocale }: { initialLocale: 'en' | 'zh' }) {
             </div>
           </>}
         </section>
+        {panel}
       </div>
       <footer><LockKeyhole size={14} />{t.privacy}</footer>
     </main>

@@ -13,6 +13,12 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 Open the [English](http://127.0.0.1:5194/en/demo) or [Chinese](http://127.0.0.1:5194/zh/demo) demo, also linked under Project links in the local Developer Center. Edit a headline, switch languages, approve or return each poster and undo a decision. Refresh to reset the in-memory samples. No API, database or sign-in service is required. Production builds exclude this demo by default. Set `VITE_REVIEW_DEMO=true` at build time to enable it.
 
+### Check events and errors
+
+The panel shows up to five local results. Test error capture catches a fixed error and leaves the review usable. To verify PostHog, set `VITE_ANALYTICS_ENV=qa`, `VITE_POSTHOG_REGION=us` (or `eu`), `VITE_POSTHOG_QA_ORIGIN=http://127.0.0.1:5194` and `VITE_POSTHOG_QA_KEY` (a dedicated test project's public `phc_` token) in a local `web/.env.local`. Never commit the file or use a personal key. Restart the frontend. The exact origin must match and Do Not Track disables sharing.
+
+Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
+
 Build a Nyx app from this GitHub template. The developer center shows how to connect browser sign-in and agent identity, customize the interface, and publish your own site through chrono-cd. React and TypeScript serve the web interface at `/`. A Rust API built with Axum, Kameo, Tokio and MongoDB runs as a separate service on the same origin at `/api`. [Use this template](https://github.com/ChronoAIProject/chrono-app-template/generate) · [Open the developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [中文开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers)
 
 [Quick start](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/quickstart) · [API, identity and Assistant](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/identity) · [Architecture and data](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/architecture) · [Deploy and verify](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/deployment)
