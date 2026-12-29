@@ -330,33 +330,6 @@ pub fn grant_expiry(session: u64, now: u64, lifetime: Option<u64>) -> u64 {
     session.min(now.saturating_add(lifetime.unwrap_or(3600)))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (bearer && token_length > 0),
-))]
-pub fn exchange_token(bearer: bool, token_length: usize) -> bool {
-    bearer && token_length > 0
-}
-
-pub enum OrgReply {
-    Read,
-    SignIn,
-    NoMembership,
-    Unavailable,
-}
-#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
-    (r is Read) == (status == 200), (r is SignIn) == (status == 401),
-    (r is NoMembership) == ((status == 403 || status == 404) && membership),
-    (r is Unavailable) == (status != 200 && status != 401 && !(membership && (status == 403 || status == 404))),
-))]
-pub fn org_reply(status: u16, membership: bool) -> OrgReply {
-    match status {
-        200 => OrgReply::Read,
-        401 => OrgReply::SignIn,
-        s if (s == 403 || s == 404) && membership => OrgReply::NoMembership,
-        _ => OrgReply::Unavailable,
-    }
-}
-
 pub enum LoginReply<T> {
     Exchange(T),
     Cancelled,

@@ -10,6 +10,18 @@ pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity")
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
 
+pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder> {
+    let profile = a.org_base.join("/oauth/userinfo").map_err(|_| DOWN)?;
+    Ok(nyxid_client::NyxId::builder(issuer)
+        .issuers([issuer])
+        .audiences([issuer])
+        .endpoint(nyxid_client::Endpoint::PublicKeys, jwks.as_str())
+        .endpoint(nyxid_client::Endpoint::UserInfo, profile.as_str())
+        .question_timeout(Duration::from_secs(8))
+        .key_cache_lifetime(Duration::from_secs(300))
+        .transport(Transport(a.http.clone())))
+}
+
 #[derive(Clone)]
 pub(crate) struct Transport(pub reqwest::Client);
 

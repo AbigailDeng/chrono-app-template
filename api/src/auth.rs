@@ -3,7 +3,7 @@ pub mod service_setup;
 use super::*;
 pub(crate) use crate::auth_policy::org_id;
 use crate::auth_policy::{self as policy, valid_state};
-use crate::identity::{endpoint, now, one, Keys, BAD};
+use crate::identity::{endpoint, now, one, BAD};
 use axum::{
     extract::Query,
     http::{
@@ -16,8 +16,9 @@ use base64::{
     Engine,
 };
 use mongodb::bson::{doc, DateTime};
+use nyxid_client::{Accepted, AccessToken, Endpoint, NyxId, SignInMemory};
 use ring::{
-    aead, digest,
+    aead,
     rand::{SecureRandom, SystemRandom},
 };
 use serde::{Deserialize, Serialize};
@@ -31,11 +32,10 @@ pub struct Browser {
     pub discovery: Url,
     origin: String,
     cookie_flags: policy::CookieFlags,
-    client: String,
-    secret: String,
+    client: nyxid_client::Client,
     key: aead::LessSafeKey,
     provider: OnceCell<Provider>,
-    keys: Keys,
+    nyxid: OnceCell<NyxId>,
 }
 #[derive(Deserialize)]
 struct Provider {
@@ -102,7 +102,28 @@ fn cookie(r: &mut Response, value: String) {
     r.headers_mut()
         .append(SET_COOKIE, value.parse().expect("ASCII cookie"));
 }
+impl Provider {
+    fn introspection(&self) -> Option<Url> {
+        let remote = endpoint(self.introspection_endpoint.as_deref()?, true).ok()?;
+        (remote.origin() == self.token_endpoint.origin()).then_some(remote)
+    }
+}
 impl Browser {
+    async fn nyxid(&self, a: &App) -> Result<&NyxId> {
+        self.nyxid
+            .get_or_try_init(|| async {
+                let p = self.provider(&a.http).await?;
+                let mut builder = identity::client(a, &p.issuer, &p.jwks_uri)?
+                    .endpoint(Endpoint::Authorization, p.authorization_endpoint.as_str())
+                    .endpoint(Endpoint::Token, p.token_endpoint.as_str());
+                if let Some(url) = p.introspection() {
+                    builder = builder.endpoint(Endpoint::Introspection, url.as_str());
+                }
+                builder.build().map_err(|_| ORG_DOWN)
+            })
+            .await
+    }
+
     // verus-boundary b9035b68e2cbb9ea7b07fc86767db08736229b8e3953b484cbf9d6897090397d Reads environment settings, parses endpoints through trusted_endpoint, selects cookie_flags for the parsed origin, and constructs the ring AES key from base64.
     pub fn new(env: &Settings) -> std::result::Result<Option<Self>, Box<dyn Error>> {
         if !env.keys().any(|k| k.starts_with("NYXID_OAUTH_")) {
@@ -129,28 +150,29 @@ impl Browser {
         Ok(Some(Self {
             cookie_flags: policy::cookie_flags(origin.scheme() == "https"),
             origin: origin.origin().ascii_serialization(),
-            client: field("NYXID_OAUTH_CLIENT_ID")?,
-            secret: field("NYXID_OAUTH_CLIENT_SECRET")?,
+            client: nyxid_client::Client::confidential(
+                field("NYXID_OAUTH_CLIENT_ID")?,
+                field("NYXID_OAUTH_CLIENT_SECRET")?,
+            ),
             discovery,
             key: aead::LessSafeKey::new(key),
             provider: OnceCell::new(),
-            keys: Keys::new(),
+            nyxid: OnceCell::new(),
         }))
     }
     // verus-boundary ec13a7b59f4e23826e743dca6632bef1eb21d72d5b106c63029a90b6d4d756c0 Fetches the discovery JSON in a Tokio OnceCell and validates the issuer, authorization endpoint, token endpoint and JWKS URL individually through endpoint/trusted_endpoint; any invalid URL aborts initialization.
     async fn provider(&self, http: &reqwest::Client) -> Result<&Provider> {
         self.provider
             .get_or_try_init(|| async {
-                let p: Provider = http
-                    .get(self.discovery.clone())
-                    .send()
-                    .await
-                    .map_err(|_| BAD)?
-                    .error_for_status()
-                    .map_err(|_| BAD)?
-                    .json()
+                use nyxid_client::Transport as _;
+                let request = axum::http::Request::get(self.discovery.as_str())
+                    .body(Vec::new())
+                    .map_err(|_| BAD)?;
+                let reply = identity::Transport(http.clone())
+                    .send(request, 1024 * 1024)
                     .await
                     .map_err(|_| BAD)?;
+                let p: Provider = serde_json::from_slice(reply.body()).map_err(|_| BAD)?;
                 for s in [
                     p.issuer.as_str(),
                     p.authorization_endpoint.as_str(),
@@ -170,7 +192,7 @@ impl Browser {
     // verus-boundary a50898d118b706b5d2ef6a9e8e72c41ea965cd63400bc40ae2eacba3b9b2cfa7 Serializes the origin, client, discovery URL and cookie purpose into ring's authenticated associated data.
     fn aad(&self, purpose: &str) -> aead::Aad<Vec<u8>> {
         aead::Aad::from(
-            serde_json::to_vec(&(&self.origin, &self.client, &self.discovery, purpose)).unwrap(),
+            serde_json::to_vec(&(&self.origin, &self.client.id, &self.discovery, purpose)).unwrap(),
         )
     }
     // verus-boundary 8b11ea3f66bd24d3837448d15e78899f4fd23e1a5c00e56b7a418656403b08fe Serializes expiry and payload, draws a nonce from the OS, and calls ring's authenticated encryption before base64 encoding.
@@ -275,46 +297,17 @@ pub async fn authorize(
     let Some(b) = &a.browser else {
         return unavailable();
     };
-    let Ok(provider) = b.provider(&a.http).await else {
-        return unavailable();
-    };
-    let mut configured = nyxid_client::NyxId::builder(&provider.issuer)
-        .issuers([provider.issuer.clone()])
-        .endpoint(
-            nyxid_client::Endpoint::Authorization,
-            provider.authorization_endpoint.as_str(),
-        )
-        .endpoint(
-            nyxid_client::Endpoint::Token,
-            provider.token_endpoint.as_str(),
-        )
-        .endpoint(
-            nyxid_client::Endpoint::PublicKeys,
-            provider.jwks_uri.as_str(),
-        )
-        .transport(identity::Transport(a.http.clone()));
-    if let Some(endpoint) = &provider.introspection_endpoint {
-        configured = configured.endpoint(nyxid_client::Endpoint::Introspection, endpoint);
-    }
-    let Ok(client) = configured.build() else {
+    let Ok(client) = b.nyxid(&a).await else {
         return unavailable();
     };
     let sign_in = client.start_sign_in(
-        &nyxid_client::Client::confidential(&b.client, b.secret.clone()),
+        &b.client,
         &nyxid_client::SignInRequest::new(&b.callback()).scopes(&["profile"]),
     );
-    #[derive(Deserialize)]
-    struct Memory {
-        state: String,
-        nonce: String,
-        verifier: String,
-    }
-    let memory = serde_json::to_value(&sign_in.memory).and_then(serde_json::from_value::<Memory>);
-    let Ok(Memory {
-        state,
-        nonce,
-        verifier,
-    }) = memory
+    let Some((_, state)) = sign_in
+        .address
+        .query_pairs()
+        .find(|(name, _)| name == "state")
     else {
         return unavailable();
     };
@@ -326,104 +319,46 @@ pub async fn authorize(
     }
     let flow = b.seal(
         &purpose,
-        (nonce, verifier, policy::flow_language(lang)),
+        (sign_in.memory, policy::flow_language(lang)),
         now() + 600,
     );
     cookie(&mut r, b.cookie(&purpose, &flow, 600));
     r
 }
-#[derive(Deserialize)]
-struct Tokens {
-    id_token: String,
-    access_token: String,
-    expires_in: Option<u64>,
-    token_type: String,
-}
-// verus-boundary a010653fe7415868abc682c8a011b19567c4a640d807a14b35a35e85c9da2857 Posts the authorization code once, verifies the ID token through id_claims, and retains exchange_token, login_subject, login_claims, session_end, grant_expiry and display_chars for the original session and MongoDB grant formats.
-async fn exchange(
+async fn start_session(
     a: &App,
     b: &Browser,
-    code: &str,
-    verifier: &str,
-    nonce: &str,
-    response_issuer: Option<&str>,
+    memory: SignInMemory,
+    query: &HashMap<String, String>,
 ) -> Result<String> {
-    let p = b.provider(&a.http).await?;
-    if response_issuer.is_some_and(|issuer| issuer != p.issuer) {
-        return Err(BAD);
-    }
-    let tok: Tokens = a
-        .http
-        .post(p.token_endpoint.clone())
-        .form(&[
-            ("grant_type", "authorization_code"),
-            ("code", code),
-            ("redirect_uri", &b.callback()),
-            ("client_id", &b.client),
-            ("client_secret", &b.secret),
-            ("code_verifier", verifier),
-        ])
-        .send()
-        .await
-        .map_err(|_| BAD)?
-        .error_for_status()
-        .map_err(|_| BAD)?
-        .json()
+    let callback = serde_json::from_value(json!(query)).map_err(|_| BAD)?;
+    let signed = b
+        .nyxid(a)
+        .await?
+        .finish_sign_in(&b.client, memory, callback)
         .await
         .map_err(|_| BAD)?;
-    if !policy::exchange_token(
-        tok.token_type.eq_ignore_ascii_case("bearer"),
-        tok.access_token.len(),
-    ) {
-        return Err(BAD);
-    }
-    let c = b
-        .keys
-        .id_claims(
-            &a.http,
-            &p.jwks_uri,
-            &tok.id_token,
-            &nyxid_client::Expected {
-                client_id: &b.client,
-                issuers: &[&p.issuer],
-                nonce: Some(nonce),
-                access_token: Some(&tok.access_token),
-            },
-        )
-        .await?;
-    let sub = c["sub"]
-        .as_str()
-        .filter(|s| policy::login_subject(s.len()))
-        .ok_or(BAD)?;
-    if !access_policy::login_claims(
-        c["nonce"] == nonce,
-        c["iat"].as_u64(),
-        now(),
-        c.get("azp").map(|v| v == &b.client),
-        c["aud"].as_array().is_some_and(|aud| aud.len() > 1),
-    ) {
-        return Err(BAD);
-    }
-    if c.get("at_hash").is_some_and(|v| {
-        v != &B64
-            .encode(&digest::digest(&digest::SHA256, tok.access_token.as_bytes()).as_ref()[..16])
-    }) {
+    let sub = signed.person.subject.as_str();
+    let access = signed.tokens.access.expose();
+    if !policy::login_subject(sub.len()) || access.is_empty() {
         return Err(BAD);
     }
     let now = now();
-    let until = access_policy::session_end(c["exp"].as_u64().ok_or(BAD)?, now);
+    let until = access_policy::session_end(signed.person.expires.try_into().map_err(|_| BAD)?, now);
     if !policy::unexpired(until, now) {
         return Err(BAD);
     }
     let user = User {
         subject: sub.into(),
-        name: c["name"]
-            .as_str()
+        name: signed
+            .person
+            .name
+            .as_deref()
             .map(|s| policy::display_chars(s).into_iter().collect()),
     };
     let id = secret();
-    let exp = policy::grant_expiry(until, now, tok.expires_in);
-    let cipher = b.seal(&format!("grant:{sub}:{id}"), tok.access_token, exp);
+    let exp = policy::grant_expiry(until, now, Some(signed.tokens.expires_in.as_secs()));
+    let cipher = b.seal(&format!("grant:{sub}:{id}"), access, exp);
     let grant=async{a.store.grants().await?.insert_one(doc!{"_id":&id,"subject":sub,"ciphertext":cipher,"expiresAt":DateTime::from_millis(exp as i64 *1000)}).await?;Ok::<_,ApiError>(id)}.await.ok();
     Ok(b.cookie(
         "session",
@@ -444,32 +379,20 @@ pub async fn callback(
         return redirect(&account(None, Some("failed")));
     };
     let purpose = format!("flow-{state}");
-    let Some((nonce, verifier, lang)) = b.read::<(String, String, Option<String>)>(&h, &purpose)
-    else {
+    let Some((memory, lang)) = b.read::<(SignInMemory, Option<String>)>(&h, &purpose) else {
         return redirect(&account(None, Some("failed")));
     };
     let lang = lang.as_deref();
     let code = q.get("code");
     let mut r = match policy::login_reply(q.get("error").map(|e| e == "access_denied"), code) {
-        policy::LoginReply::Exchange(code) => {
-            match exchange(
-                &a,
-                b,
-                code,
-                &verifier,
-                &nonce,
-                q.get("iss").map(String::as_str),
-            )
-            .await
-            {
-                Ok(session) => {
-                    let mut r = redirect(&account(lang, None));
-                    cookie(&mut r, session);
-                    r
-                }
-                Err(_) => redirect(&account(lang, Some("failed"))),
+        policy::LoginReply::Exchange(_) => match start_session(&a, b, memory, &q).await {
+            Ok(session) => {
+                let mut r = redirect(&account(lang, None));
+                cookie(&mut r, session);
+                r
             }
-        }
+            Err(_) => redirect(&account(lang, Some("failed"))),
+        },
         policy::LoginReply::Cancelled => redirect(&account(lang, Some("cancelled"))),
         policy::LoginReply::Failed => redirect(&account(lang, Some("failed"))),
     };
@@ -736,24 +659,46 @@ pub async fn action_actor(
     }
     Ok(actor)
 }
-// verus-boundary 3088750dee74a29aa893f33a98cf1c67241e3aae267e336e7b7b45b4bc162205 Makes the bearer-authenticated HTTP request and translates the response with org_reply before decoding its JSON.
-async fn read_org(
-    a: &App,
-    operation: &'static str,
-    path: &str,
-    token: &str,
-    membership: bool,
-) -> Result<Value> {
-    let url = a.org_base.join(path).map_err(|_| ORG_DOWN)?;
-    let (status, body) =
-        identity::read_headers(&a.http, &url, Some(token), operation, ORG_DOWN).await?;
-    match policy::org_reply(status.as_u16(), membership) {
-        policy::OrgReply::SignIn => Err(ORG_LOGIN),
-        policy::OrgReply::NoMembership => Ok(Value::Null),
-        policy::OrgReply::Read => body.await,
-        policy::OrgReply::Unavailable => Err(ORG_DOWN),
+async fn management(a: &App, token: &str) -> Result<nyxid_api::Client> {
+    let client = a
+        .management
+        .get_or_try_init(|| async {
+            let root = a.org_base.join("/").map_err(|_| ORG_DOWN)?;
+            nyxid_api::Client::new(
+                root.as_str(),
+                identity::Transport(a.http.clone()),
+                nyxid_api::Credential::Anonymous,
+            )
+            .map(|client| client.with_limits(Duration::from_secs(8), 20 * 1024 * 1024))
+            .map_err(|_| ORG_DOWN)
+        })
+        .await?;
+    Ok(client
+        .clone()
+        .with_credential(nyxid_api::Credential::Bearer(token.into())))
+}
+
+fn answer<T>(reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>) -> Result<T> {
+    match reply {
+        Ok(reply) => Ok(reply.body),
+        Err(nyxid_api::Error::Http(e)) if e.status == StatusCode::UNAUTHORIZED => Err(ORG_LOGIN),
+        Err(_) => Err(ORG_DOWN),
     }
 }
+
+fn membership<T>(
+    reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
+) -> Result<Option<T>> {
+    match reply {
+        Err(nyxid_api::Error::Http(e))
+            if matches!(e.status, StatusCode::FORBIDDEN | StatusCode::NOT_FOUND) =>
+        {
+            Ok(None)
+        }
+        other => answer(other).map(Some),
+    }
+}
+
 // verus-boundary 51ba7c5666a9c688f80212908d2d36d3047f6a52c20e395da99dc8a1405db81c Fetches the provider's userinfo JSON and requires its subject to match the current user.
 async fn verify_userinfo(a: &App, user: &User, token: &str) -> Result<Value> {
     let profile = read_org(a, "userinfo", "/oauth/userinfo", token, false).await?;
@@ -838,25 +783,23 @@ pub(crate) async fn grant_administrator<'a>(
     if !trusted_delegation {
         return Err(DENIED);
     }
-    let profile = read_org(a, "profile", "/api/v1/users/me", delegation, true).await?;
-    let membership = read_org(
-        a,
-        "membership",
-        &format!("/api/v1/orgs/{org}/members/{subject}/authorization"),
-        delegation,
-        true,
-    )
-    .await?;
+    let api = management(a, delegation).await?;
+    let Some(nyxid_api::CurrentIdentityResponse::UserProfileResponse(profile)) =
+        membership(api.get_me(&Default::default()).await)?
+    else {
+        return Err(DENIED);
+    };
+    let member = membership(api.get_member_authorization(org, subject).await)?.ok_or(DENIED)?;
     // Organization keys can project admin at the organization endpoint itself.
     // Require a personal account and its exact, current membership instead.
     if permissions::decision::grant_administrator(
         trusted_delegation,
-        profile["id"] == subject,
-        profile["user_type"] == "person",
-        profile["is_active"] == true,
-        membership["user_id"] == subject,
-        membership["role"] == "admin",
-        membership.get("revoked_at") == Some(&Value::Null),
+        profile.id == subject,
+        profile.user_type == "person",
+        profile.is_active,
+        member.user_id == subject,
+        member.role == "admin",
+        member.revoked_at.is_none(),
     ) {
         Ok(&provider.issuer)
     } else {
@@ -884,19 +827,15 @@ impl Actor {
         subject: &str,
     ) -> Result<bool> {
         let token = self.verified_token(a).await?;
-        let account = read_org(
-            a,
-            "service_account",
-            &format!("/api/v1/admin/service-accounts/{subject}"),
-            &token,
-            true,
-        )
-        .await?;
+        let api = management(a, &token).await?;
+        let Some(account) = membership(api.get_service_account(subject).await)? else {
+            return Ok(false);
+        };
         Ok(policy::service_owner(
-            account["id"] == subject,
-            account["owner_id"] == org,
-            account["purpose"] == "general",
-            account["is_active"] == true,
+            account.id == subject,
+            account.owner_id == org,
+            account.purpose == "general",
+            account.is_active,
         ))
     }
 
@@ -961,18 +900,9 @@ impl Actor {
     // verus-boundary 54575d6d1e8f21869cb4a7062dbd06d862186faf0203d9c99d25a69ac8ee2fa2 Checks delegated accounts with delegated_profile, loads browser grants when needed, and verifies other token subjects through provider userinfo.
     async fn verified_token(&self, a: &App) -> Result<String> {
         if let Some(ProxyCredential::Delegated(token)) = &self.token {
-            let account = read_org(
-                a,
-                "authorization",
-                "/api/v1/users/me/authorization",
-                token,
-                true,
-            )
-            .await?;
-            if !policy::delegated_profile(
-                account["id"] == self.user.subject,
-                account["is_active"] == true,
-            ) {
+            let api = management(a, token).await?;
+            let account = membership(api.get_account_authorization().await)?.ok_or(BAD)?;
+            if !policy::delegated_profile(account.id == self.user.subject, account.is_active) {
                 return Err(BAD);
             }
             return Ok(token.clone());
@@ -987,29 +917,16 @@ impl Actor {
     }
     // verus-boundary e3376cbeea4083cdd4cf510762a32f13310bc2be0380ca7669fa1026b4848135 Parses the organizations API response, validates each identifier and role and serializes the public rows.
     pub async fn organizations(&self, a: &App) -> Result<Vec<Value>> {
-        let data = read_org(
-            a,
-            "orgs",
-            "/api/v1/orgs",
-            &self.verified_token(a).await?,
-            false,
-        )
-        .await?;
-        data["orgs"]
-            .as_array()
-            .ok_or(ORG_DOWN)?
-            .iter()
+        let api = management(a, &self.verified_token(a).await?).await?;
+        answer(api.list_orgs().await)?
+            .orgs
+            .into_iter()
             .map(|r| {
-                let name = r["display_name"]
-                    .as_str()
-                    .filter(|v| !v.is_empty())
-                    .or(r["slug"].as_str())
-                    .filter(|v| !v.is_empty() && v.len() <= 1024)
-                    .ok_or(ORG_DOWN)?;
-                if !r["id"].as_str().is_some_and(org_id) {
+                let name = r.display_name.filter(|v| !v.is_empty()).unwrap_or(r.slug);
+                if name.is_empty() || name.len() > 1024 || !org_id(&r.id) {
                     return Err(ORG_DOWN);
                 }
-                Ok(json!({"id":r["id"],"role":role(r)?,"name":name}))
+                Ok(json!({"id":r.id,"role":role(r.your_role)?,"name":name}))
             })
             .collect()
     }
@@ -1027,28 +944,19 @@ impl Actor {
             // Grant organizational write roles only from a live membership response.
             return Ok(Some("viewer".into()));
         }
-        let row = read_org(
-            a,
-            "org_role",
-            &format!("/api/v1/orgs/{id}/authorization"),
-            &self.verified_token(a).await?,
-            true,
-        )
-        .await?;
-        if row.is_null() {
+        let api = management(a, &self.verified_token(a).await?).await?;
+        let Some(row) = membership(api.get_org_authorization(id).await)? else {
             return Ok(None);
-        }
-        if row["id"] != id {
+        };
+        if row.id != id {
             return Err(ORG_DOWN);
         }
-        Ok(Some(role(&row)?.into()))
+        role(row.your_role).map(Some)
     }
 }
-// verus-boundary 8206219cc9ca8308a8ba673e47b425ea1fe49a0488b6c35b0ce73d80f30fde2a Reads the provider's your_role JSON string and applies known_role to its three supported spellings.
-fn role(row: &Value) -> Result<&str> {
-    row["your_role"]
-        .as_str()
-        .filter(|r| policy::known_role(*r == "admin", *r == "member", *r == "viewer"))
+fn role(value: String) -> Result<String> {
+    policy::known_role(value == "admin", value == "member", value == "viewer")
+        .then_some(value)
         .ok_or(ORG_DOWN)
 }
 

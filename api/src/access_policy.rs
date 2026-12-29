@@ -231,30 +231,6 @@ pub fn create_deployment_thread(granted: bool, role: ThreadRole, public: bool) -
     }
 }
 
-/// A JWT verifier supplies signature, issuer and audience membership. For
-/// multiple audiences OpenID Connect also requires this client's azp.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (nonce_matches && (issued matches Some(t) && t as int <= now as int + 5)
-        && if multiple_audiences { authorized_party == Some(true) } else { authorized_party != Some(false) }),
-))]
-pub fn login_claims(
-    nonce_matches: bool,
-    issued: Option<u64>,
-    now: u64,
-    authorized_party: Option<bool>,
-    multiple_audiences: bool,
-) -> bool {
-    nonce_matches
-        && match issued {
-            Some(t) => t.saturating_sub(now) <= 5,
-            None => false,
-        }
-        && match authorized_party {
-            Some(matches) => matches,
-            None => !multiple_audiences,
-        }
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(end => ensures
     end <= provider_expiry,
     end as int <= now as int + 3600,

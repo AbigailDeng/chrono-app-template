@@ -51,22 +51,6 @@ pub async fn start(
     })
 }
 
-// verus-boundary 6459a36b9f96d27c101f44e5b3a32f1549a136873d7ea21ca62811ac9d49edb0 Applies org_reply to the HTTP status of every typed management reply before its body is used, without exposing provider bodies.
-fn provider_reply<T>(
-    reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>,
-) -> Result<T> {
-    let (status, body) = match reply {
-        Ok(reply) => (reply.status, Some(reply.body)),
-        Err(nyxid_api::Error::Http(refusal)) => (refusal.status, None),
-        Err(_) => return Err(UNAVAILABLE),
-    };
-    match policy::org_reply(status.as_u16(), false) {
-        policy::OrgReply::Read => body.ok_or(UNAVAILABLE),
-        policy::OrgReply::SignIn => Err(LOGIN),
-        _ => Err(UNAVAILABLE),
-    }
-}
-
 // verus-boundary 7e15b60afb85c94c2aaf99f0c6956767722ec5f2ea5a39831c69c1cf47829f92 Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
 pub(super) async fn destination(
     app: &App,
@@ -75,15 +59,8 @@ pub(super) async fn destination(
     slug: &str,
     origin: &str,
 ) -> Result<Url> {
-    let root = app.org_base.join("/").map_err(|_| UNAVAILABLE)?;
-    let client = nyxid_api::Client::new(
-        root.as_str(),
-        identity::Transport(app.http.clone()),
-        nyxid_api::Credential::Bearer(token.to_owned().into()),
-    )
-    .map_err(|_| UNAVAILABLE)?
-    .with_limits(Duration::from_secs(8), 20 * 1024 * 1024);
-    let inventory = provider_reply(client.provision_and_list_keys(&Default::default()).await)?;
+    let client = management(app, token).await?;
+    let inventory = answer(client.provision_and_list_keys(&Default::default()).await)?;
     let inventory = policy::full_inventory(match inventory {
         nyxid_api::KeyListReadResponse::KeyListResponse(list) => {
             policy::InventoryAnswer::Full(list)
@@ -133,7 +110,7 @@ pub(super) async fn destination(
         }
     }
 
-    let entry = provider_reply(client.get_catalog_entry(slug).await)?;
+    let entry = answer(client.get_catalog_entry(slug).await)?;
     let base_url = Url::parse(&entry.base_url).map_err(|_| UNAVAILABLE)?;
     if !policy::catalog_destination(
         entry.slug == slug,
@@ -141,7 +118,7 @@ pub(super) async fn destination(
     ) {
         return Err(UNAVAILABLE);
     }
-    let link = provider_reply(
+    let link = answer(
         client
             .create_catalog_link(&nyxid_api::CreateConnectLinkRequest {
                 service_slug: slug.to_owned(),
