@@ -51,7 +51,7 @@ pub async fn start(
     })
 }
 
-// verus-boundary 7e15b60afb85c94c2aaf99f0c6956767722ec5f2ea5a39831c69c1cf47829f92 Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
+// verus-boundary 54d5f8cd7c5a6cab3eba056d169f6e94afea28e80c40ad07223eb33db85a72ee Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
 pub(super) async fn destination(
     app: &App,
     token: &str,

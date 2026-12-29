@@ -9,6 +9,7 @@ pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity")
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
 
+// verus-boundary cc39a8826c5bd6c7a742665331c6abce42e9b9191fdcd5193bf7dfb44db02e2b Configures the NyxID issuer, access audience, public keys, UserInfo address, key lifetime and HTTP transport.
 pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder> {
     let profile = a.org_base.join("/oauth/userinfo").map_err(|_| DOWN)?;
     Ok(nyxid_client::NyxId::builder(issuer)
@@ -31,6 +32,7 @@ struct ReadContext {
 }
 
 impl nyxid_client::Transport for Transport {
+    // verus-boundary b6fbe9997e71de2bab4d4c76d84b2c743c0623bd19456d074b2c3271e6583caa Captures the local tracing dispatcher and request ID before NyxID spawns a shared key fetch.
     fn key_request_context(&self) -> axum::http::Extensions {
         let mut context = axum::http::Extensions::new();
         context.insert(ReadContext {
@@ -40,6 +42,7 @@ impl nyxid_client::Transport for Transport {
         context
     }
 
+    // verus-boundary e9d03427c4fdc80b20290f7c432a09f878b3aadb564bf2b8918e8a00858daf66 Converts the HTTP request for reqwest, selects a fixed log operation and restores the tracing context for key reads.
     fn send(
         &self,
         mut request: axum::http::Request<Vec<u8>>,
@@ -73,6 +76,7 @@ impl nyxid_client::Transport for Transport {
 }
 
 impl Transport {
+    // verus-boundary ac1fced07f327f8e92bea4800f3f4be0c41e0b8a809f6df2116ef39e1ae8c9a7 Bounds reqwest headers and body reads, calls retry_identity_get only for GET and records identity_read without URLs, tokens or response bodies.
     async fn request(
         &self,
         request: reqwest::Request,
@@ -180,7 +184,7 @@ impl Transport {
     }
 }
 
-// verus-boundary 9aafcd70650fa3caed4052ba0c243724dcfbe43510c05a5cbedeb5ebf7d62ec4 Reads the system clock in whole Unix seconds.
+// verus-boundary 18f6afdf4d0577f23d199385732075fd872497c11d4e10146a6e7b1f6642e75b Reads the system clock in whole Unix seconds.
 pub fn now() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -221,6 +225,7 @@ pub fn ident(s: &str) -> bool {
     )
 }
 
+// verus-boundary bc192aba7045799801250eae7adf6cfd97702500c1c03cc360c711d5d9082633 Maps NyxID refusals and unavailable identity or replay stores to the app HTTP errors.
 pub fn failure(error: nyxid_client::Error) -> ApiError {
     match error {
         nyxid_client::Error::Refused(_) => BAD,
@@ -238,6 +243,7 @@ struct Replay<'a> {
 }
 
 impl nyxid_client::SeenOnce for Replay<'_> {
+    // verus-boundary 08f2a562b82fdcf33162f4a56ad663286fe98fd407a50cf655194182b29480b8 Passes the signed jti and expiry to the existing service-scoped ReplayScope and maps a duplicate or unavailable store to SeenOnce.
     async fn claim(&self, _: &str, _: i64) -> std::result::Result<bool, StoreUnavailable> {
         match self.scope.claim(self.guard, &self.id, self.expires).await {
             Ok(()) => Ok(true),
@@ -265,7 +271,7 @@ impl Verifier {
         self.proxy.is_some()
     }
 
-    // verus-boundary 2ab53f508812e7c8373ac6af5143c723a4bc44f91ef7c5f685aed1b30cf5aaf0 Loads environment settings, validates trusted endpoints and identifiers, and opens the shared collection for distinct service scopes.
+    // verus-boundary b2b21cb7bf25789df0f17b6b094235ff20d6f8b3b3204e2af2dbd038899f2cef Loads environment settings, validates trusted endpoints and identifiers, and opens the shared collection for distinct service scopes.
     pub fn new(
         env: &Settings,
         store: &store::Store,
@@ -330,6 +336,7 @@ impl Verifier {
             nyxid: tokio::sync::OnceCell::new(),
         })
     }
+    // verus-boundary dff22e0234ee7efcca4b7433d391d14e25d11f790f0f3e359be27cab490c380c Checks the proxy assertion with identity, applies identifier and assertion_time, and calls once with the service replay store.
     pub async fn verify(
         &self,
         a: &App,

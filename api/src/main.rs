@@ -82,7 +82,7 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary ccc57d01cfc56937409d27679e9587db449b244cc00193745083838624cdb744 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary 2c197bf3fe73d0792ce4c427648d4bb7183198d7088ffb99288f9e95cf9d71cc Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;

@@ -172,6 +172,7 @@ impl ProxyCondition {
         }
     }
 
+    // verus-boundary a08dc9f7b6e7f6437e4770abbb148a5363beae7fe22b61c1ec116085c95cf69c Selects the typed claim lists and supplies string equality to evaluate_claims and claim_path.
     fn matches(&self, claims: &Claims) -> bool {
         let matches_field = |claim: Claim, alternatives: &[String]| {
             let values = match claim {
@@ -416,7 +417,7 @@ pub(crate) fn service_account_id(subject: &str) -> bool {
 #[derive(Default)]
 pub struct PolicyCache(Mutex<Option<(Policy, Enforcer)>>);
 
-// verus-boundary 4f25636202175ab013a205fbc4a82358083cf8e97b8dda0ce28fbd9622151d7b Reads the stored action condition and Casbin grant. Verified proxy_condition selects the condition by Principal kind; supplied signed JSON is matched before permitted combines the observation with the grant.
+// verus-boundary 0a9151a9e37a3385bbabc1d0357db7758895034a9805330a2702b488ce57ea1c Reads the organization policy and Casbin grant, applies proxy_condition to the typed claims and combines the result with permitted.
 pub async fn allowed(
     a: &App,
     organization: &str,
@@ -652,7 +653,7 @@ fn valid_value(value: &str) -> bool {
     )
 }
 
-// verus-boundary 4a2ace47dd3909d5fa0a4f86ed86c25e94cb1f63911a2f9aaa2669d5f2101066 Decodes the identity provider's JSON claim values, filters with valid_claim_value and encodes sorted unique values for the editor.
+// verus-boundary adce62929f0ea9eb23799ea62722cfa62a0c7fdfb5f00877e9058486360ff83d Filters the typed NyxID values using valid_claim_value and sorts and deduplicates the editor options.
 fn selectable(mut values: Vec<String>) -> Vec<String> {
     values.retain(|v| valid_value(v));
     values.sort_unstable();
@@ -666,7 +667,7 @@ fn selectable(mut values: Vec<String>) -> Vec<String> {
     responses((status=200, description="Available signed-claim values for this administrator", body=ClaimOptions),
         (status=401, description="Sign in again"), (status=403, description="A current organization administrator is required"),
         (status=404, description="Unconfigured deployment"), (status=503, description="NyxID claim options unavailable")))]
-// verus-boundary cf010c9454ef58c7faba886581efe80cd5183528064764a8cc7508c25c355003 Loads a current administrator's NyxID introspection response and serializes selectable role, group and permission fields.
+// verus-boundary 171ee1b96513bff3633e4020cad75a902dca777a6898ac58cccf164be0de6105 Loads a current administrator's NyxID introspection response and serializes selectable role, group and permission fields.
 pub(super) async fn options(State(a): State<App>, h: HeaderMap) -> Result<Json<ClaimOptions>> {
     let (org, actor) = administrator(&a, &h, &Method::GET).await?;
     let data = actor.introspect_browser_identity(&a).await?;
