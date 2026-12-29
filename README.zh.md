@@ -47,6 +47,12 @@ ORDER BY os_family, metric
 
 在隔离 Android 设备上分别执行 `sh web/review-android.sh SERIAL chrome 5194` 和 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核、性能读数和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。详见 [Android 测试说明](web/mobile-android.md)。
 
+### 在 iOS Safari 验收
+
+在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执和性能读数。退出时清理临时设备。
+
+打开命令打印的目录，逐张查看 8 张截图。检查标题是否缺字、输入框是否被键盘挡住、横屏操作是否超出安全区。失败时查阅 xcode.log 和 review.xcresult。上线前在真机用 HTTPS 测试站复查系统手势、底部指示条和后台恢复。记录系统和浏览器版本。详见 [Safari 测试说明](web/mobile-ios.md)。
+
 ### 用 EgoLite 验收
 
 按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。

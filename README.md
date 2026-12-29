@@ -47,6 +47,10 @@ Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1
 
 Run `sh web/review-android.sh SERIAL chrome 5194` and `sh web/review-android.sh SERIAL webview 5194` one at a time on isolated devices. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review, performance readings and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
 
+### Run iOS Safari checks
+
+Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval, local error capture and performance readings. Inspect the eight screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
+
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
