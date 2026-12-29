@@ -109,6 +109,22 @@ impl Provider {
     }
 }
 impl Browser {
+    async fn confirm(
+        &self,
+        client: &NyxId,
+        token: &AccessToken,
+    ) -> Result<nyxid_client::LiveToken> {
+        // No client secret may go to an implicit or cross-origin endpoint.
+        self.provider
+            .get()
+            .and_then(Provider::introspection)
+            .ok_or(ORG_DOWN)?;
+        client
+            .confirm(&self.client, token)
+            .await
+            .map_err(|_| ORG_DOWN)
+    }
+
     async fn nyxid(&self, a: &App) -> Result<&NyxId> {
         self.nyxid
             .get_or_try_init(|| async {
@@ -329,9 +345,12 @@ async fn start_session(
     a: &App,
     b: &Browser,
     memory: SignInMemory,
-    query: &HashMap<String, String>,
+    query: HashMap<String, String>,
 ) -> Result<String> {
-    let callback = serde_json::from_value(json!(query)).map_err(|_| BAD)?;
+    use serde::de::value::{Error, MapDeserializer};
+    let callback =
+        nyxid_client::Callback::deserialize(MapDeserializer::<_, Error>::new(query.into_iter()))
+            .map_err(|_| BAD)?;
     let signed = b
         .nyxid(a)
         .await?
@@ -357,9 +376,21 @@ async fn start_session(
             .map(|s| policy::display_chars(s).into_iter().collect()),
     };
     let id = secret();
-    let exp = policy::grant_expiry(until, now, Some(signed.tokens.expires_in.as_secs()));
+    let exp = policy::grant_expiry(until, now, signed.tokens.expires_in.as_secs());
     let cipher = b.seal(&format!("grant:{sub}:{id}"), access, exp);
-    let grant=async{a.store.grants().await?.insert_one(doc!{"_id":&id,"subject":sub,"ciphertext":cipher,"expiresAt":DateTime::from_millis(exp as i64 *1000)}).await?;Ok::<_,ApiError>(id)}.await.ok();
+    let grant = async {
+        a.store
+            .grants()
+            .await?
+            .insert_one(doc! {
+                "_id": &id, "subject": sub, "ciphertext": cipher,
+                "expiresAt": DateTime::from_millis(exp as i64 * 1000)
+            })
+            .await?;
+        Ok::<_, ApiError>(id)
+    }
+    .await
+    .ok();
     Ok(b.cookie(
         "session",
         &b.seal("session", Session { user, grant }, until),
@@ -383,9 +414,9 @@ pub async fn callback(
         return redirect(&account(None, Some("failed")));
     };
     let lang = lang.as_deref();
-    let code = q.get("code");
+    let code = q.contains_key("code");
     let mut r = match policy::login_reply(q.get("error").map(|e| e == "access_denied"), code) {
-        policy::LoginReply::Exchange(_) => match start_session(&a, b, memory, &q).await {
+        policy::LoginReply::Exchange => match start_session(&a, b, memory, q).await {
             Ok(session) => {
                 let mut r = redirect(&account(lang, None));
                 cookie(&mut r, session);
@@ -522,13 +553,14 @@ async fn service_account_actor(a: &App, token: &str, required_scope: &str) -> Re
         .access_token(&accepted, token)
         .await
         .map_err(identity::failure)?;
-    if access.holder != nyxid_client::Holder::ServiceAccount
-        || !permissions::service_account_id(&access.subject)
-    {
-        return Err(BAD);
-    }
-    if !access.scopes.contains(required_scope) {
-        return Err(DENIED);
+    match policy::service_access(
+        access.holder == nyxid_client::Holder::ServiceAccount,
+        permissions::service_account_id(&access.subject),
+        access.scopes.contains(required_scope),
+    ) {
+        None => return Err(BAD),
+        Some(false) => return Err(DENIED),
+        Some(true) => (),
     }
     let current = profile(client, &access).await?;
     let user = User {
@@ -604,9 +636,10 @@ pub async fn action_actor(
             let token = if let Some(value) = one(h, DELEGATION_HEADER)? {
                 let token = valid_token(value)?;
                 let delegation = client.delegation(token).await.map_err(identity::failure)?;
-                if delegation.subject != c.subject
-                    || delegation.origin != nyxid_client::DelegationOrigin::Service
-                {
+                if !policy::service_delegation(
+                    delegation.subject == c.subject,
+                    delegation.origin == nyxid_client::DelegationOrigin::Service,
+                ) {
                     return Err(BAD);
                 }
                 Some(ProxyCredential::Delegated(token.to_owned()))
@@ -693,9 +726,9 @@ async fn management(a: &App, token: &str) -> Result<nyxid_api::Client> {
 
 fn answer<T>(reply: std::result::Result<nyxid_api::Reply<T>, nyxid_api::Error>) -> Result<T> {
     match reply {
-        Ok(reply) => Ok(reply.body),
+        Ok(reply) if reply.status == StatusCode::OK => Ok(reply.body),
         Err(nyxid_api::Error::Http(e)) if e.status == StatusCode::UNAUTHORIZED => Err(ORG_LOGIN),
-        Err(_) => Err(ORG_DOWN),
+        _ => Err(ORG_DOWN),
     }
 }
 
@@ -859,17 +892,8 @@ impl Actor {
         a: &App,
     ) -> Result<nyxid_client::LiveToken> {
         let browser = a.browser.as_ref().ok_or(LOGIN)?;
-        // Never send the client secret to an implicit or cross-origin endpoint.
-        browser
-            .provider(&a.http)
-            .await?
-            .introspection()
-            .ok_or(ORG_DOWN)?;
         let (client, token) = self.browser_grant(a).await?;
-        client
-            .confirm(&browser.client, &token)
-            .await
-            .map_err(|_| ORG_DOWN)
+        browser.confirm(client, &token).await
     }
 
     // verus-boundary 54575d6d1e8f21869cb4a7062dbd06d862186faf0203d9c99d25a69ac8ee2fa2 Checks delegated accounts with delegated_profile, loads browser grants when needed, and verifies other token subjects through provider userinfo.
@@ -882,14 +906,12 @@ impl Actor {
             }
             return Ok(token.clone());
         }
-        let saved;
-        let (client, token) = if let Some(ProxyCredential::Bearer(client, token)) = &self.token {
-            (client, token)
-        } else {
-            saved = self.browser_grant(a).await?;
-            (saved.0, &saved.1)
-        };
-        profile(client, token).await?;
+        if let Some(ProxyCredential::Bearer(client, token)) = &self.token {
+            profile(client, token).await?;
+            return Ok(token.token().expose().to_owned());
+        }
+        let (client, token) = self.browser_grant(a).await?;
+        profile(client, &token).await?;
         Ok(token.token().expose().to_owned())
     }
     // verus-boundary e3376cbeea4083cdd4cf510762a32f13310bc2be0380ca7669fa1026b4848135 Parses the organizations API response, validates each identifier and role and serializes the public rows.
@@ -900,7 +922,7 @@ impl Actor {
             .into_iter()
             .map(|r| {
                 let name = r.display_name.filter(|v| !v.is_empty()).unwrap_or(r.slug);
-                if name.is_empty() || name.len() > 1024 || !org_id(&r.id) {
+                if !policy::org_row(name.len(), org_id(&r.id)) {
                     return Err(ORG_DOWN);
                 }
                 Ok(json!({"id":r.id,"role":role(r.your_role)?,"name":name}))
@@ -1294,11 +1316,11 @@ mod identity_reads {
             let mut query: HashMap<_, _> = flow.address.query_pairs().into_owned().collect();
             query.insert("code".into(), "code".into());
             let (login, check) = tokio::join!(
-                start_session(&app, browser, flow.memory, &query),
-                client.confirm(&browser.client, &access)
+                start_session(&app, browser, flow.memory, query),
+                browser.confirm(client, &access)
             );
             assert_eq!(login.unwrap_err().1, BAD.1);
-            assert!(check.is_err());
+            assert_eq!(check.unwrap_err().1, ORG_DOWN.1);
             let mut calls = calls.lock().unwrap();
             calls.sort();
             assert_eq!(&*calls, &["POST /introspect", "POST /token"]);

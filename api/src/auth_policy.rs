@@ -132,7 +132,7 @@ pub fn retry_identity_get(attempt: u8, header_timeout: bool, time_left: bool) ->
     ok == (subject && account_read && service_origin),
 ))]
 pub fn delegation(subject: bool, account_read: bool, service_origin: bool) -> bool {
-    subject && account_read && service_origin
+    service_delegation(subject, service_origin) && account_read
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (id && org && general && active)))]
@@ -216,30 +216,52 @@ pub fn flows_to_clear(existing: usize) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(expiry => ensures
-    expiry <= session, expiry as int <= now as int + lifetime.unwrap_or(3600),
-    expiry == session || expiry as int == now as int + lifetime.unwrap_or(3600),
+    expiry <= session, expiry as int <= now as int + lifetime,
+    expiry == session || expiry as int == now as int + lifetime,
 ))]
-pub fn grant_expiry(session: u64, now: u64, lifetime: Option<u64>) -> u64 {
-    session.min(now.saturating_add(lifetime.unwrap_or(3600)))
+pub fn grant_expiry(session: u64, now: u64, lifetime: u64) -> u64 {
+    session.min(now.saturating_add(lifetime))
 }
 
-pub enum LoginReply<T> {
-    Exchange(T),
+pub enum LoginReply {
+    Exchange,
     Cancelled,
     Failed,
 }
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
-    (r is Exchange) == (error.is_none() && code.is_some()),
-    r matches LoginReply::Exchange(value) ==> code == Some(value),
+    (r is Exchange) == (error.is_none() && code),
     (r is Cancelled) == (error == Some(true)),
-    (r is Failed) == (error == Some(false) || (error.is_none() && code.is_none())),
+    (r is Failed) == (error == Some(false) || (error.is_none() && !code)),
 ))]
-pub fn login_reply<T>(error: Option<bool>, code: Option<T>) -> LoginReply<T> {
+pub fn login_reply(error: Option<bool>, code: bool) -> LoginReply {
     match (error, code) {
         (Some(true), _) => LoginReply::Cancelled,
-        (None, Some(code)) => LoginReply::Exchange(code),
+        (None, true) => LoginReply::Exchange,
         _ => LoginReply::Failed,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (length > 0 && length <= 1024 && valid_id),
+))]
+pub fn org_row(length: usize, valid_id: bool) -> bool {
+    (1..=1024).contains(&length) && valid_id
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (if service && subject { Some(scoped) } else { None }),
+))]
+pub fn service_access(service: bool, subject: bool, scoped: bool) -> Option<bool> {
+    if service && subject {
+        Some(scoped)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (subject && service_origin)))]
+pub fn service_delegation(subject: bool, service_origin: bool) -> bool {
+    subject && service_origin
 }
 
 pub enum Principal {
