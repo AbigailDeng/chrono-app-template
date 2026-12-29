@@ -73,6 +73,7 @@ struct Application {
     identity: identity::Verifier,
     browser: Option<auth::Browser>,
     org_base: url::Url,
+    management: tokio::sync::OnceCell<nyxid_api::Client>,
     organization_id: Option<String>,
     actions: &'static [&'static permissions::Action],
     policy_cache: permissions::PolicyCache,
@@ -100,6 +101,7 @@ impl Application {
             reqwest::Certificate::from_pem(&std::fs::read("/trust/ca.crt")?)?,
         );
         let http = http
+            .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()?;
@@ -133,6 +135,7 @@ impl Application {
             http,
             browser,
             org_base,
+            management: Default::default(),
             organization_id,
             actions: permissions::ACTIONS,
             policy_cache: Default::default(),

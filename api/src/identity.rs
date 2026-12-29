@@ -10,33 +10,162 @@ pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity")
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
 
+#[derive(Clone)]
 pub(crate) struct Transport(pub reqwest::Client);
 
+#[derive(Clone)]
+struct ReadContext {
+    request_id: Option<String>,
+    subscriber: summer::tracing::Dispatch,
+}
+
 impl nyxid_client::Transport for Transport {
-    // verus-boundary c263845ddf9e9550a8a44e0f05cff9d11701a300684c3759a73cc989144bf964 Uses the configured Reqwest client, returns refused HTTP statuses without draining their bodies, and copies successful response chunks within the library's byte limit; dropping the future cancels the request.
+    fn key_request_context(&self) -> axum::http::Extensions {
+        let mut context = axum::http::Extensions::new();
+        context.insert(ReadContext {
+            request_id: crate::http_request_id().try_with(Clone::clone).ok(),
+            subscriber: summer::tracing::dispatcher::get_default(Clone::clone),
+        });
+        context
+    }
+
     fn send(
         &self,
-        request: axum::http::Request<Vec<u8>>,
+        mut request: axum::http::Request<Vec<u8>>,
         limit: usize,
     ) -> nyxid_client::ResponseFuture<'_> {
-        Box::pin(async move {
-            use nyxid_client::NoAnswer;
-            let request = request.try_into().map_err(|_| NoAnswer::Lost)?;
-            let mut reply = self.0.execute(request).await.map_err(|_| NoAnswer::Lost)?;
+        use summer::tracing::instrument::WithSubscriber;
+        let context = request.extensions_mut().remove::<ReadContext>();
+        let operation = match request.uri().path() {
+            _ if context.is_some() => "jwks",
+            "/oauth/userinfo" => "userinfo",
+            "/api/v1/users/me/authorization" => "authorization",
+            "/api/v1/users/me" => "profile",
+            "/api/v1/orgs" => "orgs",
+            path if path.starts_with("/api/v1/admin/service-accounts/") => "service_account",
+            path if path.contains("/members/") => "membership",
+            path if path.starts_with("/api/v1/orgs/") => "org_role",
+            "/api/v1/keys" => "keys",
+            path if path.starts_with("/api/v1/catalog/") => "catalog",
+            _ => "discovery",
+        };
+        let run = move |id| async move {
+            let request =
+                reqwest::Request::try_from(request).map_err(|_| nyxid_client::NoAnswer::Lost)?;
+            self.request(request, limit, operation, id).await
+        };
+        match context {
+            Some(c) => Box::pin(run(c.request_id).with_subscriber(c.subscriber)),
+            None => Box::pin(run(crate::http_request_id().try_with(Clone::clone).ok())),
+        }
+    }
+}
+
+impl Transport {
+    async fn request(
+        &self,
+        request: reqwest::Request,
+        limit: usize,
+        operation: &'static str,
+        request_id: Option<String>,
+    ) -> std::result::Result<axum::http::Response<Vec<u8>>, nyxid_client::NoAnswer> {
+        use nyxid_client::NoAnswer;
+        use tokio::time::{timeout_at, Instant};
+        let start = Instant::now();
+        let deadline = start + Duration::from_secs(8);
+        let get = request.method() == reqwest::Method::GET;
+        let mut attempt = 1;
+        let mut request = request;
+        loop {
+            let first_get = get && attempt == 1;
+            let until = if first_get {
+                start + Duration::from_secs(4)
+            } else {
+                deadline
+            };
+            let backup = first_get.then(|| request.try_clone()).flatten();
+            let result = timeout_at(until, self.0.execute(request)).await;
+            let retry = get
+                && policy::retry_identity_get(attempt, result.is_err(), Instant::now() < deadline);
+            let record = |outcome: &'static str, http_status: Option<u16>| {
+                if get {
+                    summer::tracing::info!(
+                        event = "identity_read",
+                        request_id,
+                        operation,
+                        attempt,
+                        outcome,
+                        retry,
+                        http_status,
+                        duration_ms = start.elapsed().as_millis() as u64
+                    );
+                }
+            };
+            let mut reply = match result {
+                Err(_) => {
+                    record("header_timeout", None);
+                    if retry {
+                        request = backup.ok_or(NoAnswer::Lost)?;
+                        attempt = 2;
+                        continue;
+                    }
+                    return Err(NoAnswer::Lost);
+                }
+                Ok(Err(e)) => {
+                    record(
+                        if e.is_timeout() {
+                            "timeout"
+                        } else if e.is_connect() {
+                            "connect"
+                        } else {
+                            "transport"
+                        },
+                        None,
+                    );
+                    return Err(NoAnswer::Lost);
+                }
+                Ok(Ok(reply)) => reply,
+            };
+            let status = reply.status();
             let mut response = axum::http::Response::new(Vec::new());
-            *response.status_mut() = reply.status();
+            *response.status_mut() = status;
             *response.headers_mut() = reply.headers().clone();
-            if !response.status().is_success() {
+            if !status.is_success() {
+                record("response", Some(status.as_u16()));
                 return Ok(response);
             }
-            while let Some(chunk) = reply.chunk().await.map_err(|_| NoAnswer::Lost)? {
-                if chunk.len() > limit - response.body().len() {
-                    return Err(NoAnswer::Status(reply.status()));
+            loop {
+                match timeout_at(deadline, reply.chunk()).await {
+                    Ok(Ok(Some(chunk))) if chunk.len() <= limit - response.body().len() => {
+                        response.body_mut().extend_from_slice(&chunk)
+                    }
+                    Ok(Ok(Some(_))) => {
+                        record("body_decode", Some(status.as_u16()));
+                        return Err(NoAnswer::Status(status));
+                    }
+                    Ok(Ok(None)) => break,
+                    failure => {
+                        let timeout =
+                            failure.is_err() || matches!(failure, Ok(Err(e)) if e.is_timeout());
+                        record(
+                            if timeout {
+                                "body_timeout"
+                            } else {
+                                "body_transport"
+                            },
+                            Some(status.as_u16()),
+                        );
+                        return Err(NoAnswer::Lost);
+                    }
                 }
-                response.body_mut().extend_from_slice(&chunk);
             }
-            Ok(response)
-        })
+            if get && serde_json::from_slice::<serde::de::IgnoredAny>(response.body()).is_err() {
+                record("body_decode", Some(status.as_u16()));
+            } else if attempt > 1 {
+                record("response", Some(status.as_u16()));
+            }
+            return Ok(response);
+        }
     }
 }
 
@@ -76,96 +205,6 @@ pub fn ident(s: &str) -> bool {
         s.len(),
         s.chars().any(|c| c.is_control() || c.is_whitespace()),
     )
-}
-
-// verus-boundary 83b76cb9f2dc8721349536c49dd4356f8a5f71da5b4d656c5bbab54818327063 Applies retry_identity_get to timed Reqwest GETs and logs transport failures separately from JSON decoding.
-pub(super) async fn read_headers<T: serde::de::DeserializeOwned>(
-    http: &reqwest::Client,
-    url: &Url,
-    token: Option<&str>,
-    operation: &'static str,
-    unavailable: ApiError,
-) -> Result<(StatusCode, impl std::future::Future<Output = Result<T>>)> {
-    use tokio::time::{timeout_at, Instant};
-    let start = Instant::now();
-    let deadline = start + Duration::from_secs(8);
-    let mut attempt = 1;
-    loop {
-        let until = if attempt == 1 {
-            start + Duration::from_secs(4)
-        } else {
-            deadline
-        };
-        let mut request = http.get(url.clone());
-        if let Some(token) = token {
-            request = request.bearer_auth(token);
-        }
-        let remaining = deadline
-            .checked_duration_since(Instant::now())
-            .ok_or(unavailable)?;
-        let result = timeout_at(until, request.timeout(remaining).send()).await;
-        let retry = policy::retry_identity_get(attempt, result.is_err(), Instant::now() < deadline);
-        let record = move |outcome: &'static str, http_status: Option<u16>| {
-            let request_id = crate::http_request_id().try_with(Clone::clone).ok();
-            summer::tracing::info!(
-                event = "identity_read",
-                request_id,
-                operation,
-                attempt,
-                outcome,
-                retry,
-                http_status,
-                duration_ms = start.elapsed().as_millis() as u64
-            );
-        };
-        let response = match result {
-            Err(_) => {
-                record("header_timeout", None);
-                if retry {
-                    attempt = 2;
-                    continue;
-                }
-                return Err(unavailable);
-            }
-            Ok(Err(e)) => {
-                let outcome = if e.is_timeout() {
-                    "timeout"
-                } else if e.is_connect() {
-                    "connect"
-                } else {
-                    "transport"
-                };
-                record(outcome, None);
-                return Err(unavailable);
-            }
-            Ok(Ok(response)) => response,
-        };
-        let status = response.status();
-        if !status.is_success() {
-            record("response", Some(status.as_u16()));
-        }
-        // Callers decide whether to read the body. It cannot restart the clock or trigger a retry.
-        return Ok((status, async move {
-            let response = response.error_for_status().map_err(|_| unavailable)?;
-            // Reqwest can classify an incomplete body as a decode error.
-            let outcome = match timeout_at(deadline, response.bytes()).await {
-                Ok(Ok(bytes)) => match serde_json::from_slice(&bytes) {
-                    Ok(value) => {
-                        if attempt > 1 && status.is_success() {
-                            record("response", Some(status.as_u16()));
-                        }
-                        return Ok(value);
-                    }
-                    Err(_) => "body_decode",
-                },
-                Err(_) => "body_timeout",
-                Ok(Err(e)) if e.is_timeout() => "body_timeout",
-                Ok(Err(_)) => "body_transport",
-            };
-            record(outcome, Some(status.as_u16()));
-            Err(unavailable)
-        }));
-    }
 }
 
 pub struct Keys(OnDemandRefresh<JwkSet>);
@@ -266,8 +305,12 @@ impl Keys {
         }
         let keys = self
             .key_set(kid, async {
-                let (_, body) = read_headers(http, uri, None, "jwks", DOWN).await?;
-                body.await
+                use nyxid_client::Transport as _;
+                let transport = Transport(http.clone());
+                let mut req = axum::http::Request::get(uri.as_str()).body(vec![]).unwrap();
+                *req.extensions_mut() = transport.key_request_context();
+                let body = transport.send(req, 1024 * 1024).await.map_err(|_| DOWN)?;
+                serde_json::from_slice(body.body()).map_err(|_| DOWN)
             })
             .await?;
         let mut matching = keys.keys.iter().filter(|k| {
