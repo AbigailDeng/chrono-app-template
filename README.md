@@ -65,6 +65,8 @@ Build a Nyx app from this GitHub template. The developer center shows how to con
 
 To use a deployed site with a terminal agent, give the agent the site's HTTPS origin and the participation skill. It covers official CLI installation, headless sign-in, personal connections and verifying a requested action. [Read the participation skill](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
+New apps use Summer, MongoDB and Redis. Follow [sign-in and proxy verification](docs/architecture.md#how-sign-in-obtains-a-verification-key) to see how this site refreshes signing keys. Cargo fetches the library pinned in the [API lockfile](api/Cargo.lock). Try other features in the [matching library checkout](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md). [Incremental adoption and rollback](docs/architecture.md#upgrades-and-rollback) · [Local reliability lab](docs/reliability-lab.md)
+
 ## Runtime architecture
 
 The architecture guide follows requests from the browser through chrono-cd to the API, NyxID and MongoDB. It explains ReplayGuard and compares MongoDB CRUD, ordered actor commands, and indexed MongoDB and Elasticsearch read models. [Request routing and recovery](docs/architecture.md#runtime-architecture) · [Storage and scaling](docs/architecture.md#choosing-storage-and-scaling-the-service)
@@ -97,6 +99,8 @@ The API enables the widget by default. Set `NYX_ASSISTANT_ENABLED=false` to turn
 Collapse the sidebar on desktop or open the navigation drawer on a small screen. Press Escape to return. The account page separates browser sign-in, service setup and Assistant Key verification. The organization permissions link appears after the app confirms administrator access.
 
 Discussion and permission drafts live in memory on the current page. Switching languages keeps edits intact. Leaving the editor prompts you to confirm. If a policy save fails, check the current version first. Applying your edits updates the editor. Review the differences and save again to publish. A change of account, organization or administrator access clears the old permission draft.
+
+[Optional workspace modules](docs/workspace.md) covers the inbox, connection checks, scoped activity table and session-only consent for analytics. All four start disabled.
 
 ## Try the discussion spaces
 

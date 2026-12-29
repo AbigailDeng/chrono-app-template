@@ -367,6 +367,61 @@ async fn observatory_presets_are_served_as_application_defaults() {
 }
 
 #[tokio::test]
+async fn workspace_modules_are_explicit_and_typed() {
+    for (modules, enabled) in [(None, false), (Some(json!({"notifications":true})), true)] {
+        let mut config = defaults();
+        if let Some(flags) = modules {
+            config["modules"] = flags;
+        }
+        let app = Application::new(config, &Settings::new()).await.unwrap();
+        let result = expect(
+            &app,
+            M::GET,
+            "/api/app",
+            &HeaderMap::new(),
+            Value::Null,
+            200,
+        )
+        .await;
+        let schema = expect(
+            &app,
+            M::GET,
+            "/api/nyxid/openapi.json",
+            &HeaderMap::new(),
+            Value::Null,
+            200,
+        )
+        .await;
+        assert_eq!(
+            schema["components"]["schemas"]["Modules"]["properties"]["activity"]["type"],
+            "boolean"
+        );
+        assert!(
+            schema["components"]["schemas"]["DiscussionThreadSummary"]["properties"]["lastReplyAt"]
+                .is_object()
+        );
+        if enabled {
+            assert_eq!(
+                result["modules"],
+                json!({
+                    "notifications":true,"activity":false,"connections":false,"analytics":false
+                })
+            );
+        } else {
+            assert!(result.get("modules").is_none());
+        }
+    }
+    for bad in [
+        json!({"analytics":"true"}),
+        json!({"secret":"not-a-project-token"}),
+    ] {
+        let mut config = defaults();
+        config["modules"] = bad;
+        assert!(Application::new(config, &Settings::new()).await.is_err());
+    }
+}
+
+#[tokio::test]
 async fn startup_and_public_routes() {
     let a = Application::new(defaults(), &Settings::new())
         .await
@@ -2420,4 +2475,154 @@ async fn architecture_tabs_receive_connection_snapshots() {
     drop(reconnected);
     count(&mut first, 1).await;
     first.close(None).await.unwrap();
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_MONGODB_URI"]
+async fn workspace_feed_reports_reply_activity_only_inside_the_authorized_space() {
+    let app = mongo_app().await;
+    let mut env = settings();
+    env.insert(
+        "MONGODB_URI".into(),
+        std::env::var("TEST_MONGODB_URI").unwrap(),
+    );
+    env.insert("MONGODB_DATABASE".into(), app.store.db.name().into());
+    let mut config = defaults();
+    config["modules"] = json!({"activity": true});
+    let enabled = Application::new(config, &env).await.unwrap();
+    let alice = browser(&app, "alice", None);
+    let bob = browser(&app, "bob", None);
+    let feed = "/api/v1/threads?space=personal";
+    let thread = expect(
+        &app,
+        M::POST,
+        "/api/v1/threads",
+        &alice,
+        json!({"title":"Update","ownerType":"personal","body":"confidential"}),
+        201,
+    )
+    .await;
+    let path = format!(
+        "/api/v1/threads/{}/comments",
+        thread["thread"]["id"].as_str().unwrap()
+    );
+    let previous = expect(&enabled, M::GET, feed, &alice, Value::Null, 200).await;
+    assert!(previous["threads"][0].get("lastReplyAt").is_none());
+    let reply = expect(
+        &app,
+        M::POST,
+        &path,
+        &alice,
+        json!({"body":"private reply","expectedVisibility":"private"}),
+        201,
+    )
+    .await;
+    let page = expect(&enabled, M::GET, feed, &alice, Value::Null, 200).await;
+    let row = &page["threads"][0];
+    assert_eq!(row["lastReplyAt"], reply["comment"]["updatedAt"]);
+    assert!(row["lastReplyAt"].is_string());
+    assert_eq!(row["commentCount"], 1);
+    for key in ["comments", "body"] {
+        assert!(row.get(key).is_none());
+    }
+    assert_eq!(
+        expect(&enabled, M::GET, feed, &bob, Value::Null, 200).await["threads"],
+        json!([])
+    );
+    expect(&enabled, M::GET, feed, &HeaderMap::new(), Value::Null, 401).await;
+    assert!(
+        expect(&app, M::GET, feed, &alice, Value::Null, 200).await["threads"][0]
+            .get("lastReplyAt")
+            .is_none()
+    );
+}
+
+#[tokio::test]
+#[ignore = "requires TEST_REDIS_URL and TEST_MONGODB_URI"]
+async fn summer_shares_the_configured_clients_without_changing_the_claim_provider() {
+    use redis::aio::ConnectionManager;
+    use summer_web::extractor::Component;
+    type Db = mongodb::Database;
+    let db_name = format!("shared_{}", ObjectId::new());
+    let mut env = Settings::from([
+        ("MONGODB_DATABASE".into(), db_name.clone()),
+        (
+            "MONGODB_URI".into(),
+            std::env::var("TEST_MONGODB_URI").unwrap(),
+        ),
+        ("REDIS_URL".into(), std::env::var("TEST_REDIS_URL").unwrap()),
+    ]);
+    if let Ok(path) = std::env::var("TEST_REDIS_CA_FILE") {
+        env.insert("REDIS_CA_FILE".into(), path);
+    }
+    let app = Application::new(defaults(), &env).await.unwrap();
+    let mut direct = app.store.redis.clone().unwrap();
+    let id: i64 = redis::cmd("CLIENT")
+        .arg("ID")
+        .query_async(&mut direct)
+        .await
+        .unwrap();
+    let probe =
+        Router::new().route(
+            "/",
+            get(
+                |Component(db): Component<Db>,
+                 Component(mut redis): Component<ConnectionManager>| async move {
+                    let seen: i64 = redis::cmd("CLIENT")
+                        .arg("ID")
+                        .query_async(&mut redis)
+                        .await
+                        .unwrap();
+                    redis::cmd("SET")
+                        .arg(db.name())
+                        .arg(seen)
+                        .arg("EX")
+                        .arg(30)
+                        .query_async::<()>(&mut redis)
+                        .await
+                        .unwrap();
+                    db.collection::<mongodb::bson::Document>("probe")
+                        .insert_one(doc! {"_id":seen})
+                        .await
+                        .unwrap();
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        );
+    let response = crate::mount(app.clone(), probe)
+        .await
+        .unwrap()
+        .oneshot(Request::new(Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let from_cache: i64 = redis::cmd("GETDEL")
+        .arg(&db_name)
+        .query_async(&mut direct)
+        .await
+        .unwrap();
+    assert_eq!(id, from_cache);
+    assert!(app
+        .store
+        .db
+        .collection::<mongodb::bson::Document>("probe")
+        .find_one(doc! {"_id":id})
+        .await
+        .unwrap()
+        .is_some());
+    let guard = crate::replay::ReplayGuard::new(&app.store, &env).unwrap();
+    guard
+        .claim(&doc! {"issuer":"probe"}, "single", now() + 60)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.store
+            .db
+            .collection::<mongodb::bson::Document>("nyxAssertionClaims")
+            .count_documents(doc! {})
+            .await
+            .unwrap(),
+        1
+    );
+    app.store.db.drop().await.unwrap();
 }

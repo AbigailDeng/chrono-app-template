@@ -1,0 +1,92 @@
+#!/bin/sh
+# The lab entrypoint checks the owner, kubeconfig server and namespace UID.
+set -eu
+umask 077
+: "${LAB_STATE:?run through the lab entrypoint}" "${KUBECONFIG:?missing local context}"
+mkdir -p "$LAB_STATE/results"
+run=$(mktemp -d "$LAB_STATE/results/contracts.XXXXXX")
+printf 'Contract evidence %s\n' "$run"
+git rev-parse HEAD >"$run/revision"
+git status --porcelain >"$run/worktree"
+pod=
+forward=
+drain=
+
+finish() {
+    status=$?
+    trap - EXIT HUP INT TERM
+    if [ -n "$forward" ]; then
+        kill "$forward" 2>/dev/null || status=1
+        wait "$forward" || { [ "$?" -eq 143 ] || status=1; }
+    fi
+    if [ -n "$drain" ]; then wait "$drain" || status=1; fi
+    if [ -n "$pod" ]; then
+        if [ "$status" -ne 0 ]; then
+            kubectl logs "$pod" --all-containers >"$run/pod.log" 2>&1 || :
+        fi
+        if [ "$(kubectl get "$pod" -o jsonpath='{.metadata.uid}')" = "$uid" ]; then
+            kubectl delete "$pod" --wait --timeout=90s || status=1
+        else
+            printf 'Contract pod identity changed, preserving %s\n' "$pod" >&2
+            status=1
+        fi
+    fi
+    printf '%s\n' "$status" >"$run/exit"
+    exit "$status"
+}
+trap finish EXIT
+trap 'exit 130' HUP INT TERM
+
+export CARGO_PROFILE_DEV_DEBUG=0
+unset TEST_REDIS_CA_FILE
+. infra/local/lab/runtime.sh
+
+# Keep compilation and its network downloads outside the assertion expiry window.
+printf 'Checking the runtime revision and compiling tests. See %s/prepare.log\n' "$run"
+{
+    runtime=$(runtime_manifest)
+    api_test --no-run
+    runtime_test "$runtime" --no-run
+} >"$run/prepare.log" 2>&1
+kubectl create -f infra/local/lab/contracts.yaml -o json >"$run/pod.json"
+uid=$(jq -er '.metadata.uid | select(length>0)' "$run/pod.json")
+pod=$(jq -er '.metadata.name | select(startswith("contracts-")) | "pod/" + .' "$run/pod.json")
+kubectl wait "$pod" --for=condition=Ready --timeout=180s
+
+# Read both native startup notifications once. A failed forward closes the FIFO.
+mkfifo "$run/listeners"
+kubectl port-forward --address 127.0.0.1 "$pod" :27017 :6379 >"$run/listeners" 2>"$run/forward.log" &
+forward=$!
+exec 3<"$run/listeners"
+IFS= read -r mongo <&3
+IFS= read -r redis <&3
+cat <&3 > /dev/null &
+drain=$!
+exec 3<&-
+port() {
+    printf '%s\n' "$1" | jq -Rer --arg remote "$2" '
+        capture("^Forwarding from 127[.]0[.]0[.]1:(?<port>[0-9]+) -> (?<remote>[0-9]+)$")
+        | select(.remote == $remote) | .port'
+}
+mongo_port=$(port "$mongo" 27017)
+redis_port=$(port "$redis" 6379)
+export TEST_MONGODB_URI="mongodb://127.0.0.1:$mongo_port"
+export TEST_REDIS_URL="redis://127.0.0.1:$redis_port/"
+export NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost
+
+check_contract() {
+    file="$run/$1"
+    rc=0
+    contract_test "$runtime" "$2" >"$file.log" 2>&1 || rc=$?
+    printf '%s\n' "$rc" >"$file.exit"
+    contract_result "$rc" "$2" <"$file.log" || {
+        rc=$?
+        printf 'Expected one successful %s, see %s.log\n' "$2" "$file" >&2
+        exit "$rc"
+    }
+}
+check_contract mongo replay::tests::mongo_replicas_claim_live_assertions_and_reject_every_replay
+check_contract redis replay::tests::redis_replicas_claim_live_assertions_and_reject_every_replay
+check_contract authenticated auth::tests::redis_proxy_validates_signature_claims_and_single_use
+check_contract clients auth::tests::summer_shares_the_configured_clients_without_changing_the_claim_provider
+check_contract summer_jobs application_job_recovery

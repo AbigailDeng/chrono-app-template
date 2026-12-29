@@ -12,7 +12,7 @@ export type DiscussionContext = {
 }
 export type ThreadSummary = {
   id: string; title: string; ownerType: 'personal' | 'organization'; ownerId: string
-  visibility: Visibility; commentCount: number; author: Actor; createdAt: string; updatedAt: string
+  visibility: Visibility; lastReplyAt?: string; commentCount: number; author: Actor; createdAt: string; updatedAt: string
 }
 export type Thread = ThreadSummary & {
   body: string
