@@ -1212,8 +1212,23 @@ async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
         (OLD, OLD, NEW, "old-identity"),
     ] {
         let client = make_client(configured);
-        client.identity(&services, &assertion(asserted, id)).await.unwrap();
-        client.delegation(&delegation(delegated, id)).await.unwrap();
+        let identity = client
+            .identity(&services, &assertion(asserted, id))
+            .await
+            .unwrap()
+            .repeatable();
+        assert_eq!(
+            client
+                .delegation(&delegation(delegated, id))
+                .await
+                .unwrap()
+                .subject,
+            identity.subject
+        );
+        client
+            .forwarded_token(&identity, &access(delegated, "alice", id, None))
+            .await
+            .unwrap();
     }
     let client = make_client(NEW);
     assert!(client
@@ -1285,6 +1300,31 @@ async fn proxy_contract(redis_url: Option<String>) {
                 get(|h: HeaderMap| async move {
                     let active = h["authorization"] != format!("Bearer {}", delegation("disabled"));
                     Json(json!({"id":"alice","is_active":active,"mfa_enabled":true,"display_name_length":null,"avatar_url_length":null,"updated_at":"now"}))
+                }),
+            )
+            .route(
+                "/api/v1/users/me",
+                get(|h: HeaderMap, Query(query): Query<HashMap<String, String>>| async move {
+                    assert_eq!(query.get("view").map(String::as_str), Some("identity"));
+                    assert!(!h.contains_key("authorization"));
+                    let (id, status) = match h["x-api-key"].to_str().unwrap() {
+                        "nyxid_ag_alice" => ("alice", "active"),
+                        "nyxid_ag_bob" => ("bob", "active"),
+                        "nyxid_ag_disabled" => ("alice", "inactive"),
+                        _ => panic!("unexpected key"),
+                    };
+                    Json(json!({"id":id,"credential_type":"agent_key","agent_key_id":"parent",
+                        "scopes":["proxy"],"allow_all_services":true,"allowed_service_ids":[],"status":status}))
+                }),
+            )
+            .route(
+                "/api/v1/orgs",
+                get(|h: HeaderMap| async move {
+                    assert!(!h.contains_key("authorization"));
+                    assert!(h["x-api-key"] == "nyxid_ag_alice");
+                    Json(json!({"orgs":[{"id":"org","slug":"org","your_role":"member",
+                        "created_at":"then","display_name":"Organization","avatar_url":null,
+                        "contact_email":null}]}))
                 }),
             )
             .route(
@@ -1436,6 +1476,76 @@ async fn proxy_contract(redis_url: Option<String>) {
     };
     let fresh = |subject: &str| make(&fresh_claims(subject));
     let create = json!({"title":"Agent topic","body":"first","ownerType":"personal"});
+    // With forward_access_token, NyxID forwards the original bearer with a new assertion on every call.
+    let forwarded_request = |token: &str| {
+        let mut c = fresh_claims("alice");
+        c["principal_kind"] = json!("agent");
+        if nyxid_client::is_agent_key(token) {
+            c["owner_sub"] = json!("alice");
+            c["api_key_id"] = json!("parent");
+        }
+        let mut h = make(&c);
+        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        h
+    };
+    let refused = delegation("delegated-admin");
+    let before = calls.load(Ordering::SeqCst);
+    for token in ["nyxid_ag_alice", &refused] {
+        let private = expect(
+            &a,
+            M::POST,
+            "/api/v1/threads",
+            &forwarded_request(token),
+            create.clone(),
+            201,
+        )
+        .await;
+        assert_eq!(private["thread"]["ownerId"], "alice");
+        assert_eq!(private["thread"]["visibility"], "private");
+        expect(
+            &a,
+            M::GET,
+            "/api/v1/threads",
+            &forwarded_request(token),
+            Value::Null,
+            200,
+        )
+        .await;
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), before);
+    let context = expect(
+        &a,
+        M::GET,
+        "/api/v1/discussions/context",
+        &forwarded_request("nyxid_ag_alice"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(
+        context["organizations"],
+        json!([{"id":"org","name":"Organization","role":"member"}])
+    );
+    assert!(!context.to_string().contains("nyxid_ag_"));
+    assert_eq!(calls.load(Ordering::SeqCst), before + 2);
+    for (token, error, reads) in [
+        ("nyxid_ag_bob", "invalid_identity", 1),
+        ("nyxid_ag_disabled", "invalid_identity", 1),
+        (refused.as_str(), "organization_sign_in_required", 0),
+    ] {
+        let before = calls.load(Ordering::SeqCst);
+        let denied = expect(
+            &a,
+            M::GET,
+            "/api/v1/threads?space=organization&orgId=org",
+            &forwarded_request(token),
+            Value::Null,
+            401,
+        )
+        .await;
+        assert_eq!(denied["error"], error);
+        assert_eq!(calls.load(Ordering::SeqCst) - before, reads);
+    }
     let first_call = fresh("alice");
     let row = expect(
         &a,
