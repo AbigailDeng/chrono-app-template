@@ -1047,7 +1047,7 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
         nonce: Some("nonce"),
         access_token: Some(&access),
     };
-    let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice", "azp":"client"});
+    let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice"});
     let verify = |token: &str| nyxid_client::verify_id_token(token, &keys, &expected);
     let person = verify(&signed(&claims)).unwrap();
     assert_eq!(person.subject, "alice");
@@ -1070,6 +1070,7 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
         assert!(verify(&signed(&invalid)).is_err(), "{field}");
     }
     let mut hashed = claims.clone();
+    hashed["azp"] = json!("client");
     hashed["at_hash"] =
         json!(B64.encode(&digest::digest(&digest::SHA256, access.as_bytes()).as_ref()[..16]));
     assert!(verify(&signed(&hashed)).is_ok());
@@ -2653,8 +2654,8 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
     )
     .await;
     let mut token_claims = json!({"iss": ISSUER,"aud": ISSUER,"sub": SUBJECT,
-        "scope": "fixture:read fixture:write", "exp": expires, "token_type": "access", "sa":true,
-        "permissions":["workflow.approved"]});
+        "scope": "fixture:read fixture:write proxy", "exp": expires, "token_type": "access", "sa":true,
+        "iat":now(), "jti":"service", "sgen":1});
     let bearer = |claims: &Value| {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -2663,6 +2664,23 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
         );
         headers
     };
+    let mut proxy_account = bearer(&token_claims);
+    proxy_account.insert(
+        "x-nyxid-identity-token",
+        signed(&json!({
+            "iss":ISSUER, "aud":ORIGIN, "sub":SUBJECT, "exp":now()+60, "iat":now(),
+            "jti":"proxy-service", "nyx_service_id":SERVICE, "principal_kind":"service_account",
+        }))
+        .parse()
+        .unwrap(),
+    );
+    let account = action_actor(&app, &proxy_account, &M::POST, Some(&WRITE))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(account.kind, "proxy");
+    assert!(account.verified_token(&app).await.unwrap() == signed(&token_claims));
+    token_claims["permissions"] = json!(["workflow.approved"]);
     let headers = bearer(&token_claims);
     async fn check(app: &App, headers: &HeaderMap, action: &Action) -> Result<bool> {
         let actor = action_actor(app, headers, &M::POST, Some(action))
