@@ -121,35 +121,6 @@ pub fn identifier(length: usize, forbidden_character: bool) -> bool {
     (1..=256).contains(&length) && !forbidden_character
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (rs256 && (!proxy || jwt_type) && kid != Some(false) && (!proxy || kid.is_some())),
-))]
-pub fn jwt_header(rs256: bool, proxy: bool, jwt_type: bool, kid: Option<bool>) -> bool {
-    rs256 && (!proxy || jwt_type) && kid.unwrap_or(!proxy)
-}
-
-pub enum TokenCheck {
-    Library,
-    Local,
-}
-#[cfg_attr(verus_keep_ghost, verus_spec(check => ensures
-    (check is Library) == (id_token && kid && jwt_type != Some(false)),
-))]
-pub fn token_check(id_token: bool, kid: bool, jwt_type: Option<bool>) -> TokenCheck {
-    if id_token && kid && !matches!(jwt_type, Some(false)) {
-        TokenCheck::Library
-    } else {
-        TokenCheck::Local
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(refresh => ensures
-    refresh == (age_secs >= 300 || (missing_key && age_secs >= 5)),
-))]
-pub fn refresh_jwks(age_secs: u64, missing_key: bool) -> bool {
-    age_secs >= 300 || (missing_key && age_secs >= 5)
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(retry => ensures
     retry == (attempt == 1 && header_timeout && time_left),
 ))]
@@ -158,88 +129,10 @@ pub fn retry_identity_get(attempt: u8, header_timeout: bool, time_left: bool) ->
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (elapsed.is_none() || (elapsed matches Some(age) && age >= 5)),
+    ok == (subject && account_read && service_origin),
 ))]
-pub fn jwks_retry_ready(elapsed: Option<u64>) -> bool {
-    match elapsed {
-        Some(age) => age >= 5,
-        None => true,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (kid != Some(false) && signature != Some(false) && rs256 != Some(false)),
-))]
-pub fn matching_key(kid: Option<bool>, signature: Option<bool>, rs256: Option<bool>) -> bool {
-    kid.unwrap_or(true) && signature.unwrap_or(true) && rs256.unwrap_or(true)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (audience && !typed && subject && assertion_time
-        && (not_before.is_none() || (not_before matches Some(Some(t)) && t < expiry))),
-))]
-pub fn assertion(
-    audience: bool,
-    typed: bool,
-    subject: bool,
-    assertion_time: bool,
-    not_before: Option<Option<u64>>,
-    expiry: u64,
-) -> bool {
-    audience
-        && !typed
-        && subject
-        && assertion_time
-        && match not_before {
-            None => true,
-            Some(Some(t)) => t < expiry,
-            Some(None) => false,
-        }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (subject && access && delegated && account_read && service_origin
-        && (expiry matches Some(t) && t > now)),
-))]
-pub fn delegation(
-    subject: bool,
-    access: bool,
-    delegated: bool,
-    account_read: bool,
-    service_origin: bool,
-    expiry: Option<u64>,
-    now: u64,
-) -> bool {
-    subject
-        && access
-        && delegated
-        && account_read
-        && service_origin
-        && match expiry {
-            Some(t) => t > now,
-            None => false,
-        }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (active && subject && issuer && access && (expiry matches Some(t) && t > now)),
-))]
-pub fn introspected(
-    active: bool,
-    subject: bool,
-    issuer: bool,
-    access: bool,
-    expiry: Option<u64>,
-    now: u64,
-) -> bool {
-    active
-        && subject
-        && issuer
-        && access
-        && match expiry {
-            Some(t) => t > now,
-            None => false,
-        }
+pub fn delegation(subject: bool, account_read: bool, service_origin: bool) -> bool {
+    subject && account_read && service_origin
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (id && org && general && active)))]

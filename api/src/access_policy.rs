@@ -95,23 +95,6 @@ pub fn claimed_assertion(
     own_receipt && database_millis < expires_millis && now < expires
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (service_account && access_token && (expires matches Some(t) && t > now)),
-))]
-pub fn service_token(
-    service_account: bool,
-    access_token: bool,
-    expires: Option<u64>,
-    now: u64,
-) -> bool {
-    service_account
-        && access_token
-        && match expires {
-            Some(t) => t > now,
-            None => false,
-        }
-}
-
 /// Each of the three signed fields contributes an optional match. No selected
 /// fields cannot constitute an automation rule.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures

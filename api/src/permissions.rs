@@ -73,15 +73,10 @@ enum Claim {
     Permissions,
 }
 
-impl Claim {
-    // verus-boundary 8c9dc99653747467d6339f94d6d87987321a52532069c582c3fe8d025a656bfc Maps the deserialized claim kind to its roles, groups or permissions JSON property name.
-    fn field(self) -> &'static str {
-        match self {
-            Self::Roles => "roles",
-            Self::Groups => "groups",
-            Self::Permissions => "permissions",
-        }
-    }
+pub(crate) struct Claims {
+    pub roles: Vec<String>,
+    pub groups: Vec<String>,
+    pub permissions: Vec<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, ToSchema)]
@@ -177,18 +172,15 @@ impl ProxyCondition {
         }
     }
 
-    // verus-boundary bdf0ce3f91585394045250fa08561ce077946d66c8977f22c5caacd6b7bfadc8 Reads signed JSON arrays by claim name and supplies value equality observations to evaluate_claims, signed_claim_matches and claim_path.
-    fn matches(&self, claims: &Value) -> bool {
+    fn matches(&self, claims: &Claims) -> bool {
         let matches_field = |claim: Claim, alternatives: &[String]| {
-            claims[claim.field()].as_array().is_some_and(|values| {
-                decision::signed_claim_matches(
-                    decision::evaluate_claims(values, true, Value::is_string),
-                    decision::evaluate_claims(values, false, |value| {
-                        decision::evaluate_claims(alternatives, false, |required| {
-                            value.as_str() == Some(required.as_str())
-                        })
-                    }),
-                )
+            let values = match claim {
+                Claim::Roles => &claims.roles,
+                Claim::Groups => &claims.groups,
+                Claim::Permissions => &claims.permissions,
+            };
+            decision::evaluate_claims(values, false, |value| {
+                decision::evaluate_claims(alternatives, false, |required| value == required)
             })
         };
         match self {
@@ -430,7 +422,7 @@ pub async fn allowed(
     organization: &str,
     principal: Principal<'_>,
     action: &Action,
-    verified_claims: Option<&Value>,
+    verified_claims: Option<&Claims>,
 ) -> Result<bool> {
     let valid = match principal {
         Principal::OrganizationRole(role) | Principal::AgentRole(role) => ROLES.contains(&role),
@@ -661,18 +653,11 @@ fn valid_value(value: &str) -> bool {
 }
 
 // verus-boundary 4a2ace47dd3909d5fa0a4f86ed86c25e94cb1f63911a2f9aaa2669d5f2101066 Decodes the identity provider's JSON claim values, filters with valid_claim_value and encodes sorted unique values for the editor.
-fn selectable(data: &Value, field: &str) -> Result<Vec<String>> {
-    let unavailable = ApiError(StatusCode::SERVICE_UNAVAILABLE, "claim_options_unavailable");
-    let mut values = Vec::new();
-    for item in data[field].as_array().ok_or(unavailable)? {
-        let value = item.as_str().ok_or(unavailable)?;
-        if valid_value(value) {
-            values.push(value.to_owned());
-        }
-    }
+fn selectable(mut values: Vec<String>) -> Vec<String> {
+    values.retain(|v| valid_value(v));
     values.sort_unstable();
     values.dedup();
-    Ok(values)
+    values
 }
 
 /// Read the current administrator's own NyxID claim values on demand.
@@ -688,9 +673,9 @@ pub(super) async fn options(State(a): State<App>, h: HeaderMap) -> Result<Json<C
     let options = ClaimOptions {
         organization_id: org.to_owned(),
         subject: actor.user.subject,
-        roles: selectable(&data, "roles")?,
-        groups: selectable(&data, "groups")?,
-        permissions: selectable(&data, "permissions")?,
+        roles: selectable(data.roles),
+        groups: selectable(data.groups),
+        permissions: selectable(data.permissions),
     };
     Ok(Json(options))
 }

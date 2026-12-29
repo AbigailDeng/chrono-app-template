@@ -2,9 +2,8 @@ use super::*;
 use crate::auth_policy as policy;
 use crate::replay::ReplayGuard;
 use crate::replay_bridge::ReplayScope;
-use chrono_app_runtime::refresh::{OnDemandRefresh, RefreshTradeoff};
-use jsonwebtoken::{decode, decode_header, jwk::JwkSet, Algorithm, DecodingKey, Validation};
 use mongodb::bson::doc;
+use nyxid_client::{NyxId, Service, StoreUnavailable};
 use url::Url;
 pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity");
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
@@ -181,9 +180,12 @@ impl Transport {
     }
 }
 
-// verus-boundary 9aafcd70650fa3caed4052ba0c243724dcfbe43510c05a5cbedeb5ebf7d62ec4 Reads the current JWT timestamp from the jsonwebtoken library.
+// verus-boundary 9aafcd70650fa3caed4052ba0c243724dcfbe43510c05a5cbedeb5ebf7d62ec4 Reads the system clock in whole Unix seconds.
 pub fn now() -> u64 {
-    jsonwebtoken::get_current_timestamp()
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("system time")
+        .as_secs()
 }
 // verus-boundary 7027ebbd52b2841e3b21c05fcfc9d7eacee74767eabfb63e3471f56f974de799 Parses a URL, normalizes scheme, loopback and URL components, and enforces trusted_endpoint before returning it.
 pub fn endpoint(raw: &str, local: bool) -> std::result::Result<Url, Box<dyn Error>> {
@@ -219,168 +221,43 @@ pub fn ident(s: &str) -> bool {
     )
 }
 
-pub struct Keys(OnDemandRefresh<JwkSet>);
-
-enum Check<'a> {
-    Token {
-        issuer: &'a str,
-        audience: &'a str,
-        proxy: bool,
-    },
-    Id(&'a nyxid_client::Expected<'a>),
-}
-impl Keys {
-    // verus-boundary 3e190fc364196c982bbe62ffcaf752b7e6abc657ab2fac4f4190c3fa4a8b2294 Creates a JWKS cache with an explicit fail-closed refresh strategy.
-    pub fn new() -> Self {
-        Self(OnDemandRefresh::new(RefreshTradeoff::RejectExpired))
-    }
-
-    // verus-boundary 851bcf625da76906f2be2e55bb4c91258ca4d6a65f5d9ba6393cca949ddbee8d Supplies key presence and monotonic elapsed seconds to refresh_jwks and jwks_retry_ready and maps cooldown to the existing HTTP 503 response.
-    async fn key_set(
-        &self,
-        kid: Option<&str>,
-        fetch: impl std::future::Future<Output = Result<JwkSet>>,
-    ) -> Result<Arc<JwkSet>> {
-        self.0
-            .get_or_refresh(
-                |set, age| {
-                    let missing = kid.is_some_and(|id| set.find(id).is_none());
-                    !policy::refresh_jwks(age.as_secs(), missing)
-                },
-                |last| policy::jwks_retry_ready(last.map(|age| age.as_secs())),
-                fetch,
-                DOWN,
-            )
-            .await
-    }
-
-    // verus-boundary 253357b84b07fa60898fc15b332cf666fcfdef7d0aba41a02d11b8e1ff321506 Forwards proxy and access-token verification to the shared key selection with their original validation mode.
-    pub async fn claims(
-        &self,
-        http: &reqwest::Client,
-        uri: &Url,
-        issuer: &str,
-        audience: &str,
-        token: &str,
-        proxy: bool,
-    ) -> Result<Value> {
-        let check = Check::Token {
-            issuer,
-            audience,
-            proxy,
-        };
-        self.verified_claims(http, uri, token, check).await
-    }
-
-    // verus-boundary 305fa6e401dfe7b18d6d83c32ed58acf4ff3437ac06eb92565e08958357fa1b9 Supplies the browser's exact issuer, audience, nonce and access token to the shared authenticated-claims reader.
-    pub async fn id_claims(
-        &self,
-        http: &reqwest::Client,
-        uri: &Url,
-        token: &str,
-        expected: &nyxid_client::Expected<'_>,
-    ) -> Result<Value> {
-        self.verified_claims(http, uri, token, Check::Id(expected))
-            .await
-    }
-
-    // verus-boundary a55df4f627babcde05603de32efd4af9a5506ec5b8bfdc50a82e5902f81423d0 Retains jwt_header, the existing JWKS refresh contract and unique matching_key selection; lets token_check choose the verifier, and returns the refusal of the chosen one without trying the other.
-    async fn verified_claims(
-        &self,
-        http: &reqwest::Client,
-        uri: &Url,
-        token: &str,
-        check: Check<'_>,
-    ) -> Result<Value> {
-        let (issuer, audience, proxy, expected) = match check {
-            Check::Token {
-                issuer,
-                audience,
-                proxy,
-            } => (issuer, audience, proxy, None),
-            Check::Id(expected) => (
-                *expected.issuers.first().ok_or(BAD)?,
-                expected.client_id,
-                false,
-                Some(expected),
-            ),
-        };
-        let header = decode_header(token).map_err(|_| BAD)?;
-        let kid = header.kid.as_deref();
-        if !policy::jwt_header(
-            header.alg == Algorithm::RS256,
-            proxy,
-            header.typ.as_deref() == Some("JWT"),
-            kid.map(ident),
-        ) {
-            return Err(BAD);
-        }
-        let keys = self
-            .key_set(kid, async {
-                use nyxid_client::Transport as _;
-                let transport = Transport(http.clone());
-                let mut req = axum::http::Request::get(uri.as_str()).body(vec![]).unwrap();
-                *req.extensions_mut() = transport.key_request_context();
-                let body = transport.send(req, 1024 * 1024).await.map_err(|_| DOWN)?;
-                serde_json::from_slice(body.body()).map_err(|_| DOWN)
-            })
-            .await?;
-        let mut matching = keys.keys.iter().filter(|k| {
-            policy::matching_key(
-                kid.map(|v| k.common.key_id.as_deref() == Some(v)),
-                k.common
-                    .public_key_use
-                    .as_ref()
-                    .map(|usage| *usage == jsonwebtoken::jwk::PublicKeyUse::Signature),
-                k.common
-                    .key_algorithm
-                    .map(|a| a == jsonwebtoken::jwk::KeyAlgorithm::RS256),
-            )
-        });
-        let selected = matching.next().ok_or(BAD)?;
-        if matching.next().is_some() {
-            return Err(BAD);
-        }
-        let check = policy::token_check(
-            expected.is_some(),
-            kid.is_some(),
-            header.typ.as_deref().map(|kind| kind == "JWT"),
-        );
-        if let policy::TokenCheck::Library = check {
-            let expected = expected.ok_or(BAD)?;
-            let document = serde_json::to_vec(&JwkSet {
-                keys: vec![selected.clone()],
-            })
-            .map_err(|_| BAD)?;
-            let keys = nyxid_client::Jwks::from_json(&document).ok_or(BAD)?;
-            nyxid_client::verify_id_token(token, &keys, expected).map_err(|_| BAD)?;
-            use base64::Engine;
-            let payload = base64::engine::general_purpose::URL_SAFE_NO_PAD
-                .decode(token.split('.').nth(1).ok_or(BAD)?)
-                .map_err(|_| BAD)?;
-            return serde_json::from_slice(&payload).map_err(|_| BAD);
-        }
-        let key = DecodingKey::from_jwk(selected).map_err(|_| BAD)?;
-        let mut v = Validation::new(Algorithm::RS256);
-        v.set_issuer(&[issuer]);
-        v.set_audience(&[audience]);
-        v.validate_nbf = true;
-        v.leeway = 5;
-        v.set_required_spec_claims(&["iss", "sub", "aud", "exp"]);
-        Ok(decode::<Value>(token, &key, &v).map_err(|_| BAD)?.claims)
+pub fn failure(error: nyxid_client::Error) -> ApiError {
+    match error {
+        nyxid_client::Error::Refused(_) => BAD,
+        _ => DOWN,
     }
 }
+
+// Old and new replicas must claim the same signed jti in the same service scope.
+// The library's default digest would give a second use during a rolling upgrade.
+struct Replay<'a> {
+    scope: &'a ReplayScope,
+    guard: &'a ReplayGuard,
+    id: String,
+    expires: u64,
+}
+
+impl nyxid_client::SeenOnce for Replay<'_> {
+    async fn claim(&self, _: &str, _: i64) -> std::result::Result<bool, StoreUnavailable> {
+        match self.scope.claim(self.guard, &self.id, self.expires).await {
+            Ok(()) => Ok(true),
+            Err(ApiError(StatusCode::UNAUTHORIZED, _)) => Ok(false),
+            Err(_) => Err(StoreUnavailable),
+        }
+    }
+}
+
 struct Proxy {
     issuer: String,
     jwks: Url,
-    audience: String,
+    entries: Vec<Service>,
     services: HashMap<String, ReplayScope>,
     replay: ReplayGuard,
 }
 
 pub struct Verifier {
     proxy: Option<Proxy>,
-    keys: Keys,
+    nyxid: tokio::sync::OnceCell<NyxId>,
 }
 impl Verifier {
     // verus-boundary 33359b2e6c738638430c4886dc0fbf9f68b1ccb63ba9bb45c5024a3c258b96ed Reads the initialization state of the optional proxy service registry.
@@ -435,7 +312,13 @@ impl Verifier {
             Some(Proxy {
                 issuer: issuer.into(),
                 jwks: endpoint(url, LOCAL_CLUSTER)?,
-                audience: aud.into(),
+                entries: services
+                    .keys()
+                    .map(|id| Service {
+                        id: id.clone(),
+                        audience: aud.into(),
+                    })
+                    .collect(),
                 services,
                 replay: ReplayGuard::new(store, env)?,
             })
@@ -444,11 +327,14 @@ impl Verifier {
         };
         Ok(Self {
             proxy,
-            keys: Keys::new(),
+            nyxid: tokio::sync::OnceCell::new(),
         })
     }
-    // verus-boundary 95ed4aa7c1d723f6bf48bb119c854ea1520ef9d787b8e5d0d752cceb651cd8a9 Reads the identity token header and signed claims, applies identity_token, identifier, assertion_time and assertion, then claims the ID in its service scope.
-    pub async fn verify(&self, http: &reqwest::Client, h: &HeaderMap) -> Result<Value> {
+    pub async fn verify(
+        &self,
+        a: &App,
+        h: &HeaderMap,
+    ) -> Result<(&NyxId, &str, nyxid_client::Identity)> {
         let proxy = self.proxy.as_ref().ok_or(ApiError(
             StatusCode::SERVICE_UNAVAILABLE,
             "identity_not_configured",
@@ -456,35 +342,37 @@ impl Verifier {
         let token = one(h, "x-nyxid-identity-token")?
             .filter(|v| policy::identity_token(v.len()))
             .ok_or(BAD)?;
-        let c = self
-            .keys
-            .claims(
-                http,
-                &proxy.jwks,
-                &proxy.issuer,
-                &proxy.audience,
-                token,
-                true,
-            )
+        let client = self
+            .nyxid
+            .get_or_try_init(|| async {
+                client(a, &proxy.issuer, &proxy.jwks)?
+                    .build()
+                    .map_err(|_| DOWN)
+            })
             .await?;
-        let iat = c["iat"].as_u64().ok_or(BAD)?;
-        let exp = c["exp"].as_u64().ok_or(BAD)?;
-        let now = now();
-        if !policy::assertion(
-            c["aud"] == proxy.audience,
-            c.get("token_type").is_some(),
-            c["sub"].as_str().is_some_and(ident),
-            access_policy::assertion_time(iat, exp, now),
-            c.get("nbf").map(|v| v.as_u64()),
-            exp,
-        ) {
+        let assertion = client
+            .identity(&proxy.entries, token)
+            .await
+            .map_err(failure)?;
+        let issued = assertion
+            .issued()
+            .and_then(|t| t.try_into().ok())
+            .ok_or(BAD)?;
+        let expires = assertion.expires().try_into().map_err(|_| BAD)?;
+        if !access_policy::assertion_time(issued, expires, now()) || !ident(assertion.replay_id()) {
             return Err(BAD);
         }
-        let id = c["jti"].as_str().filter(|v| ident(v)).ok_or(BAD)?;
-        let service = c["nyx_service_id"].as_str().ok_or(BAD)?;
-        let scope = proxy.services.get(service).ok_or(BAD)?;
-        scope.claim(&proxy.replay, id, exp).await?;
-        Ok(c)
+        let replay = Replay {
+            scope: proxy.services.get(assertion.service()).ok_or(BAD)?,
+            guard: &proxy.replay,
+            id: assertion.replay_id().to_owned(),
+            expires,
+        };
+        let identity = assertion.once(&replay).await.map_err(failure)?;
+        if !ident(&identity.subject) {
+            return Err(BAD);
+        }
+        Ok((client, &proxy.issuer, identity))
     }
 }
 

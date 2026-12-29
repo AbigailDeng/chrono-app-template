@@ -128,10 +128,10 @@ async fn app_config(Component(a): Component<App>) -> Json<AppConfig> {
 #[utoipa::path(get,path="/api/v1/me",operation_id="getMyIdentity",security(("NyxIDProxy"=[])),responses((status=200,description="Verified caller",body=Identity),(status=401,description="Invalid assertion"),(status=503,description="Identity service unavailable")))]
 // verus-boundary fcd10ccbfb60d7c09849329fddbb786a6aad2bf8c4e88ad3ecc57bc50dbe8c9b Obtains verified identity claims through the HTTP identity client and serializes the subject and service ID.
 async fn me(State(a): State<App>, h: HeaderMap) -> Result<Json<Identity>> {
-    let c = a.identity.verify(&a.http, &h).await?;
+    let (_, _, c) = a.identity.verify(&a, &h).await?;
     Ok(Json(Identity {
-        subject: c["sub"].as_str().unwrap().into(),
-        service_id: c["nyx_service_id"].as_str().unwrap().into(),
+        subject: c.subject,
+        service_id: c.service,
     }))
 }
 #[derive(OpenApi)]
