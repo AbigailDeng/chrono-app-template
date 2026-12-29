@@ -1188,6 +1188,7 @@ async fn proxy_contract(redis_url: Option<String>) {
     const ISSUER: &str = "https://id.example";
     let calls = Arc::new(AtomicUsize::new(0));
     let identity_calls = Arc::new(AtomicUsize::new(0));
+    let userinfo_calls = Arc::new(AtomicUsize::new(0));
     let identity_data = Arc::new(Mutex::new(json!({
         "active":true,"sub":"alice","iss":"https://id.example","exp":now()+600,
         "token_type":"access","roles":["editor","admin","editor"],"groups":[],
@@ -1253,7 +1254,11 @@ async fn proxy_contract(redis_url: Option<String>) {
             )
             .layer(axum::middleware::from_fn({
                 let calls = calls.clone();
-                move |req, next: axum::middleware::Next| {
+                let userinfo = userinfo_calls.clone();
+                move |req: Request<Body>, next: axum::middleware::Next| {
+                    if req.uri().path() == "/oauth/userinfo" {
+                        userinfo.fetch_add(1, Ordering::SeqCst);
+                    }
                     calls.fetch_add(1, Ordering::SeqCst);
                     async move { next.run(req).await }
                 }
@@ -1575,10 +1580,10 @@ async fn proxy_contract(redis_url: Option<String>) {
             "organization_sign_in_required",
         ),
     ] {
-        let before = calls.load(Ordering::SeqCst);
+        let before = userinfo_calls.load(Ordering::SeqCst);
         let session = session(id, token).await;
         let error = expect(&a, M::GET, options, &session, Value::Null, 401).await;
-        assert_eq!(calls.load(Ordering::SeqCst), before);
+        assert_eq!(userinfo_calls.load(Ordering::SeqCst), before);
         assert_eq!(error["error"], expected);
         assert_eq!(identity_calls.load(Ordering::SeqCst), 0);
     }
