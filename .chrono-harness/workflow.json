@@ -19,7 +19,6 @@
   "integration": {
     "tests": [
       "lab-load-tests",
-      "app-runtime-tests",
       "api-tests",
       "web-tests",
       "deploy-spec-tests",
@@ -39,6 +38,12 @@
     "evidence": ".chrono-harness/state/integration.json"
   },
   "retirements": [
+    {
+      "kind": "test",
+      "id": "app-runtime-tests",
+      "replacement": "api-tests",
+      "reason": "The runtime release verifies the standalone examples. The API checks that release and runs the isolated Summer host probe. The lab replays shipping recovery from the same revision."
+    },
     {
       "kind": "test",
       "id": "setup-proof",

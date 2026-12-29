@@ -271,29 +271,11 @@
             "rust-contracts",
             ".chrono-harness/config.json"
           ]
-        },
-        "runtime_examples": {
-          "operation": "test.app-runtime",
-          "tool": "rustup",
-          "argv": [
-            "run",
-            "--install",
-            "1.97.0",
-            "cargo",
-            "test",
-            "--locked",
-            "--manifest-path",
-            "app-runtime/Cargo.toml",
-            "--target-dir",
-            ".chrono-harness/state/app-runtime/cargo",
-            "--all-features"
-          ]
         }
       },
       "test_groups": {
         "api-tests": "execute",
-        "rust-contract-inventory": "rust_contract_inventory",
-        "app-runtime-tests": "runtime_examples"
+        "rust-contract-inventory": "rust_contract_inventory"
       }
     },
     {

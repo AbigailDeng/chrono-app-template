@@ -83,6 +83,25 @@ LAB_RPS=16 LAB_SECONDS=60 mise run app-dev lab-soak
 
 **Full endurance acceptance** requires clearing both overrides, keeping power, disk and the same account available, and completing the default eight hours continuously. Check every workload window, renewals, resource samples, final reconciliation and exit status. Report shortened, stitched or interrupted runs separately. The full roadmap also requires separate storage, contract, fault and scaling exercises.
 
+## Run just the contract checks
+
+For claims, signatures, shared clients and shipping recovery, start only the dedicated cluster. These steps use a temporary [storage Pod](../infra/local/lab/contracts.yaml) and need no site deployment, identity provisioning or load session.
+
+```sh
+mise run app-dev lab-selftest
+mise run app-dev lab-cluster
+mise run app-dev lab-contracts
+mise run app-dev lab-down
+```
+
+The offline self-test simulates a wrong Git source, mismatched revision, timeout, failed test and empty filter. The cluster run exercises real loopback ports and storage.
+
+Before creating the Pod, [lab-contracts](../infra/local/lab/contracts.sh) uses [Cargo metadata](../infra/local/lab/runtime.sh) with `--locked` on [the API manifest](../api/Cargo.toml). It matches the official `ChronoAIProject/chrono-app-runtime` Git URL and full `rev` against the lock and the revision in Cargo’s checkout. It then precompiles the API and the library’s `summer_jobs` example with their respective locks, outside the assertion expiry window. Check `prepare.log` for the version, commit and build output. A missing dependency, changed tracked source or mismatched revision stops the run. Restore the matching manifest and lock or access to that exact revision before retrying.
+
+In the printed `results/contracts.*` directory, check `revision`, `worktree`, the five pairs of `.log` and `.exit` files (`mongo`, `redis`, `authenticated`, `clients`, `summer_jobs`) and the final `exit` after cleanup. Each command must exit zero and report one success with the exact test name, including `application_job_recovery` for shipping. An empty filter can leave the command’s `.exit` at zero while the run fails. Retain failed runs for diagnosis. The lab reuses `.chrono-harness/state/lab-load/cargo` for the shipping build. When removing evidence after review, leave the shared Cargo checkout intact.
+
+In `summer_jobs.log`, follow shipment 42 from HTTP 202 through `Unknown` to `Completed` with its original print receipt. Expect `interrupted pending=1` followed by `shipment=42 labels=1 pending=0`. Check both `ack=failed` records, including `read_failure=true` while running, and the final `backlog=32 effects=32 pending=0`. The local Redis primary uses append-only persistence (AOF) without a replica. CI additionally supplies separate brokers for admission refusal and missing AOF.
+
 ## Read the evidence
 
 Locate the Git common directory with `git rev-parse --path-format=absolute --git-common-dir`. Under `chrono-app/reliability/`, use the exact directory printed by the current command.

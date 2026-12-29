@@ -16,7 +16,7 @@ unexpected_cfgs = { level = "warn", check-cfg = ["cfg(verus_keep_ghost)"] }
 [dependencies]
 nyxid-client = { git = "https://github.com/ChronoAIProject/NyxID", rev = "582d5aec792025e3f37bca31e5263017058014c0", default-features = false, features = ["aws-lc-rs"] }
 nyxid-api = { git = "https://github.com/ChronoAIProject/NyxID", rev = "582d5aec792025e3f37bca31e5263017058014c0", default-features = false, features = ["aws-lc-rs"] }
-chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "2ca7e2af4e443c35006fb889f93207854c9d2a3e" }
+chrono-app-runtime = { git = "https://github.com/ChronoAIProject/chrono-app-runtime", rev = "52d947849e89f43cd702556e1184dd4afe92a28c" }
 chrono-kameo-es = { git = "https://github.com/ChronoAIProject/chrono-kameo-es", tag = "v0.7.0" }
 axum = "0.8"
 base64 = "0.23"
@@ -44,3 +44,7 @@ tracing-subscriber = { version = "0.3", features = ["json"] }
 tower = { version = "0.5", features = ["util"] }
 aws-lc-rs = "1"
 pkcs8 = "0.10"
+
+[[test]]
+name = "summer_host"
+path = "tests/summer_host.rs"
