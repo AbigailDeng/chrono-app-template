@@ -1219,7 +1219,8 @@ async fn proxy_contract(redis_url: Option<String>) {
             .route(
                 "/oauth/userinfo",
                 get(|h: HeaderMap| async move {
-                    let sub = if h["authorization"] == forwarded(ISSUER,"bob","bob-member") {
+                    let sub = if h["authorization"] == forwarded(ISSUER,"bob","bob-member")
+                        || h["authorization"] == forwarded(ISSUER,"alice","wrong-profile") {
                         "bob"
                     } else {
                         "alice"
@@ -1473,6 +1474,12 @@ async fn proxy_contract(redis_url: Option<String>) {
     };
     let internal =
         json!({"ownerType":"organization","orgId":"org","title":"internal","body":"text"});
+    let mut both = with_bearer("alice", "viewer-token");
+    both.insert(
+        "x-nyxid-delegation-token",
+        delegation("delegated-admin").parse().unwrap(),
+    );
+    expect(&a, M::POST, "/api/v1/threads", &both, publish, 201).await;
     expect(
         &a,
         M::POST,
@@ -1491,33 +1498,41 @@ async fn proxy_contract(redis_url: Option<String>) {
         403,
     )
     .await;
-    expect(
-        &a,
-        M::POST,
-        "/api/v1/threads",
-        &with_bearer("bob", "member-token"),
-        internal,
-        401,
-    )
-    .await;
+    for (subject, token, reads) in [("bob", "member-token", 0), ("alice", "wrong-profile", 1)] {
+        let before = calls.load(Ordering::SeqCst);
+        let error = expect(
+            &a,
+            M::POST,
+            "/api/v1/threads",
+            &with_bearer(subject, token),
+            internal.clone(),
+            401,
+        )
+        .await;
+        assert_eq!(error["error"], "invalid_identity");
+        assert_eq!(calls.load(Ordering::SeqCst) - before, reads);
+    }
     // Drive the policy through its browser editor and send signed requests to the actual create route.
     let exp = now() + 600;
-    let browser_grant =
-        a.browser
+    let session = async |id: &str, token: String| {
+        let cipher = a
+            .browser
             .as_ref()
             .unwrap()
-            .seal("grant:alice:operator", grant(ISSUER, "alice"), exp);
-    a.store
-        .grants()
-        .await
-        .unwrap()
-        .insert_one(doc! {
-            "_id":"operator", "subject":"alice", "ciphertext":browser_grant,
-            "expiresAt": DateTime::from_millis((exp * 1000) as i64)
-        })
-        .await
-        .unwrap();
-    let administrator = browser(&a, "alice", Some("operator".into()));
+            .seal(&format!("grant:alice:{id}"), token, exp);
+        a.store
+            .grants()
+            .await
+            .unwrap()
+            .insert_one(doc! {
+                "_id":id, "subject":"alice", "ciphertext":cipher,
+                "expiresAt": DateTime::from_millis((exp * 1000) as i64)
+            })
+            .await
+            .unwrap();
+        browser(&a, "alice", Some(id.into()))
+    };
+    let administrator = session("operator", grant(ISSUER, "alice")).await;
     let body =
         json!({"ownerType":"organization","orgId":"org","title":"Claim-gated post","body":"post"});
     let signed_fields = |fields: Value, token: &str| {
@@ -1552,6 +1567,21 @@ async fn proxy_contract(redis_url: Option<String>) {
     expect(&a, M::GET, options, &HeaderMap::new(), Value::Null, 401).await;
     expect(&a, M::GET, options, &fresh("alice"), Value::Null, 403).await;
     assert_eq!(identity_calls.load(Ordering::SeqCst), 0);
+    for (id, token, expected) in [
+        ("other-subject", grant(ISSUER, "bob"), "invalid_identity"),
+        (
+            "other-client",
+            access(ISSUER, "alice", "other", Some("another-app")),
+            "organization_sign_in_required",
+        ),
+    ] {
+        let before = calls.load(Ordering::SeqCst);
+        let session = session(id, token).await;
+        let error = expect(&a, M::GET, options, &session, Value::Null, 401).await;
+        assert_eq!(calls.load(Ordering::SeqCst), before);
+        assert_eq!(error["error"], expected);
+        assert_eq!(identity_calls.load(Ordering::SeqCst), 0);
+    }
     let (_, headers, selected) =
         call(&a, M::GET, options, administrator.clone(), Value::Null).await;
     assert_eq!(headers["cache-control"], "no-store");
