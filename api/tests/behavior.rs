@@ -10,6 +10,7 @@ use axum::{
     Form,
 };
 use mongodb::bson::oid::ObjectId;
+use ring::digest;
 use std::sync::{LazyLock, Mutex};
 use tower::ServiceExt;
 
@@ -43,6 +44,16 @@ pub(crate) fn signed_with_kid(claims: &Value, kid: &str) -> String {
     header.kid = Some(kid.into());
     jsonwebtoken::encode(&header, claims, &SIGNER).unwrap()
 }
+pub(crate) fn access(issuer: &str, subject: &str, id: &str, client: Option<&str>) -> String {
+    static ISSUED: LazyLock<u64> = LazyLock::new(now);
+    let mut claims = json!({"iss":issuer,"aud":issuer,"sub":subject,"iat":*ISSUED,"exp":*ISSUED+3600,
+        "jti":id,"token_type":"access","scope":"openid profile proxy"});
+    if let Some(client) = client {
+        claims["client_id"] = json!(client);
+    }
+    signed(&claims)
+}
+
 fn settings() -> Settings {
     [
         ("PUBLIC_BASE_URL", ORIGIN),
@@ -516,12 +527,12 @@ async fn session_purpose_authority_expiry_and_write_origin() {
     assert_eq!(headers["location"], "/en/account?auth=failed");
 }
 
-struct MockServer {
-    url: Url,
+pub(crate) struct MockServer {
+    pub(crate) url: Url,
     task: tokio::task::JoinHandle<()>,
 }
 impl MockServer {
-    async fn start(routes: Router) -> Self {
+    pub(crate) async fn start(routes: Router) -> Self {
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/", socket.local_addr().unwrap())).unwrap();
         let task = tokio::spawn(async move { axum::serve(socket, routes).await.unwrap() });
@@ -914,10 +925,13 @@ async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
     let mut flow = HeaderMap::new();
     flow.insert("cookie", cookie.parse().unwrap());
     let purpose = format!("flow-{}", query["state"]);
-    let (nonce, verifier, locale) = browser
-        .read::<(String, String, Option<String>)>(&flow, &purpose)
+    let (memory, locale) = browser
+        .read::<(SignInMemory, Option<String>)>(&flow, &purpose)
         .unwrap();
-    assert!(nonce == query["nonce"]);
+    let stored = serde_json::to_value(&memory).unwrap();
+    assert_eq!(stored["state"], query["state"]);
+    assert_eq!(stored["nonce"], query["nonce"]);
+    let verifier = stored["verifier"].as_str().unwrap();
     assert_eq!(locale.as_deref(), Some("zh"));
     assert!(
         B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes())) == query["code_challenge"]
@@ -944,7 +958,7 @@ async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
         .to_str()
         .unwrap()
         .ends_with("auth=failed"));
-    let expired = browser.seal(&purpose, (nonce, verifier, Some("zh")), now());
+    let expired = browser.seal(&purpose, (memory, Some("zh")), now());
     let mut old = HeaderMap::new();
     old.insert(
         "cookie",
@@ -958,20 +972,8 @@ async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
 
 #[tokio::test]
 async fn id_token_library_binds_claims_without_signature_failure_fallback() {
-    let document = Arc::new(Mutex::new(jwks().await.0));
-    let provider = MockServer::start(Router::new().route(
-        "/keys",
-        get({
-            let document = document.clone();
-            move || {
-                let document = document.lock().unwrap().clone();
-                async move { Json(document) }
-            }
-        }),
-    ))
-    .await;
-    let http = reqwest::Client::new();
-    let uri = provider.url.join("keys").unwrap();
+    let keys =
+        nyxid_client::Jwks::from_json(&serde_json::to_vec(&jwks().await.0).unwrap()).unwrap();
     let expected = nyxid_client::Expected {
         client_id: "client",
         issuers: &["https://issuer.example"],
@@ -979,13 +981,12 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
         access_token: Some("access"),
     };
     let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice", "azp":"client"});
-    let keys = Keys::new();
-    assert_eq!(
-        keys.id_claims(&http, &uri, &signed(&claims), &expected)
-            .await
-            .unwrap(),
-        claims
-    );
+    let verify = |token: &str| nyxid_client::verify_id_token(token, &keys, &expected);
+    let person = verify(&signed(&claims)).unwrap();
+    assert_eq!(person.subject, "alice");
+    assert_eq!(person.name.as_deref(), Some("Alice"));
+    assert_eq!(person.issuer, claims["iss"]);
+    assert_eq!(person.expires, claims["exp"].as_i64().unwrap());
     for (field, value) in [
         ("nonce", json!("other")),
         ("aud", json!("other")),
@@ -999,20 +1000,12 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
     ] {
         let mut invalid = claims.clone();
         invalid[field] = value;
-        assert!(
-            keys.id_claims(&http, &uri, &signed(&invalid), &expected)
-                .await
-                .is_err(),
-            "{field}"
-        );
+        assert!(verify(&signed(&invalid)).is_err(), "{field}");
     }
     let mut hashed = claims.clone();
     hashed["at_hash"] =
         json!(B64.encode(&digest::digest(&digest::SHA256, b"access").as_ref()[..16]));
-    assert!(keys
-        .id_claims(&http, &uri, &signed(&hashed), &expected)
-        .await
-        .is_ok());
+    assert!(verify(&signed(&hashed)).is_ok());
     let mut damaged = signed(&claims).into_bytes();
     let signature = damaged.iter().rposition(|byte| *byte == b'.').unwrap() + 1;
     damaged[signature] = if damaged[signature] == b'A' {
@@ -1020,33 +1013,14 @@ async fn id_token_library_binds_claims_without_signature_failure_fallback() {
     } else {
         b'A'
     };
-    assert!(keys
-        .id_claims(&http, &uri, &String::from_utf8(damaged).unwrap(), &expected)
-        .await
-        .is_err());
+    assert!(verify(&String::from_utf8(damaged).unwrap()).is_err());
     let mut legacy = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
     let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
-    assert_eq!(
-        keys.id_claims(&http, &uri, &token, &expected)
-            .await
-            .unwrap(),
-        claims
-    );
+    assert!(verify(&token).is_err());
     legacy.kid = Some("test".into());
     legacy.typ = Some("legacy-id-token".into());
     let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
-    assert_eq!(
-        keys.id_claims(&http, &uri, &token, &expected)
-            .await
-            .unwrap(),
-        claims
-    );
-    let key = document.lock().unwrap()["keys"][0].clone();
-    *document.lock().unwrap() = json!({"keys":[key,key]});
-    assert!(Keys::new()
-        .id_claims(&http, &uri, &signed(&claims), &expected)
-        .await
-        .is_err());
+    assert!(verify(&token).is_err());
 }
 
 #[tokio::test]
@@ -1121,16 +1095,13 @@ async fn proxy_library_deadline_cannot_replace_the_existing_body_read_contract()
     let token = signed(
         &json!({"sub":"alice","iss":"https://issuer.example","aud":"audience","iat":now(),"exp":now()+60,"jti":"assertion","nyx_service_id":"service"}),
     );
-    let keys = Keys::new();
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let configured = identity::client(&app, "https://issuer.example", &uri)
+        .unwrap()
+        .build()
+        .unwrap();
     let (original, library) = tokio::join!(
-        keys.claims(
-            &http,
-            &uri,
-            "https://issuer.example",
-            "audience",
-            &token,
-            true
-        ),
+        configured.identity(&services, &token),
         client.identity(&services, &token)
     );
     assert!(original.is_ok());

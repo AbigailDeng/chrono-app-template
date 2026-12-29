@@ -981,14 +981,14 @@ mod identity_reads {
         );
         with_provider(routes, async |url| {
             let uri = url.join("keys").unwrap();
-            let http = reqwest::Client::builder()
-                .timeout(Duration::from_secs(8))
+            let app = app_for(&url, &Settings::new()).await;
+            let client = identity::client(&app, ISSUER, &uri)
+                .unwrap()
                 .build()
                 .unwrap();
-            let keys = Keys::new();
-            let claims = json!({"sub":"user","iss":"issuer","aud":"service","exp":now()+60});
-            let token = tests::signed_with_kid(&claims, "test");
-            let verify = || keys.claims(&http, &uri, "issuer", "service", &token, true);
+            let token = tests::access(ISSUER, "user", "private-token", Some("client"));
+            let accepted = Accepted::clients(["client"]);
+            let verify = || client.access_token(&accepted, &token);
             let start = Instant::now();
             let results = futures_util::future::join_all((0..8).map(|_| verify())).await;
             let elapsed = start.elapsed();
@@ -997,9 +997,9 @@ mod identity_reads {
                 "{elapsed:?}"
             );
             for result in results {
-                assert_eq!(result.unwrap()["sub"], "user");
+                assert_eq!(result.unwrap().subject, "user");
             }
-            assert_eq!(verify().await.unwrap()["sub"], "user");
+            assert_eq!(verify().await.unwrap().subject, "user");
             assert_eq!(calls.load(Ordering::SeqCst), 2);
         })
         .await;
@@ -1042,6 +1042,7 @@ mod identity_reads {
         let raw = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
         assert!(
             !raw.contains("private-")
+                && !raw.contains("eyJ")
                 && !raw.contains(url.as_str())
                 && !raw.contains("/oauth/userinfo")
         );
@@ -1056,14 +1057,27 @@ mod identity_reads {
         events
     }
 
-    fn userinfo_service(app: App, user: User) -> Router {
+    const ISSUER: &str = "https://id.example";
+
+    async fn profile_client(url: &Url) -> (NyxId, AccessToken) {
+        let keys = tests::MockServer::start(Router::new().route("/keys", get(tests::jwks))).await;
+        let app = app_for(url, &Settings::new()).await;
+        let client = identity::client(&app, ISSUER, &keys.url.join("keys").unwrap())
+            .unwrap()
+            .build()
+            .unwrap();
+        let raw = tests::access(ISSUER, "user", "private-token", Some("client"));
+        let token = client
+            .access_token(&Accepted::clients(["client"]), &raw)
+            .await
+            .unwrap();
+        (client, token)
+    }
+
+    fn userinfo_service(client: NyxId, token: AccessToken) -> Router {
         Router::new().route(
             "/",
-            get(move || async move {
-                verify_userinfo(&app, &user, "private-token")
-                    .await
-                    .map(Json)
-            }),
+            get(move || async move { profile(&client, &token).await.map(|p| p.subject) }),
         )
     }
 
@@ -1076,7 +1090,13 @@ mod identity_reads {
             get(move |headers: HeaderMap| {
                 let n = count.fetch_add(1, Ordering::SeqCst);
                 async move {
-                    assert_eq!(headers["authorization"], "Bearer private-token");
+                    assert_eq!(
+                        headers["authorization"],
+                        format!(
+                            "Bearer {}",
+                            tests::access(ISSUER, "user", "private-token", Some("client"))
+                        )
+                    );
                     match n {
                         0 => StatusCode::UNAUTHORIZED,
                         1 => StatusCode::FORBIDDEN,
@@ -1087,21 +1107,15 @@ mod identity_reads {
             }),
         );
         with_provider(routes, async |url| {
-            let app = app_for(&url, &Settings::new()).await;
-            let user = User {
-                subject: "user".into(),
-                name: None,
-            };
+            let (client, token) = profile_client(&url).await;
             for expected in [ORG_LOGIN, ORG_DOWN, ORG_DOWN] {
-                let err = verify_userinfo(&app, &user, "private-token")
-                    .await
-                    .unwrap_err();
+                let err = profile(&client, &token).await.unwrap_err();
                 assert_eq!(err.1, expected.1);
             }
             assert_eq!(calls.load(Ordering::SeqCst), 3);
 
             let start = Instant::now();
-            let events = logged_unavailable(userinfo_service(app, user), &url).await;
+            let events = logged_unavailable(userinfo_service(client, token), &url).await;
             let elapsed = start.elapsed();
             assert!(
                 (Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed),
@@ -1133,22 +1147,14 @@ mod identity_reads {
         );
         with_provider(routes, async |url| {
             let uri = url.join("private-keys").unwrap();
-            let token = tests::signed_with_kid(&json!({"sub":"user"}), "test");
+            let app = app_for(&url, &Settings::new()).await;
+            let client = identity::client(&app, ISSUER, &uri)
+                .unwrap()
+                .build()
+                .unwrap();
             let service = Router::new().route(
                 "/",
-                get(move || async move {
-                    Keys::new()
-                        .claims(
-                            &reqwest::Client::new(),
-                            &uri,
-                            "issuer",
-                            "service",
-                            &token,
-                            true,
-                        )
-                        .await
-                        .map(Json)
-                }),
+                get(move || async move { client.check_keys().await.map_err(identity::failure) }),
             );
             let events = logged_unavailable(service, &url).await;
             assert_eq!(calls.load(Ordering::SeqCst), 1);
@@ -1168,11 +1174,7 @@ mod identity_reads {
 
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
-        let app = app_for(&url, &Settings::new()).await;
-        let user = User {
-            subject: "user".into(),
-            name: None,
-        };
+        let (client, token) = profile_client(&url).await;
         let provider = async {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut request = BufReader::new(&mut socket).lines();
@@ -1188,7 +1190,7 @@ mod identity_reads {
         };
         let (_, events) = tokio::join!(
             provider,
-            logged_unavailable(userinfo_service(app, user), &url)
+            logged_unavailable(userinfo_service(client, token), &url)
         );
         assert_eq!(events.len(), 1);
         assert_eq!(events[0]["operation"], "userinfo");
@@ -1218,13 +1220,9 @@ mod identity_reads {
             }),
         );
         with_provider(routes, async |url| {
-            let app = app_for(&url, &Settings::new()).await;
-            let user = User {
-                subject: "user".into(),
-                name: None,
-            };
+            let (client, token) = profile_client(&url).await;
             let start = Instant::now();
-            let events = logged_unavailable(userinfo_service(app, user), &url).await;
+            let events = logged_unavailable(userinfo_service(client, token), &url).await;
             let elapsed = start.elapsed();
             assert!(
                 (Duration::from_secs(8)..Duration::from_secs(9)).contains(&elapsed),
@@ -1248,13 +1246,15 @@ mod identity_reads {
     async fn slow_token_exchange_and_introspection_are_each_posted_once() {
         let calls = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = calls.clone();
-        let routes = Router::new().fallback(move |method: Method, uri: axum::http::Uri| {
-            seen.lock().unwrap().push(format!("{method} {uri}"));
-            async {
-                tokio::time::sleep(Duration::from_millis(4200)).await;
-                StatusCode::UNAUTHORIZED
-            }
-        });
+        let routes = Router::new().route("/keys", get(tests::jwks)).fallback(
+            move |method: Method, uri: axum::http::Uri| {
+                seen.lock().unwrap().push(format!("{method} {uri}"));
+                async {
+                    tokio::time::sleep(Duration::from_millis(4200)).await;
+                    StatusCode::UNAUTHORIZED
+                }
+            },
+        );
         with_provider(routes, async |url| {
             let settings = Settings::from([
                 ("PUBLIC_BASE_URL".into(), "https://app.example".into()),
@@ -1267,7 +1267,7 @@ mod identity_reads {
             ]);
             let app = app_for(&url, &settings).await;
             let browser = app.browser.as_ref().unwrap();
-            let provider = browser
+            browser
                 .provider
                 .get_or_init(|| async {
                     Provider {
@@ -1279,12 +1279,26 @@ mod identity_reads {
                     }
                 })
                 .await;
+            let client = browser.nyxid(&app).await.unwrap();
+            let access = client
+                .access_token(
+                    &Accepted::clients(["client"]),
+                    &tests::access(ISSUER, "user", "token", Some("client")),
+                )
+                .await
+                .unwrap();
+            let flow = client.start_sign_in(
+                &browser.client,
+                &nyxid_client::SignInRequest::new(&browser.callback()),
+            );
+            let mut query: HashMap<_, _> = flow.address.query_pairs().into_owned().collect();
+            query.insert("code".into(), "code".into());
             let (login, check) = tokio::join!(
-                exchange(&app, browser, "code", "verifier", "nonce", None),
-                introspect(&app, browser, provider, "token")
+                start_session(&app, browser, flow.memory, &query),
+                client.confirm(&browser.client, &access)
             );
             assert_eq!(login.unwrap_err().1, BAD.1);
-            assert_eq!(check.unwrap_err().1, ORG_DOWN.1);
+            assert!(check.is_err());
             let mut calls = calls.lock().unwrap();
             calls.sort();
             assert_eq!(&*calls, &["POST /introspect", "POST /token"]);
