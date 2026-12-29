@@ -19,6 +19,30 @@ The panel shows up to five local results. Test error capture catches a fixed err
 
 Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
 
+### Read mobile web performance
+
+In Page performance, edit a headline and tap a button, then background and return to the page. LCP measures when the largest visible content appears, INP measures responsiveness and CLS tracks layout shifts. FCP and TTFB help diagnose rendering and response time. Unsupported and waiting readings stay out of the data until measured. Ratings use unrounded values.
+
+Sharing sends existing readings, newly available metrics and changed values on backgrounding. Each metric has an increasing revision. The collector gets no duplicate revision within a sharing session. The OS can drop background requests. Revoking aborts pending sends. A back/forward cache restore requires new consent. Every opt-in has a fresh random ID. OS family is inferred locally and can misclassify iPads. Payloads omit device models, raw user agent strings, resource URLs, element selectors and user input.
+
+Find the custom event `demo_web_vital` in the PostHog QA project. Inspect `metric_name`, `metric_value`, `metric_rating`, `revision` and `platform`. Compare iOS and Android separately. The `other` group includes desktops and unrecognized systems. Save this SQL insight to a QA dashboard to count only the latest revision per sharing session and metric.
+
+```sql
+SELECT os_family, metric, count() AS samples, quantile(0.75)(latest_value) AS p75
+FROM (
+    SELECT distinct_id, properties.platform AS os_family, properties.metric_name AS metric,
+           argMax(toFloat(properties.metric_value), toInt(properties.revision)) AS latest_value
+    FROM events
+    WHERE event = 'demo_web_vital' AND properties.environment = 'qa'
+      AND timestamp >= now() - INTERVAL 7 DAY
+    GROUP BY distinct_id, os_family, metric
+)
+GROUP BY os_family, metric
+ORDER BY os_family, metric
+```
+
+Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 (unitless), FCP ≤ 1800 ms and TTFB ≤ 800 ms. Report missing readings, network, revision and sample sizes. Separate emulator and local development results from field data. Automated flows leave sharing off. See [Web Vitals](https://web.dev/articles/vitals), the [measurement library](https://github.com/GoogleChrome/web-vitals) and [PostHog SQL](https://posthog.com/docs/data-warehouse/sql).
+
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.

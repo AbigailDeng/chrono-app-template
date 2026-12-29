@@ -3,27 +3,68 @@ import { Activity, TriangleAlert } from 'lucide-react'
 import { messages } from '../messages'
 import { Button } from '../ui/Controls'
 import { capture, qaDestination, type DemoEvent } from './telemetry'
+import { names, reporter, subscribeVitals, supported, type Samples, type Vital } from './performance'
 
 type Receipt = { id: number; event: DemoEvent; state: 'local' | 'sending' | 'accepted' | 'failed' }
+type Session = { id: string; controller: AbortController; report: (samples: Samples) => void }
 
 export function useMonitor(locale: string) {
   const t = messages(locale, 'review')
-  const session = useRef<{ id: string; controller: AbortController } | null>(null)
+  const session = useRef<Session | null>(null)
   const [enabled, setEnabled] = useState(false)
   const counter = useRef(0)
   const [receipts, setReceipts] = useState<Receipt[]>([])
+  const [samples, setSamples] = useState<Samples>({})
+  const [delivery, setDelivery] = useState<Partial<Record<Vital['name'], { sample: Vital; state: Receipt['state'] }>>>({})
   const target = typeof window === 'undefined' ? null : qaDestination(import.meta.env, window.location.origin, navigator.doNotTrack)
-  useEffect(() => () => session.current?.controller.abort(), [])
+
+  function stop() {
+    session.current?.controller.abort()
+    session.current = null
+    setEnabled(false)
+    setReceipts([])
+    setDelivery({})
+  }
+
+  useEffect(() => {
+    const unsubscribe = subscribeVitals((current, flush) => {
+      setSamples(current)
+      if (flush) session.current?.report(current)
+    })
+    // A restored page starts a new measurement lifecycle. Ask again before sharing it.
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) stop()
+    }
+    window.addEventListener('pageshow', restore)
+    return () => {
+      unsubscribe()
+      window.removeEventListener('pageshow', restore)
+      session.current?.controller.abort()
+      session.current = null
+    }
+  }, [])
 
   function toggle() {
-    if (session.current) {
-      session.current.controller.abort()
-      session.current = null
-    } else if (target) {
-      session.current = { id: crypto.randomUUID(), controller: new AbortController() }
-    }
+    if (session.current) return stop()
+    if (!target) return
+    const id = crypto.randomUUID()
+    const controller = new AbortController()
+    const report = reporter(sample => {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
+      function settle(state: Receipt['state']) {
+        if (controller.signal.aborted) return
+        setDelivery(previous => {
+          if (state !== 'sending' && previous[sample.name]?.sample !== sample) return previous
+          return { ...previous, [sample.name]: { sample, state } }
+        })
+      }
+      settle('sending')
+      void capture(target, id, sample, signal).then(settle, () => settle('failed'))
+    })
+    session.current = { id, controller, report }
     setReceipts([])
-    setEnabled(Boolean(session.current))
+    setEnabled(true)
+    report(samples)
   }
 
   function record(event: DemoEvent) {
@@ -64,6 +105,25 @@ export function useMonitor(locale: string) {
             <span data-state={state}>{t[state]}</span>
           </li>)}
         </ol>}
+      </div>
+      <div className="review-vitals">
+        <h3>{t.vitals}</h3>
+        <p>{t.vitalsHint}</p>
+        <dl>{names.map(name => {
+          const sample = samples[name]
+          const available = typeof window === 'undefined' || supported(name, window.PerformanceObserver?.supportedEntryTypes ?? [],
+            typeof PerformanceEventTiming !== 'undefined' && 'interactionId' in PerformanceEventTiming.prototype)
+          const result = delivery[name]
+          return <div key={name}>
+            <dt><strong>{name}</strong> {t[name]}</dt>
+            <dd>{sample
+              ? <><b>{name === 'CLS' ? sample.value.toFixed(3) : Math.round(sample.value) + ' ms'}</b>
+                <span data-rating={sample.rating}>{t[sample.rating]}</span></>
+              : <span>{available ? t.waitingMetric : t.unsupported}</span>}</dd>
+            {enabled && sample && <dd className="review-delivery">{result?.sample === sample
+              ? t['metric_' + result.state] : t.pendingMetric}</dd>}
+          </div>
+        })}</dl>
       </div>
     </section>,
   }

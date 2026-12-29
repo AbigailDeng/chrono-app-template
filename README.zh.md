@@ -19,6 +19,30 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
+### 查看移动网页性能
+
+在“页面性能”查看五项读数。先编辑标题并点按按钮，再将页面切到后台并返回。首屏速度看 LCP，点击到页面响应看 INP，内容是否跳动看 CLS。FCP 和 TTFB 分别帮助定位首次显示内容和服务器开始响应的耗时。浏览器缺少相应能力时显示“不支持”，没有采到值时显示“等待采样”。两者都不记为零。页面显示四舍五入后的数值，以原始值评级。
+
+同意分享会发送当前已有的性能读数、此后首次出现的指标及切到后台时的变化。每个指标用独立的递增版本，重复切后台不会重发相同版本。后台请求可能因系统终止而丢失。撤回会中止在途请求，从前进后退缓存恢复后需再次授权。每次授权生成新编号。仅在本地推断系统类别，iPad 桌面模式可能误判。请求体不含设备型号、浏览器标识原文、资源地址、元素路径或输入内容。
+
+在 PostHog 测试项目的事件列表查找自定义事件 `demo_web_vital`。核对 `metric_name`、`metric_value`、`metric_rating`、`revision` 和 `platform`。先查 iOS 和 Android，各自记录样本数；`other` 包括桌面和未识别系统。用 SQL 洞察按授权会话和指标选取最新版本，避免一次操作多次计权。
+
+```sql
+SELECT os_family, metric, count() AS samples, quantile(0.75)(latest_value) AS p75
+FROM (
+    SELECT distinct_id, properties.platform AS os_family, properties.metric_name AS metric,
+           argMax(toFloat(properties.metric_value), toInt(properties.revision)) AS latest_value
+    FROM events
+    WHERE event = 'demo_web_vital' AND properties.environment = 'qa'
+      AND timestamp >= now() - INTERVAL 7 DAY
+    GROUP BY distinct_id, os_family, metric
+)
+GROUP BY os_family, metric
+ORDER BY os_family, metric
+```
+
+建议把查询保存到独立的 QA 看板。第 75 百分位代表四分之三的样本不超过该数值。良好参考值为 LCP ≤ 2500 ms、INP ≤ 200 ms、CLS ≤ 0.1（无单位）、FCP ≤ 1800 ms、TTFB ≤ 800 ms。缺失项单独标记。按系统记录回归版本、网络和样本量，模拟器、本地开发服务器和真实用户数据分开分析。自动化默认不授权。参考 [Web Vitals](https://web.dev/articles/vitals)、[采集库](https://github.com/GoogleChrome/web-vitals) 与 [PostHog SQL](https://posthog.com/docs/data-warehouse/sql)。
+
 ### 用 EgoLite 验收
 
 按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。

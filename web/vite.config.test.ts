@@ -111,6 +111,8 @@ test('the standalone review opens from Developer Center with a usable localized 
       const html = renderToStaticMarkup(createElement(Review, { initialLocale: locale }))
       assert.ok(html.includes(locale === 'zh' ? '去湖边，等一场日出' : 'Meet the morning by the lake'))
       assert.ok(html.includes(locale === 'zh' ? '通过审核' : 'Approve'))
+      assert.ok(html.includes(locale === 'zh' ? '页面性能' : 'Page performance'))
+      for (const name of ['LCP', 'INP', 'CLS', 'FCP', 'TTFB']) assert.ok(html.includes('>' + name + '<'))
       assert.equal(html.match(/aria-pressed=/g)?.length, 3)
       assert.ok(html.includes('type="submit"'))
     }
