@@ -2,6 +2,17 @@
 
 [English](README.md) · **简体中文**
 
+## 单独体验素材审核
+
+从模板创建并克隆新项目，使用 Node.js 24 或更新版本，在仓库根目录运行以下命令。
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
+```
+
+打开[中文演示](http://127.0.0.1:5194/zh/demo)或[English demo](http://127.0.0.1:5194/en/demo)。也可从本地开发者中心的项目入口进入。编辑标题，切换语言，逐张通过或退回，再撤销。样例只存在当前页面，刷新即可重置。无需启动 API、数据库或登录服务。生产环境默认不显示演示，只有显式设置 `VITE_REVIEW_DEMO=true` 构建时才启用。
+
 开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/ChronoAIProject/chrono-app-template/generate)
 
 ![界面工作室的响应式布局预览](docs/studio.webp)

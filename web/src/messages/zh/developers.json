@@ -12,6 +12,7 @@
   "deployment": "部署与验证",
   "deploymentDetail": "准备仓库，使用 chrono-cd 发布，再验证线上应用。",
   "projectLinks": "项目入口",
+  "reviewDemo": "体验素材审核 Demo",
   "create": "使用此模板",
   "studio": "打开界面工作室",
   "openapi": "公开 OpenAPI",
