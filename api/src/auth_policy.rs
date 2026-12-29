@@ -293,9 +293,24 @@ pub fn active_subject(id: bool, active: bool) -> bool {
     id && active
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (same_origin && same_issuer)))]
-pub fn grant_provider(same_origin: bool, same_issuer: bool) -> bool {
-    same_origin && same_issuer
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const PUBLIC_ISSUERS: [&str; 2] = ["https://auth.nyxid.ai", "https://nyx-api.chrono-ai.fun"];
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (issuer@ == PUBLIC_ISSUERS[0]@ || issuer@ == PUBLIC_ISSUERS[1]@),
+))]
+pub fn public_issuer(issuer: &str) -> bool {
+    issuer == PUBLIC_ISSUERS[0] || issuer == PUBLIC_ISSUERS[1]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (same_origin && (configured@ == discovered@ ||
+        ((configured@ == PUBLIC_ISSUERS[0]@ || configured@ == PUBLIC_ISSUERS[1]@)
+        && (discovered@ == PUBLIC_ISSUERS[0]@ || discovered@ == PUBLIC_ISSUERS[1]@)))),
+))]
+pub fn grant_provider(same_origin: bool, configured: &str, discovered: &str) -> bool {
+    same_origin
+        && (configured == discovered || (public_issuer(configured) && public_issuer(discovered)))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (same_slug && same_origin)))]
