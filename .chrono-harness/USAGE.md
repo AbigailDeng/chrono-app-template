@@ -26,7 +26,7 @@ The application adopts published Copier versions through `template-answers.yml`.
 Start an integration branch from the latest application `dev` and substitute the exact stable tag selected for the update. Resolve managed files against the old release, the new release and the host. Keep the host’s repository binding, registered `check`, translations, and npm and Cargo dependency updates.
 
 ```sh
-uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.2.8 \
+uvx --from copier==9.19.1 copier update --defaults --vcs-ref v0.2.10 \
   --answers-file .chrono-harness/template-answers.yml
 mise run harness-setup
 ```
@@ -76,6 +76,10 @@ To expire the last successful full check report too, add `-d 'expire_local_check
 For every Rust business decision, identify the outcomes its caller can observe on success, rejection and boundary inputs. State those outcomes as `ensures` clauses on the production function that makes the decision. For example, the pagination contract requires an empty page and no cursor when the page size is zero. Pass facts obtained from HTTP, the database or external services into the verified decision. Use behavior tests to check how the caller obtains those facts and uses the result.
 
 Bind the production source to its proof root and test plan in `.chrono-harness/FILEMAP.json`. Register the Verus operation with `--no-cheating` and `--no-external-by-default` in `.chrono-harness/projects.json` and schedule it in the production project or script’s test plan. Reuse an existing operation when its proof root covers the function. Run `mise exec -- chrono-harness check` on the committed candidate. Report each changed production function, the business outcome it guarantees, its verification operation and the observed passing result.
+
+The public [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/52d947849e89f43cd702556e1184dd4afe92a28c) repository owns the library sources, tests, compile-fail cases and five strict Verus checks covering refresh, periodic snapshots, commands, workflows and Summer lifecycle decisions. The library also owns the [standalone programs and storage exercises](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md#combine-the-choices). This template checks the [actual caller](../api/src/identity.rs), shared clients and shutdown. On upgrades, compare the [API lockfile](../api/Cargo.lock) with the checked release and repeat the [isolated recovery exercise](../docs/reliability-lab.md) at that revision.
+
+The [lab load generator](../docs/reliability-lab.md) uses the `lab-load` scope. `mise run app-dev lab-selftest` checks command boundaries offline. Run live writes only in the dedicated lab.
 
 The API and deployment test plans invoke the installed `chrono-judge-registration rust-contracts .chrono-harness/config.json` with the `api` and `deploy-spec` unit arguments respectively. Changes to project, plan or file registrations select `validate.rust-contract-inventory` for the complete inventory. When adding a Rust production unit, schedule its scoped contract check in its normal test plan and register the matching test edges for its production source files.
 

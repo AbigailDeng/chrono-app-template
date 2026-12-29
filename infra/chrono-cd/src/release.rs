@@ -108,9 +108,10 @@ pub fn service_update(target: &Target, kind: &str, image: &str) -> Value {
     service
 }
 
-// verus-boundary ab44954bb33046ac89d878181fb48ecf6ce9034ae6a9301932a655c95b99b6b2 Encodes the two chrono-cd manifests from service_update and the digests checked by sha256_hex.
+// verus-boundary 1b35d5c838f4d9c64959bd54929705b9386b5a3661abde8e769ba0a592285026 Encodes the two chrono-cd manifests from service_update and the digests checked by sha256_hex.
 pub fn image_specs(target: &Target, digests: &Value) -> Result<(Value, Value)> {
-    let mut create = json!({"addons":{"mongodb":{}}, "services":{}});
+    let mut create =
+        json!({"addons":{"mongodb":{},"redis":{"maxmemory_policy":"noeviction"}}, "services":{}});
     let mut update = json!({"services":{}});
     if !target.org.is_empty() {
         create["target_org_id"] = json!(target.org);
@@ -131,8 +132,7 @@ pub fn image_specs(target: &Target, digests: &Value) -> Result<(Value, Value)> {
         service["routes"] = json!([route]);
         service["health_path"] = json!(health);
         if kind == "api" {
-            service["addon_env"] =
-                json!({"mongodb":{"uri":"MONGODB_URI","database":"MONGODB_DATABASE"}});
+            service["addon_env"] = json!({"mongodb":{"uri":"MONGODB_URI","database":"MONGODB_DATABASE"},"redis":{"url":"REDIS_URL","ca_file":"REDIS_CA_FILE"}});
         }
         create["services"][&name] = service;
         update["services"][&name] = patch;

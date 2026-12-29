@@ -12,7 +12,7 @@
 
 ## 创建或更新应用
 
-- **首次部署**执行 Summary 中的「首次创建」命令。它用 `PUT` 和 `If-Match:0` 提交完整的 `app.json`。规格会申请托管 MongoDB。chrono-cd 在部署第一个应用时创建项目。
+- **首次部署**执行 Summary 中的「首次创建」命令。它用 `PUT` 和 `If-Match:0` 提交完整的 `app.json`。规格同时申请 MongoDB 和禁止淘汰的 Redis。先核对 `redis.enabled` 和 `max_instances`，等待 `addons.redis.state` 达到 `ready`。更新沿用已有绑定。chrono-cd 在部署第一个应用时创建项目。
 - **更新已有应用**时，用相同的 `project`、`app` 和 `org_id` 运行 **Publish Nyx app**。在新一次运行的 Summary 执行「更新已部署应用的两个镜像」命令。它用 `PATCH` 提交 `images.patch.json`，替换两个服务镜像。[更新和回退](../infra/chrono-cd/README.zh.md#更新与恢复)
 
 ## 验证线上应用

@@ -2,6 +2,9 @@ name: API checks
 on:
   workflow_call:
     inputs:
+      tests:
+        type: boolean
+        required: true
       image:
         type: boolean
         required: true
@@ -10,16 +13,14 @@ on:
         default: false
     outputs:
       artifact:
-        value: ${{ jobs.check-api.outputs.artifact }}
+        value: ${{ jobs.image.outputs.artifact }}
       digest:
-        value: ${{ jobs.check-api.outputs.digest }}
+        value: ${{ jobs.image.outputs.digest }}
 permissions:
   contents: read
 jobs:
   check-api:
-    outputs:
-      artifact: ${{ steps.archive.outputs.artifact-id }}
-      digest: ${{ steps.build.outputs.digest }}
+    if: inputs.tests
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     services:
@@ -28,7 +29,7 @@ jobs:
         ports:
           - 6379/tcp
         options: --health-cmd "redis-cli ping" --health-interval 5s --health-retries 12 --health-timeout 3s
-      mongodb:
+      mongodb: &mongo
         image: mongo:7.0.34
         ports:
           - 27017/tcp
@@ -36,7 +37,8 @@ jobs:
           --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok'"
           --health-interval 5s --health-retries 12 --health-timeout 3s
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8
@@ -48,6 +50,13 @@ jobs:
           workspaces: api
       - name: Enable Redis append-only persistence
         run: docker exec "${{ job.services.redis.id }}" redis-cli CONFIG SET appendonly yes appendfsync always
+      - name: Match the locked runtime to its verified release
+        shell: sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          . infra/local/lab/runtime.sh
+          runtime_manifest --release
       - name: Check and test the Rust API
         working-directory: api
         env:
@@ -58,14 +67,23 @@ jobs:
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
           cargo test --locked -- --ignored
+  image:
+    if: inputs.image
+    outputs:
+      artifact: ${{ steps.archive.outputs.artifact-id }}
+      digest: ${{ steps.build.outputs.digest }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mongodb: *mongo
+    steps:
+      - *checkout
       - id: build
-        if: inputs.image
         uses: ./.github/actions/candidate-image
         with:
           service: api
           release: ${{ inputs.release }}
       - name: Smoke-test the production image
-        if: inputs.image
         id: container
         env:
           IMAGE: ${{ steps.build.outputs.image }}
@@ -78,6 +96,9 @@ jobs:
           curl --fail --silent --show-error 'http://127.0.0.1:8080/api/v1/threads?space=public' | jq -e '.threads == [] and .nextCursor == null'
       - if: failure() && steps.container.outcome == 'failure'
         run: docker logs api
+      - name: Disconnect the smoke-test container before service cleanup
+        if: always() && steps.container.outcome != 'skipped'
+        run: docker rm --force api
       - id: archive
         if: inputs.release
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
