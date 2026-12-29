@@ -43,6 +43,10 @@ ORDER BY os_family, metric
 
 Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 (unitless), FCP ≤ 1800 ms and TTFB ≤ 800 ms. Report missing readings, network, revision and sample sizes. Separate emulator and local development results from field data. Automated flows leave sharing off. See [Web Vitals](https://web.dev/articles/vitals), the [measurement library](https://github.com/GoogleChrome/web-vitals) and [PostHog SQL](https://posthog.com/docs/data-warehouse/sql).
 
+### Run iOS Safari checks
+
+Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval, local error capture and performance readings. Inspect the eight screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
+
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
