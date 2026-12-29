@@ -32,6 +32,10 @@
     "registration_config": ".chrono-harness/config.json",
     "facts_config": ".chrono-harness/config.json",
     "units": {
+      "lab-load": {
+        "tests": ["test:lab-load-tests"],
+        "report_path": ".chrono-harness/state/lab-load/check.json"
+      },
       "api": {
         "tests": [
           "test:api-tests"

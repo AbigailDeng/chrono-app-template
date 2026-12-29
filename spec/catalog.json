@@ -33,6 +33,32 @@
       ]
     },
     {
+      "id": "app/runtime",
+      "title": "Choose a runtime contract before execution",
+      "behavior": "Developers and AI assistants select the observable outcome at the Rust call site. New apps share MongoDB and Redis clients through summer-rs. Existing applications adopt one module at a time.",
+      "acceptance": [
+        "Navigate from a business scenario to a concrete implementation, its closest alternative, costs, failure action and counterexample. Distinguish implemented guarantees from application composition and design advice. Exercise booking receipts, out-of-order checks and per-window publication across replicas. Never infer a global bound from process-local limits.",
+        "Require explicit trade-offs for on-demand refresh, periodic snapshots, durable commands, queued commands, exclusive jobs and recoverable workflows. Reject absent, incompatible or conflicting choices before effects. Ask for missing business constraints and use existing primitives for direct operations.",
+        "Keep the API in control of its listener, one shutdown signal and the exit result. Bind before initializing stores. Verify component injection after Summer build separately from actual worker startup. An idle host adds no worker, listener, connection or consumer group. Start declared workers explicitly and observe readiness and failures. Reject missing dependencies and duplicate registrations, isolate distinct jobs of the same value type, and stop and join started workers on partial failure.",
+        "Stop admission and drain accepted work or report unresolved operations. Preserve each WebSocket's two-second close handshake and the group's original three-second shutdown deadline across HTTP upgrades. Stop and join Presence. Distinguish calendar triggers, per-replica publication and ownership-checked global writes.",
+        "Pin the API to the exact Git revision of a verified public chrono-app-runtime release. Check that revision against the API lock, the published tag and the verified main push. Verify the four existing policy roots and the Summer lifecycle root in the library. Build both API images without a local library checkout. Use the shared implementation for issuer keys. Keep valid reads available during refresh and reject expired signatures. Run six independent library examples and preserve the original four entry points. The library release verifies both standalone Summer apps and the booking, latest-version and window exercises. Link the developer guides and AI skill to that revision. The template keeps the host tests and omits the standalone example package and its lockfile. Check idle board publication, HTTP acceptance, status lookup and a single print effect across a consumer interruption. Starting the API starts no example.",
+        "Register typed callbacks through the optional Summer plugin. Two loopback applications stay up until a signal or failure. Keep clients and fault injection in test drivers. A file change reaches the first board GET with no earlier requests or subscriptions.",
+        "Distinguish registration, confirmed admission, rejection and unknown outcome. Print only on a delivery. Recover the original receipt after interruption and verify draining, pending acknowledgements, reader failure, takeover and backlog reconciliation.",
+        "Distinguish accepted, committed and unknown results. Verify duplicates, ownership expiry, stale bounds, replay, missing acknowledgements, safe retries and recovery against authoritative state. A Redis address alone cannot establish durability.",
+        "Update isolated existing apps with and without Redis twice without new resources or source edits. Adopt one module, mix versions and revert with the original provider, outstanding work and unrelated module intact."
+      ]
+    },
+    {
+      "id": "app/reliability-lab",
+      "title": "Rehearse failure and recovery in an isolated local cluster",
+      "behavior": "Template maintainers can use the app-dev lab actions in a dedicated VM, separately from the daily Compose project.",
+      "acceptance": [
+        "Check cluster identity, tool digests, running image inputs and namespace ownership before experiments. Use isolated credentials, private trust and synthetic data. Production builds have no lab routes or test workload.",
+        "Exercise sign-in, session renewal, protected reads, assertion claims, MongoDB and Redis failover, backup restore and the runtime contracts. Run shipping recovery from the API’s locked revision. Require exactly one passing result for each named contract and reject skipped or missing cases. Verify data after recovery and dispose of transient objects by identity.",
+        "Record planned, sent, missed and validated requests at steady, stepped, spike and soak loads. Distinguish shortened runs from the eight-hour profile. Verify pod replacement, rollouts, data backfill, WebSocket reconnection, network faults, overload, worker restart and autoscaling with recovery evidence."
+      ]
+    },
+    {
       "id": "app/appearance",
       "title": "Preview and export layouts and brand palettes",
       "behavior": "Combine Workspace, Gallery, Focus, ChronoAI editorial or Observatory with NyxID, Metaverse CMA, ChronoAI or the three TruReturing Live looks (Holo, Matrix and Light).",
@@ -41,6 +67,9 @@
         "Observatory places resource navigation and app defaults beside a panoramic scene. Holo renders an orbital station and stars, Matrix renders binary rain and a radar grid, and Light renders an astrolabe and frosted geometry.",
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
         "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
+        "Demo approvals, returns and controlled errors appear locally. Only an explicitly opted-in, matching QA origin may send fixed anonymous PostHog payloads. Revocation aborts pending requests and clears receipts. Collector acceptance is separate from project verification.",
+        "The opt-in EgoLite test checks bilingual review and error capture with a desktop mouse and emulated Chromium touch. Rotation preserves drafts and decisions without horizontal overflow. Only reproducible failures become drafts. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
+        "A standalone bilingual campaign review lets developers edit, validate, approve, return and undo sample posters without a session or app API. Switching languages preserves edits. Production exposure requires an explicit build setting.",
         "The Developer Center previews open-source controls in all six palettes without changing the deployed theme, Studio draft or export. Derived applications can disable the preview at build time."
       ]
     },
@@ -65,7 +94,7 @@
         "Use platform concurrency and partial-update semantics for an existing app. Route / and /api on the same site to the respective healthy services.",
         "Every PR gets a required check aggregating affected suites. Deploy enabled repositories from the default branch, using a target-scoped credential in their production environment.",
         "Deploy the verified artifacts, preserve live configuration, check generation, routes, ready replicas and running image digests, and publish the verified URL in GitHub Deployments and the workflow summary.",
-        "New apps provision the managed MongoDB add-on and bind its URI and database to the API service. An existing app can enable the add-on and binding while preserving its other services and environment."
+        "New apps request managed MongoDB and Redis, binding the MongoDB URI and database and the Redis URL and trust root to the API. Surface missing authorization, exhausted quota and pending provisioning. Image-only updates preserve add-ons, providers and environment. An existing app can enable the add-on and binding while preserving its other services and environment."
       ]
     },
     {
