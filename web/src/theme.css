@@ -48,7 +48,7 @@
   }
 
   :is(:root, .ui-sample):is([data-theme='holo'], [data-theme='matrix'], [data-theme='light']) {
-    --font: 'Geist Variable', system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    --font: 'Geist Variable', 'PingFang SC', system-ui, 'Microsoft YaHei', sans-serif;
     --font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Monaco, Consolas, monospace;
     --icon-accent-bg: color-mix(in srgb, var(--text-accent) 12%, var(--panel));
     --icon-blue-bg: color-mix(in srgb, var(--blue) 12%, var(--panel));
