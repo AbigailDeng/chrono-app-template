@@ -21,7 +21,9 @@ Select Share this session. Approve, request changes and test an error. Look for 
 
 ### Run the EgoLite browser check
 
-Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. It opens a dedicated task space, checks 1360 and 375 CSS pixels, exercises language switching, validation, decisions, undo and local error capture, and checks the default submit button's text contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
+Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
+
+The desktop pass uses a mouse at 1360×900. The mobile pass uses Chromium touch emulation at a device pixel ratio of 3. It edits at 375×812, rotates to 812×375 to verify the draft and approve it, then returns to portrait to check progress. Every tap must reach the intended button as a touch event. Text entry uses scripted filling. Check software keyboards, safe areas and system gestures separately in iOS Safari and Android Chrome.
 
 Only if you intend to create GitHub issues, add `--file-issues OWNER/REPO` for this checkout’s GitHub origin. This requires authenticated `gh`, issue access and the `bug` label. Inside Codex, make `chrono-instructions`, `jq` and `uuidgen` available for attribution. The script compares two runs, checks the marker against open issues and never posts screenshots, free text from the page or secrets. A missing control, browser error or failed lookup stops filing. Do not run concurrent reporters. A live task owner may set `REVIEW_REUSE=1` to reuse its own matching task space and keep it for further checks.
 
