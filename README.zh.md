@@ -43,6 +43,10 @@ ORDER BY os_family, metric
 
 建议把查询保存到独立的 QA 看板。第 75 百分位代表四分之三的样本不超过该数值。良好参考值为 LCP ≤ 2500 ms、INP ≤ 200 ms、CLS ≤ 0.1（无单位）、FCP ≤ 1800 ms、TTFB ≤ 800 ms。缺失项单独标记。按系统记录回归版本、网络和样本量，模拟器、本地开发服务器和真实用户数据分开分析。自动化默认不授权。参考 [Web Vitals](https://web.dev/articles/vitals)、[采集库](https://github.com/GoogleChrome/web-vitals) 与 [PostHog SQL](https://posthog.com/docs/data-warehouse/sql)。
 
+### 在 Android 浏览器验收
+
+在隔离 Android 设备上分别执行 `sh web/review-android.sh SERIAL chrome 5194` 和 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核、性能读数和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。详见 [Android 测试说明](web/mobile-android.md)。
+
 ### 用 EgoLite 验收
 
 按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。

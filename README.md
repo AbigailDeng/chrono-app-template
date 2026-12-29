@@ -43,6 +43,10 @@ ORDER BY os_family, metric
 
 Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 (unitless), FCP ≤ 1800 ms and TTFB ≤ 800 ms. Report missing readings, network, revision and sample sizes. Separate emulator and local development results from field data. Automated flows leave sharing off. See [Web Vitals](https://web.dev/articles/vitals), the [measurement library](https://github.com/GoogleChrome/web-vitals) and [PostHog SQL](https://posthog.com/docs/data-warehouse/sql).
 
+### Run Android browser checks
+
+Run `sh web/review-android.sh SERIAL chrome 5194` and `sh web/review-android.sh SERIAL webview 5194` one at a time on isolated devices. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review, performance readings and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
+
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
