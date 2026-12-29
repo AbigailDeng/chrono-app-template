@@ -27,17 +27,68 @@ const task = existing ? await useTaskSpace(name) : await createTaskSpace(name)
 const page = task.page('p1')
 if (existing && ![url, url.replace('/zh/', '/en/')].includes(await page.url())) throw new Error('Review tab is busy')
 const inspect = () => page.snapshot({ scope: 'full_page' })
-const click = async label => {
-  const snapshot = await inspect()
-  if (!snapshot.includes('role:button[name="' + label + '"]')) throw new Error('Cannot locate action ' + label)
-  await page.click('role:button[name="' + label + '"]')
-}
 const failures = new Set()
 const check = (ok, reason) => { if (!ok) failures.add(reason) }
-for (const width of [1360, 375]) {
-  await page.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 500 })
+async function rotate(landscape) {
+  const [width, height] = landscape ? [812, 375] : [375, 812]
+  const type = landscape ? 'landscapePrimary' : 'portraitPrimary'
+  await page.cdp('Emulation.setDeviceMetricsOverride', {
+    width, height, mobile: true, deviceScaleFactor: 3, screenWidth: width, screenHeight: height,
+    screenOrientation: { type, angle: landscape ? 90 : 0 },
+  })
+}
+async function checkPhone(landscape) {
+  const state = await page.evaluate(() => ({
+    width: document.documentElement.clientWidth, height: innerHeight,
+    landscape: matchMedia('(orientation: landscape)').matches, dpr: devicePixelRatio,
+    touch: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches,
+    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+  }))
+  console.log('Chromium mobile emulation', state)
+  if (state.width !== (landscape ? 812 : 375) || state.height !== (landscape ? 375 : 812)
+    || state.landscape !== landscape || state.dpr !== 3 || state.touch !== 5 || !state.coarse) {
+    throw new Error('Mobile emulation unavailable')
+  }
+  check(!state.overflow, 'overflow')
+}
+async function activate(label, mobile) {
+  const snapshot = await inspect()
+  if (!snapshot.includes('role:button[name="' + label + '"]')) throw new Error('Cannot locate action ' + label)
+  if (!mobile) return page.click('role:button[name="' + label + '"]')
+  // CDP uses viewport CSS pixels. Verify the intended control received a touch, even if it unmounts.
+  const point = await page.evaluate(async text => {
+    await document.fonts.ready
+    const buttons = [...document.querySelectorAll('.review button')].filter(b => b.innerText.trim() === text)
+    if (buttons.length !== 1) return null
+    const button = buttons[0]
+    button.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const rect = button.getBoundingClientRect()
+    const x = rect.left + rect.width / 2, y = rect.top + rect.height / 2
+    if (!button.contains(document.elementFromPoint(x, y))) return null
+    window.reviewTouch = false
+    button.addEventListener('pointerdown', event => {
+      window.reviewTouch = event.isTrusted && event.pointerType === 'touch'
+    }, { once: true, capture: true })
+    return { x, y }
+  }, label)
+  if (!point) throw new Error('Cannot target touch for ' + label)
+  await page.cdp('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] })
+  await page.cdp('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  if (!await page.evaluate(() => window.reviewTouch)) throw new Error('No touch received by ' + label)
+  console.log('Touch received', label)
+}
+async function run(mobile) {
+  const click = label => activate(label, mobile)
+  const width = mobile ? 375 : 1360
+  if (mobile) {
+    await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 })
+    await rotate(false)
+  } else {
+    await page.cdp('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false })
+  }
   await page.goto(url)
   await page.waitForFunction(() => document.querySelector('.review form input') !== null, undefined, { timeout: 10000 })
+  if (mobile) await checkPhone(false)
   await inspect()
   const metrics = await page.evaluate(() => {
     const button = getComputedStyle(document.querySelector('.review form button[type=submit]'))
@@ -60,10 +111,21 @@ for (const width of [1360, 375]) {
   await click('通过审核')
   check((await inspect()).includes('不能只填写空格'), 'validation')
   await page.fill('.review form input', 'Spring review')
+  if (mobile) {
+    await rotate(true)
+    await checkPhone(true)
+    check(await page.evaluate(() => document.querySelector('form input')?.value === 'Spring review'), 'rotation')
+  }
   await click('English')
   check(await page.evaluate(() => document.documentElement.lang === 'en' && document.querySelector('form input')?.value === 'Spring review'), 'language')
   await click('Approve')
   check(await page.evaluate(() => document.querySelector('progress').value === 1 && document.documentElement.scrollWidth <= innerWidth), 'approve')
+  if (mobile) {
+    await rotate(false)
+    await checkPhone(false)
+    check(await page.evaluate(() => document.querySelector('progress').value === 1
+      && document.querySelector('.review-poster strong')?.textContent === 'Spring review'), 'rotation')
+  }
   await click('Next in review')
   await click('Request changes')
   check(await page.evaluate(() => document.querySelector('progress').value === 2), 'returned')
@@ -76,7 +138,13 @@ for (const width of [1360, 375]) {
   }), "events")
   check(await page.evaluate(() => document.querySelector('progress').value === 1 && document.querySelector('form input')?.value === '穿过风吹过的沙丘'), 'undo')
 }
-await page.cdp('Emulation.clearDeviceMetricsOverride')
+try {
+  await run(false)
+  await run(true)
+} finally {
+  await page.cdp('Emulation.setTouchEmulationEnabled', { enabled: false })
+  await page.cdp('Emulation.clearDeviceMetricsOverride')
+}
 console.log('REVIEW_RESULT ' + ([...failures].sort().join(',') || 'pass'))
 JS
 run_review() {
@@ -105,6 +173,7 @@ fi
 if [ -n "$repo" ] && [ -n "${CODEX_THREAD_ID:-}" ]; then task=${REVIEW_TASK:-$(uuidgen | tr A-Z a-z)}; fi
 for key in $(echo "$result" | tr ',' ' '); do
   case $key in
+    rotation) defect='转屏后标题或审核状态改变'; expected='转屏后保留标题与已审核数量' ;;
     events) defect='审核操作或测试异常的本地记录不完整'; expected='可以看到通过、退回和异常三条本地记录' ;;
     contrast) defect='通过审核按钮的文字对比度低于 4.5 比 1'; expected='通过审核按钮的普通文本对比度至少为 4.5 比 1' ;;
     api) defect='演示页请求了业务接口'; expected='演示页不请求 /api/ 路径' ;;
@@ -120,7 +189,7 @@ for key in $(echo "$result" | tr ',' ' '); do
   {
     echo "在本地素材审核 Demo 连续两次观察到同一问题。${defect}。"
     echo
-    echo '从仓库根目录启动演示，打开 /zh/demo。分别用 1360 和 375 CSS 像素宽度，提交空白标题，改为 Spring review，切到英文，通过第一张，退回下一张，再撤销、切回中文并测试异常捕获。'
+    echo '打开 /zh/demo。在桌面和移动仿真中先提交空白标题，再改为 Spring review。移动端从 375×812 转为 812×375。切到英文并通过第一张后转回竖屏，退回下一张，再撤销、切回中文并测试异常捕获。'
     echo
     if [ "$key" = contrast ]; then
       echo '在输入前读取提交按钮的文字和背景计算样式，按相对亮度计算。'
@@ -128,7 +197,7 @@ for key in $(echo "$result" | tr ',' ' '); do
     fi
     echo
     echo "- [ ] ${expected}。"
-    echo '- [ ] 在两种宽度重新运行通过。'
+    echo '- [ ] 桌面和移动网页横竖屏回归通过。'
     echo
     echo "<!-- review-smoke-$key -->"
     if [ -n "$repo" ] && [ -n "${CODEX_THREAD_ID:-}" ]; then
