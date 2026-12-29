@@ -24,7 +24,10 @@ fn both_services_use_tested_digests_and_the_selected_owner() {
         );
         let (create, update) = image_specs(&target, &digests).unwrap();
         assert_eq!(manifest_digests(&target, &create).unwrap(), digests);
-        assert_eq!(create["addons"], json!({"mongodb":{}}));
+        assert_eq!(
+            create["addons"],
+            json!({"mongodb":{},"redis":{"maxmemory_policy":"noeviction"}})
+        );
         assert_eq!(
             create.get("target_org_id").and_then(|x| x.as_str()),
             (!org.is_empty()).then_some(org)
@@ -38,8 +41,7 @@ fn both_services_use_tested_digests_and_the_selected_owner() {
             let mut new = json!({"image":image,"port":8080,"routes":[route],"health_path":health});
             let mut patch = json!({"image":image});
             if kind == "api" {
-                new["addon_env"] =
-                    json!({"mongodb":{"uri":"MONGODB_URI","database":"MONGODB_DATABASE"}});
+                new["addon_env"] = json!({"mongodb":{"uri":"MONGODB_URI","database":"MONGODB_DATABASE"},"redis":{"url":"REDIS_URL","ca_file":"REDIS_CA_FILE"}});
                 if !org.is_empty() {
                     new["env"]["NYXID_ORG_ID"] = json!(org);
                     patch["env"] = json!({"NYXID_ORG_ID":org});

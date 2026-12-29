@@ -2,6 +2,31 @@
 
 [English](README.md) · **简体中文**
 
+## 单独体验素材审核
+
+从模板创建并克隆新项目，使用 Node.js 24 或更新版本，在仓库根目录运行以下命令。
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
+```
+
+打开[中文演示](http://127.0.0.1:5194/zh/demo)或[English demo](http://127.0.0.1:5194/en/demo)。也可从本地开发者中心的项目入口进入。编辑标题，切换语言，逐张通过或退回，再撤销。样例只存在当前页面，刷新即可重置。无需启动 API、数据库或登录服务。生产环境默认不显示演示，只有显式设置 `VITE_REVIEW_DEMO=true` 构建时才启用。
+
+### 查看事件与异常
+
+默认仅显示最近五条本地记录。在“事件与异常”点击“测试异常捕获”，页面捕获一条固定错误，审核仍可继续。要验证 PostHog，请在本地 `web/.env.local` 中设置 `VITE_ANALYTICS_ENV=qa`、`VITE_POSTHOG_REGION=us`（欧洲项目使用 `eu`）、`VITE_POSTHOG_QA_ORIGIN=http://127.0.0.1:5194` 和 `VITE_POSTHOG_QA_KEY`（独立测试项目的公开 `phc_` 采集令牌）。不要提交配置或使用个人密钥。重启前端，确认地址完全匹配且未开启“请勿跟踪”。
+
+选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
+
+### 用 EgoLite 验收
+
+按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。
+
+桌面使用 1360×900 视口和鼠标。移动网页使用 Chromium 触摸仿真，设备像素比为 3。脚本在 375×812 下编辑，转到 812×375 核对标题并通过审核，再转回竖屏核对进度。每次点按都验证目标按钮收到触摸事件。文本由脚本填写。软键盘、安全区和系统手势需分别在 iOS Safari、Android Chrome 验证。
+
+需要登记真实缺陷时，才在命令末尾加 `--file-issues OWNER/REPO`，目标必须与当前仓库的 GitHub origin 一致。需要已登录的 `gh`、Issue 写入权限和 `bug` 标签。Codex 中还需 `chrono-instructions`、`jq`、`uuidgen` 记录身份。连续两次失败一致才查重，只查未关闭的 Issue，不上传截图、页面输入或凭据。无法定位控件、浏览器异常或查询失败时停止建单。避免并行提交。当前任务所有者可设 `REVIEW_REUSE=1` 复用自己的同名任务空间，留给后续验收。
+
 开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/ChronoAIProject/chrono-app-template/generate)
 
 ![界面工作室的响应式布局预览](docs/studio.webp)
@@ -9,6 +34,8 @@
 [快速开始](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/quickstart) · [API、身份与助手](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/identity) · [架构与数据](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/architecture) · [部署与验证](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/deployment)
 
 让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
+
+新应用默认使用 Summer、MongoDB 和 Redis。沿[登录与代理验签](docs/architecture.zh.md#登录时怎样取得验签公钥)查看本站如何按需刷新公钥。Cargo 按 [API 锁文件](api/Cargo.lock)获取公共库，其他用法可在[同版库仓](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.zh-CN.md)独立运行。[逐个模块采用与回退](docs/architecture.zh.md#升级与回退) · [本地可靠性实验](docs/reliability-lab.zh.md)
 
 ## 运行时架构
 

@@ -2540,3 +2540,93 @@ async fn workspace_feed_reports_reply_activity_only_inside_the_authorized_space(
 
 #[path = "reports.rs"]
 mod reports;
+
+#[tokio::test]
+#[ignore = "requires TEST_REDIS_URL and TEST_MONGODB_URI"]
+async fn summer_shares_the_configured_clients_without_changing_the_claim_provider() {
+    use redis::aio::ConnectionManager;
+    use summer_web::extractor::Component;
+    type Db = mongodb::Database;
+    let db_name = format!("shared_{}", ObjectId::new());
+    let mut env = Settings::from([
+        ("MONGODB_DATABASE".into(), db_name.clone()),
+        (
+            "MONGODB_URI".into(),
+            std::env::var("TEST_MONGODB_URI").unwrap(),
+        ),
+        ("REDIS_URL".into(), std::env::var("TEST_REDIS_URL").unwrap()),
+    ]);
+    if let Ok(path) = std::env::var("TEST_REDIS_CA_FILE") {
+        env.insert("REDIS_CA_FILE".into(), path);
+    }
+    let app = Application::new(defaults(), &env).await.unwrap();
+    let mut direct = app.store.redis.clone().unwrap();
+    let id: i64 = redis::cmd("CLIENT")
+        .arg("ID")
+        .query_async(&mut direct)
+        .await
+        .unwrap();
+    let probe =
+        Router::new().route(
+            "/",
+            get(
+                |Component(db): Component<Db>,
+                 Component(mut redis): Component<ConnectionManager>| async move {
+                    let seen: i64 = redis::cmd("CLIENT")
+                        .arg("ID")
+                        .query_async(&mut redis)
+                        .await
+                        .unwrap();
+                    redis::cmd("SET")
+                        .arg(db.name())
+                        .arg(seen)
+                        .arg("EX")
+                        .arg(30)
+                        .query_async::<()>(&mut redis)
+                        .await
+                        .unwrap();
+                    db.collection::<mongodb::bson::Document>("probe")
+                        .insert_one(doc! {"_id":seen})
+                        .await
+                        .unwrap();
+                    StatusCode::NO_CONTENT
+                },
+            ),
+        );
+    let response = crate::mount(app.clone(), probe)
+        .await
+        .unwrap()
+        .oneshot(Request::new(Body::empty()))
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    let from_cache: i64 = redis::cmd("GETDEL")
+        .arg(&db_name)
+        .query_async(&mut direct)
+        .await
+        .unwrap();
+    assert_eq!(id, from_cache);
+    assert!(app
+        .store
+        .db
+        .collection::<mongodb::bson::Document>("probe")
+        .find_one(doc! {"_id":id})
+        .await
+        .unwrap()
+        .is_some());
+    let guard = crate::replay::ReplayGuard::new(&app.store, &env).unwrap();
+    guard
+        .claim(&doc! {"issuer":"probe"}, "single", now() + 60)
+        .await
+        .unwrap();
+    assert_eq!(
+        app.store
+            .db
+            .collection::<mongodb::bson::Document>("nyxAssertionClaims")
+            .count_documents(doc! {})
+            .await
+            .unwrap(),
+        1
+    );
+    app.store.db.drop().await.unwrap();
+}

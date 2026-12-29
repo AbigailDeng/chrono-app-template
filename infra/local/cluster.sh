@@ -1,7 +1,19 @@
 #!/bin/sh
 set -eu
 umask 077
+case ${1:-up} in
+    lab-selftest)
+        sh infra/local/lab/test.sh
+        sh infra/local/lab/identity/test.sh
+        sh infra/local/lab/network/test.sh
+        exec sh infra/local/lab/storage/test.sh ;;
+esac
 common=$(git rev-parse --path-format=absolute --git-common-dir)
+case ${1:-up} in
+    lab-*)
+        mkdir -p "$common/chrono-app/reliability"
+        exec lockf -t 0 "$common/chrono-app/reliability/run.lock" sh infra/local/lab/lab.sh "${1#lab-}" ;;
+esac
 export APP_DEV_STATE="$common/chrono-app/dev-cluster"
 project=$(printf '%s' "$common" | git hash-object --stdin | cut -c1-12)
 export COMPOSE_FILE="$PWD/infra/local/compose.yaml" COMPOSE_PROJECT_NAME="chrono-app-$project"

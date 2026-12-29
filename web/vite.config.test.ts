@@ -94,6 +94,31 @@ test('nested workspace pages link to localized parents and guests have no admin 
   }
 })
 
+test('the standalone review opens from Developer Center with a usable localized first draft', async () => {
+  const { createServer: vite } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await vite({
+    server: { middlewareMode: true, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] },
+  })
+  try {
+    const { DeveloperCenter } = await server.ssrLoadModule('/src/DeveloperCenter.tsx')
+    const { Review } = await server.ssrLoadModule('/src/demo/Review.tsx')
+    for (const locale of ['zh', 'en']) {
+      const links = renderToStaticMarkup(createElement(DeveloperCenter, { locale, theme: 'light' }))
+      assert.ok(links.includes('href="/' + locale + '/demo"'))
+      const html = renderToStaticMarkup(createElement(Review, { initialLocale: locale }))
+      assert.ok(html.includes(locale === 'zh' ? '去湖边，等一场日出' : 'Meet the morning by the lake'))
+      assert.ok(html.includes(locale === 'zh' ? '通过审核' : 'Approve'))
+      assert.equal(html.match(/aria-pressed=/g)?.length, 3)
+      assert.ok(html.includes('type="submit"'))
+    }
+  } finally {
+    await server.close()
+  }
+})
+
 test('module links, unread state, disabled routes, guests and denied feeds are localized', async t => {
   const { createServer: vite } = await import('vite')
   const { createElement } = await import('react')

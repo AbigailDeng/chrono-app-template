@@ -20,7 +20,7 @@ impl Fixture {
         let (manifest, _) = image_specs(&target, &digests).unwrap();
         let mut app = json!({"name":"demo","project":"apps","owner":if org.is_empty() {"person-id"} else {org},
             "owner_type":if org.is_empty() {"person"} else {"org"},"generation":3,"revision":2,
-            "url":"https://demo.example/","spec":manifest});
+            "url":"https://demo.example/","spec":manifest,"addons":{"redis":{"state":"ready"}}});
         let mut status = json!({"phase":"ready","route":{"serving":true},"services":{}});
         for (kind, n) in [("web", 1), ("api", 1)] {
             let name = format!("demo-{kind}");
@@ -342,4 +342,65 @@ fn fixed_capacity_comes_from_live_spec_and_hpa_uses_observed_replicas() {
     configured.as_object_mut().unwrap().remove("replicas");
     configured["autoscaling"] = json!({"min_replicas":1,"max_replicas":3,"cpu_utilization":65});
     f.verify(f.status.clone(), f.app.clone()).unwrap();
+}
+
+#[test]
+fn redis_grant_capacity_and_pending_are_actionable_without_replaying_creation() {
+    let mut f = Fixture::new("");
+    for (status, code, hint) in [
+        (400, "invalid_request", "redis.enabled"),
+        (501, "redis_disabled", "redis.enabled"),
+        (409, "quota_exceeded", "max_instances"),
+    ] {
+        let mut io = Mock::new(vec![
+            (404, json!({"error":"app_not_found"})),
+            (status, json!({"error":code})),
+        ]);
+        let err = f.run(&mut io, None).unwrap_err().to_string();
+        assert!(err.contains(hint) && err.contains(code), "{err}");
+        assert_eq!(io.written().len(), 1);
+    }
+    f.app["addons"]["redis"]["state"] = json!("provisioning");
+    let err = f
+        .verify(f.status.clone(), f.app.clone())
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("addons.redis.state") && err.contains("CD_VERIFY_GENERATION=3"),
+        "{err}"
+    );
+}
+
+#[test]
+fn old_mongo_app_keeps_provider_and_has_no_redis_dependency() {
+    let mut f = Fixture::new("");
+    f.app.as_object_mut().unwrap().remove("addons");
+    let spec = &mut f.app["spec"];
+    spec["addons"] = json!({"mongodb":{}});
+    let service = &mut spec["services"]["demo-api"];
+    service["addon_env"]
+        .as_object_mut()
+        .unwrap()
+        .remove("redis");
+    service["env"] = json!({"EVENT_STORE_PROVIDER":"mongo","CUSTOM":"unchanged"});
+    let mut before = f.app.clone();
+    before["generation"] = json!(2);
+    before["spec"]["services"]["demo-api"]["image"] = json!("ghcr.io/org/demo-api:v1");
+    let mut io = Mock::new(vec![
+        (200, before),
+        (200, f.app.clone()),
+        (200, f.status.clone()),
+        (200, f.app.clone()),
+    ]);
+    f.run(&mut io, None).unwrap();
+    let written = io.written();
+    assert_eq!(written.len(), 1);
+    let spec = &written[0].1;
+    assert_eq!(spec["addons"], json!({"mongodb":{}}));
+    let api = &spec["services"]["demo-api"];
+    assert!(api["addon_env"].get("redis").is_none());
+    assert_eq!(
+        api["env"],
+        json!({"EVENT_STORE_PROVIDER":"mongo","CUSTOM":"unchanged"})
+    );
 }

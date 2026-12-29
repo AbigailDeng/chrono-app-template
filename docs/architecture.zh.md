@@ -8,7 +8,31 @@
 
 ## 业务设计从默认部署开始
 
-**模板首次部署只申请 MongoDB。** 本地 `mise run app-dev` 同时运行 MongoDB 和 Redis，便于验证不同部署的故障场景。设计新业务时，先核对目标部署已开通的资源。技术库支持 Redis Streams、或 CI 为用例启动 Redis，都不能证明应用部署已开通 Redis。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+**新应用默认启用 Summer、MongoDB 和 Redis。** 本地开发由 Compose 提供两种存储。首次托管部署需要 Redis 授权、可用配额与就绪的实例。升级沿用原绑定，旧应用可以继续只用 MongoDB。[首次创建规格](../infra/chrono-cd/src/release.rs) · [本地与部署配置](../infra/chrono-cd/README.zh.md)
+
+### 登录时怎样取得验签公钥
+
+[浏览器登录](../api/src/auth.rs#L355-L365)和 [NyxID 代理请求](../api/src/identity.rs#L296-L315)各自维护公钥缓存，都调用 [`Keys::claims`](../api/src/identity.rs#L140-L192) 验签。`key_set` 把[刷新条件](../api/src/auth_policy.rs#L131-L152)交给 `OnDemandRefresh`。每个缓存同时只发起一次回源。刷新进行时，其他请求仍能用有效密钥。
+
+陌生的密钥编号会在缓存满 5 秒时触发刷新。已知密钥的缓存满 300 秒也要刷新。如果公钥服务不可用，代理请求会收到 503，[登录回调](../api/src/auth.rs#L425-L448)会重定向到登录失败页。两条路径都拒绝过期公钥。[边界测试](../api/src/identity.rs#L415-L470)验证第 299.999 秒还能读取，过 1 毫秒就必须刷新，失败或取消后需等 5 秒才能重试。
+
+这个页面的在线人数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护同一个副本内的连接数。本站没有启动演示看板或发货程序。
+
+### 试用其他运行方式
+
+在 [API 清单](../api/Cargo.toml) 找到 `chrono-app-runtime` 的 `rev`，与[锁文件](../api/Cargo.lock)中同名包的 `source` 末尾提交号核对。本文链接使用这个固定版本。自建应用升级后，请按自己的锁文件打开对应提交。
+
+- [六种调用与取舍](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.zh-CN.md)说明返回时已经发生了什么、能否重试以及需要哪些功能开关。
+- [独立 Summer 应用](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/summer.zh.md)展示首次读取前已经更新的 `/board`，以及 `/labels/{shipment}` 先受理、随后查询原打印凭据的过程。两条路由都由库仓的演示程序提供。
+- 在隔离存储运行[预订与可见版本](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/booking.zh.md)、[最新版本检查](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/latest.zh.md)和[每窗一份榜单](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/window.zh.md)，分别观察通知漏投、旧任务晚到及持有者过期。
+
+### 升级与回退
+
+1. **保留现状。** 先记录原清单、锁、配置、存储绑定和未完成工作。只阅读新版指南无需改应用。按固定提交逐文件比较，两次更新都要跳过相同内容、保留本地修改。若仍引用 [#297 的本地库](https://github.com/ChronoAIProject/chrono-app-template/tree/fd531a85a1d93ba6f9c077868bc8f1b08a72577e/app-runtime)，保留原目录、构建输入和测试。
+2. **只切一个模块。** 例如让验签公钥使用按需刷新。只改该调用、Git 依赖和锁，复验其余模块的权限、结果和数据。仅用 MongoDB 的应用无需增加 Redis，已绑定 Redis 的应用保留原配置。启用队列前须核实刷盘、保留、切主和证书要求。不能为接入消息流而关闭 TLS 验证。
+3. **撤回。** 停止新的写入。保留能读原协议的处理者，按原键查明每个未决结果，核对命令组和投影组的未读、在途与待确认记录。排空后恢复原调用、清单、锁及镜像并复验。保留已提交结果，失联时不盲目重发。[断言状态恢复](../api/README.zh.md#断言状态恢复)另有交接期限。
+
+### 本站怎样确认一次写入
 
 例如，用户提交讨论回复时，API 校验权限，按话题条件更新 MongoDB，命中并写成后返回 201。换副本或重启后仍可从同一文档读回。一次性代理断言另有跨副本判重需求，ReplayGuard 按签发方、受众、服务和断言编号在默认 MongoDB 中领取唯一记录，得到多数派日志确认后才接受。两条路径都可以在模板默认配置上验收。[讨论读写](../api/src/discussions.rs) · [断言重放保护](../api/src/replay.rs)
 
@@ -56,7 +80,15 @@ Browser
 
 API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，构建共享的 `Application`。Rust 入口将该实例登记到 summer-rs，通过 `WebPlugin` 装配 Axum 路由。公开接口 `GET /api/app` 用 `Component<App>` 取得共享配置。将新业务路由挂入现有路由树即可复用数据库和身份校验器。需要管理员分配授权的操作，同时登记到 `permissions::ACTIONS`。[服务装配](../api/src/main.rs) · [公开配置接口](../api/src/catalog.rs) · [组织操作](../api/src/permissions.rs)
 
-应用监听 `PORT`（默认 3001）并运行装配好的路由。端口绑定失败会使进程以错误状态退出。派生应用的后台任务可与 HTTP 服务一同运行。受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+受保护的业务操作通过 NyxID 核验身份，并读取 MongoDB 当前策略。策略相同时 Casbin 复用已编译的执行器，管理员的修改在下一次请求生效。
+
+### 谁启动后台任务
+
+**API 负责启动和退出。** 先绑定 `PORT`（默认 3001），成功后再初始化存储。端口占用时进程返回错误。Summer 的 `build()` 让应用可以取到组件。插件若只调用 `add_scheduler`，任务在这里仍未运行。改用 `run()` 还会让 `WebPlugin` 接管监听与信号处理。可核对[对照实验](../api/tests/summer_host.rs)和[架构决定](adr/adr-0001-summer-host.md)。
+
+只有一项工作时，可以显式启动原生组件并保留句柄。多项工作一起启动时，先等每项报告就绪，再用装配好的 Axum 路由服务请求。启动失败要停止已启动项并等它们退出。关闭时停止领新工作，等已接操作结束。即使 HTTP 请求很晚才升级为 WebSocket，也沿用首次停止信号起算的三秒期限。API 随后停止并等待 Presence 退出。
+
+分别核对触发条件和成功凭据。日历作业看是否按计划触发。[看板](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_board.rs)看每个副本能否在首次读取前发布快照。全局发布由写入端核实当前持有者。[发货示例](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/examples/summer_jobs.rs)受理时返回消息 ID，完成时另查打印回执。浏览器断开后仍需按原业务键查证结果。
 
 ### ReplayGuard
 
@@ -101,7 +133,7 @@ Entity.execute
 
 三种 actor 模式共用 `execute`。异步写回在队列满时拒绝新命令，等待容量之外最多还有一条事件正在写入。重启时先恢复快照与日志，再依次核对并处理待确认事件，完成后才接新命令。切换队列前，停接新命令，等旧写者 `flush()` 成功并退出，再交接同一条流。若入队或追加结果未知，先用原队列恢复。
 
-运行订单示例时，设定 `ORDER_WRITE_MODE=write_behind`，再通过 `WRITE_QUEUE_PROVIDER` 选择 `memory`（默认）、`redis` 或 `kafka`。Redis 和 Kafka 各用自己的连接配置。选用 Kafka 时开启同名 Cargo feature。[连接配置和运行示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1#执行一条命令)
+运行订单示例时，设定 `ORDER_WRITE_MODE=write_behind`，再通过 `WRITE_QUEUE_PROVIDER` 选择 `memory`（默认）、`redis` 或 `kafka`。Redis 和 Kafka 各用自己的连接配置。选用 Kafka 时开启同名 Cargo feature。[连接配置和运行示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47#执行一条命令)
 
 ### 讨论写入与断言判重
 
@@ -109,7 +141,7 @@ Entity.execute
 
 **普通读写用 MongoDB。** 讨论、评论和 OAuth 授权只需要当前状态。模板直接按文档检查权限。发布回复时，MongoDB 确认条件更新命中目标话题后，API 才返回 HTTP 201。API 重启后，下一次请求仍从同一 MongoDB 集合读取话题和回复。流量增加时，负载均衡可把请求分给多个 API 副本，同时要核对查询计划、连接数和数据库容量。[讨论空间与存储](../api/README.zh.md#讨论空间)
 
-**需要命令顺序或历史恢复时用 Kameo 事件溯源。** 订单系统可以每个订单一条流，独立订单交给不同 worker 并行处理。同一热点流的写入仍要串行。[订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/v0.5.1/examples/order.rs)
+**需要命令顺序或历史恢复时用 Kameo 事件溯源。** 订单系统可以每个订单一条流，独立订单交给不同 worker 并行处理。同一热点流的写入仍要串行。[订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/examples/order.rs)
 
 ### 游标分页与索引
 
@@ -132,8 +164,8 @@ db.discussionThreads.find(
 
 ### 查询投影与自动扩容
 
-**读写分离时按查询选择投影。** 投影 worker 按流 ID 从快照和后续事件恢复状态，再写入带版本的查询文档。按状态筛选、排序、游标分页可用 MongoDB 投影及复合索引。分词、相关性排序和搜索聚合可用 Elasticsearch。两种实现都能重试并防止旧版本覆盖新版本。业务队列负责投递、重试及遗漏流的对账。权限和要求立即看到刚提交写入的判断，直接读取权威状态。[投影实现和示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1#构建查询投影)
+**读写分离时按查询选择投影。** 投影 worker 按流 ID 从快照和后续事件恢复状态，再写入带版本的查询文档。按状态筛选、排序、游标分页可用 MongoDB 投影及复合索引。分词、相关性排序和搜索聚合可用 Elasticsearch。两种实现都能重试并防止旧版本覆盖新版本。业务队列负责投递、重试及遗漏流的对账。权限和要求立即看到刚提交写入的判断，直接读取权威状态。[投影实现和示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47#构建查询投影)
 
 **自动扩缩容由部署平台执行。** Kubernetes 配置了资源请求和 Metrics API 后，可以用 HPA 按 CPU 扩缩 API 副本。投影 worker 可以按队列积压量或最旧任务等待时间扩缩。副本上限要计入数据库连接预算。模板当前所在的 chrono-cd 租户环境使用固定副本数。平台内部环境支持 `autoscaling: {min_replicas, max_replicas, cpu_utilization}`。本项目尚未测量生产吞吐或自动扩容阈值。[Kubernetes Pod 水平自动扩缩容](https://kubernetes.io/zh-cn/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/)
 
-存储、快照及两种投影实现都在独立 Rust 库中。[独立库和可运行的 Kameo 订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/v0.5.1)
+事件存储、快照及两种投影由 `chrono-kameo-es` 实现。`chrono-app-runtime` 的 `commands` 功能使用其中的事件日志和消息流，分别给出提交版本和受理凭条。[独立库和可运行的 Kameo 订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/tree/9102cd16f0f6a793662aabfd758453daec76dc47)
