@@ -1183,6 +1183,7 @@ pub(crate) async fn jwks() -> Json<Value> {
 
 #[tokio::test]
 async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
+    const CUSTOM: &str = "https://third.example";
     const NEW: &str = "https://auth.nyxid.ai";
     const OLD: &str = "https://nyx-api.chrono-ai.fun";
     let keys = MockServer::start(Router::new().route("/keys", get(jwks))).await;
@@ -1197,9 +1198,9 @@ async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
         signed(&json!({"iss":issuer,"aud":"audience","sub":"alice",
             "iat":now(),"exp":now()+60,"jti":id,"nyx_service_id":"service"}))
     };
-    let delegation = |issuer: &str, id: &str| {
-        signed(&json!({"iss":issuer,"aud":issuer,"sub":"alice",
-            "iat":now(),"exp":now()+300,"jti":id,"token_type":"access",
+    let delegated = |issuer: &str, audience: &str| {
+        signed(&json!({"iss":issuer,"aud":audience,"sub":"alice",
+            "iat":now(),"exp":now()+300,"jti":"delegation","token_type":"access",
             "scope":"account:read","act":{"sub":"studio"},"delegated":true,
             "delegation_origin":"service"}))
     };
@@ -1207,34 +1208,45 @@ async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
         id: "service".into(),
         audience: "audience".into(),
     }];
-    for (configured, asserted, delegated, id) in [
-        (NEW, NEW, OLD, "new-identity"),
-        (OLD, OLD, NEW, "old-identity"),
+    for (configured, asserted, token_issuer) in [
+        (NEW, NEW, OLD),
+        (NEW, OLD, NEW),
+        (OLD, OLD, NEW),
+        (OLD, NEW, OLD),
+        (CUSTOM, CUSTOM, CUSTOM),
     ] {
         let client = make_client(configured);
         let identity = client
-            .identity(&services, &assertion(asserted, id))
+            .identity(&services, &assertion(asserted, "identity"))
             .await
             .unwrap()
             .repeatable();
+        let token = delegated(token_issuer, token_issuer);
         assert_eq!(
-            client
-                .delegation(&delegation(delegated, id))
-                .await
-                .unwrap()
-                .subject,
+            client.delegation(&token).await.unwrap().subject,
             identity.subject
         );
-        client
-            .forwarded_token(&identity, &access(delegated, "alice", id, None))
-            .await
-            .unwrap();
+        let bearer = access(token_issuer, "alice", "forwarded", Some("other-app"));
+        client.forwarded_token(&identity, &bearer).await.unwrap();
+        assert!(policy::grant_provider(true, configured, token_issuer));
+        assert!(!policy::grant_provider(false, configured, token_issuer));
     }
-    let client = make_client(NEW);
-    assert!(client
-        .delegation(&delegation("https://third.example", "third"))
-        .await
-        .is_err());
+    for (configured, foreign) in [(NEW, CUSTOM), (CUSTOM, OLD)] {
+        let client = make_client(configured);
+        assert!(client
+            .identity(&services, &assertion(foreign, "foreign"))
+            .await
+            .is_err());
+        assert!(client
+            .delegation(&delegated(foreign, configured))
+            .await
+            .is_err());
+        assert!(client
+            .delegation(&delegated(configured, foreign))
+            .await
+            .is_err());
+        assert!(!policy::grant_provider(true, configured, foreign));
+    }
 }
 
 #[tokio::test]
