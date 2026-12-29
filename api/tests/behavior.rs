@@ -1182,6 +1182,47 @@ pub(crate) async fn jwks() -> Json<Value> {
 }
 
 #[tokio::test]
+async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
+    const NEW: &str = "https://auth.nyxid.ai";
+    const OLD: &str = "https://nyx-api.chrono-ai.fun";
+    let keys = MockServer::start(Router::new().route("/keys", get(jwks))).await;
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let make_client = |issuer: &str| {
+        identity::client(&app, issuer, &keys.url.join("keys").unwrap())
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let assertion = |issuer: &str, id: &str| {
+        signed(&json!({"iss":issuer,"aud":"audience","sub":"alice",
+            "iat":now(),"exp":now()+60,"jti":id,"nyx_service_id":"service"}))
+    };
+    let delegation = |issuer: &str, id: &str| {
+        signed(&json!({"iss":issuer,"aud":issuer,"sub":"alice",
+            "iat":now(),"exp":now()+300,"jti":id,"token_type":"access",
+            "scope":"account:read","act":{"sub":"studio"},"delegated":true,
+            "delegation_origin":"service"}))
+    };
+    let services = [nyxid_client::Service {
+        id: "service".into(),
+        audience: "audience".into(),
+    }];
+    for (configured, asserted, delegated, id) in [
+        (NEW, NEW, OLD, "new-identity"),
+        (OLD, OLD, NEW, "old-identity"),
+    ] {
+        let client = make_client(configured);
+        client.identity(&services, &assertion(asserted, id)).await.unwrap();
+        client.delegation(&delegation(delegated, id)).await.unwrap();
+    }
+    let client = make_client(NEW);
+    assert!(client
+        .delegation(&delegation("https://third.example", "third"))
+        .await
+        .is_err());
+}
+
+#[tokio::test]
 #[ignore = "requires TEST_MONGODB_URI and TEST_REDIS_URL"]
 async fn redis_proxy_validates_signature_claims_and_single_use() {
     proxy_contract(Some(std::env::var("TEST_REDIS_URL").unwrap())).await;
