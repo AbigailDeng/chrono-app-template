@@ -504,45 +504,61 @@ pub struct Actor {
     #[serde(skip)]
     grant: Option<String>,
 }
-// verus-boundary 806851956029ee2da765c9640befe61df8744c858fd99057b66467b5836e2426 Validates the signed service token, reads its subject via service_account_id and its textual scope, then confirms identity against provider userinfo.
+async fn profile_value(client: &NyxId, token: &AccessToken) -> Result<Value> {
+    let profile = client.profile(token).await.map_err(|e| match e {
+        nyxid_client::Error::Unavailable(_) => ORG_DOWN,
+        nyxid_client::Error::Refused(nyxid_client::Refusal::Inactive) => ORG_LOGIN,
+        _ => BAD,
+    })?;
+    Ok(json!({
+        "sub": profile.subject,
+        "name": profile.name,
+        "email": profile.email,
+        "email_verified": profile.email_verified,
+        "picture": profile.picture,
+        "roles": profile.roles,
+        "groups": profile.groups,
+        "permissions": profile.permissions,
+    }))
+}
+async fn verified_access(a: &App, token: &str) -> Result<(NyxId, AccessToken)> {
+    let browser = a.browser.as_ref().ok_or(ORG_DOWN)?;
+    let client = browser.nyxid(a).await?.clone();
+    let accepted = Accepted::clients([browser.client.id.clone()]);
+    let access = client
+        .access_token(&accepted, token)
+        .await
+        .map_err(|e| match e {
+            nyxid_client::Error::Unavailable(_) => ORG_DOWN,
+            _ => BAD,
+        })?;
+    Ok((client, access))
+}
 async fn service_account_actor(a: &App, token: &str, required_scope: &str) -> Result<Actor> {
     let browser = a.browser.as_ref().ok_or(BAD)?;
-    let provider = browser.provider(&a.http).await?;
-    let claims = browser
-        .keys
-        .claims(
-            &a.http,
-            &provider.jwks_uri,
-            &provider.issuer,
-            &provider.issuer,
-            token,
-            false,
-        )
-        .await?;
-    if !access_policy::service_token(
-        claims["sa"] == true,
-        claims["token_type"] == "access",
-        claims["exp"].as_u64(),
-        now(),
-    ) {
-        return Err(BAD);
-    }
-    let subject = claims["sub"]
-        .as_str()
-        .filter(|subject| permissions::service_account_id(subject))
-        .ok_or(BAD)?;
-    if !claims["scope"].as_str().is_some_and(|scope| {
-        scope
-            .split_ascii_whitespace()
-            .any(|name| name == required_scope)
-    }) {
+    let client = browser.nyxid(a).await?;
+    let accepted = Accepted {
+        all_service_accounts: true,
+        ..Accepted::default()
+    };
+    let access = client
+        .access_token(&accepted, token)
+        .await
+        .map_err(|_| BAD)?;
+    if access.holder != nyxid_client::Holder::ServiceAccount
+        || !access.scopes.contains(required_scope)
+    {
         return Err(DENIED);
     }
+    let subject = access.subject.clone();
+    if !permissions::service_account_id(&subject) {
+        return Err(BAD);
+    }
     let user = User {
-        subject: subject.into(),
+        subject,
         name: None,
     };
-    let profile = verify_userinfo(a, &user, token).await?;
+    let profile = profile_value(client, &access).await?;
     Ok(Actor {
         user,
         kind: "service_account",
@@ -552,7 +568,6 @@ async fn service_account_actor(a: &App, token: &str, required_scope: &str) -> Re
     })
 }
 
-// verus-boundary 05893f1772b537fe0a73dd95c2a5cdc9279070067ec01ea587053123694eb72b Parses the singleton Authorization header's case-insensitive Bearer scheme and passes the value to valid_token.
 fn forwarded_bearer(h: &HeaderMap) -> Result<Option<&str>> {
     one(h, "authorization")?
         .map(|value| {
@@ -701,7 +716,8 @@ fn membership<T>(
 
 // verus-boundary 51ba7c5666a9c688f80212908d2d36d3047f6a52c20e395da99dc8a1405db81c Fetches the provider's userinfo JSON and requires its subject to match the current user.
 async fn verify_userinfo(a: &App, user: &User, token: &str) -> Result<Value> {
-    let profile = read_org(a, "userinfo", "/oauth/userinfo", token, false).await?;
+    let (client, access) = verified_access(a, token).await?;
+    let profile = profile_value(&client, &access).await?;
     if profile["sub"] != user.subject {
         return Err(BAD);
     }
@@ -720,8 +736,16 @@ async fn introspect(a: &App, browser: &Browser, provider: &Provider, token: &str
     let form = [
         ("token", token),
         ("token_type_hint", "access_token"),
-        ("client_id", browser.client.as_str()),
-        ("client_secret", browser.secret.as_str()),
+        ("client_id", browser.client.id.as_str()),
+        (
+            "client_secret",
+            browser
+                .client
+                .secret
+                .as_ref()
+                .map(|s| s.expose())
+                .ok_or(ORG_DOWN)?,
+        ),
     ];
     a.http
         .post(remote)
@@ -760,29 +784,11 @@ pub(crate) async fn grant_administrator<'a>(
     ) {
         return Err(ORG_DOWN);
     }
-    let claims = browser
-        .keys
-        .claims(
-            &a.http,
-            &provider.jwks_uri,
-            &provider.issuer,
-            &provider.issuer,
-            delegation,
-            false,
-        )
-        .await?;
-    let trusted_delegation = policy::delegation(
-        claims["sub"] == subject,
-        claims["token_type"] == "access",
-        claims["delegated"] == true,
-        claims["scope"] == "account:read",
-        claims["delegation_origin"] == "service",
-        claims["exp"].as_u64(),
-        now(),
-    );
-    if !trusted_delegation {
-        return Err(DENIED);
-    }
+    let client = browser.nyxid(a).await?;
+    let typed = client.delegation(delegation).await.map_err(|_| DENIED)?;
+    let trusted_delegation = typed.subject == subject
+        && typed.scopes.contains("account:read")
+        && typed.origin == nyxid_client::DelegationOrigin::Service;
     let api = management(a, delegation).await?;
     let Some(nyxid_api::CurrentIdentityResponse::UserProfileResponse(profile)) =
         membership(api.get_me(&Default::default()).await)?
