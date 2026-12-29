@@ -68,6 +68,7 @@
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
         "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
         "Demo approvals, returns and controlled errors appear locally. Only an explicitly opted-in, matching QA origin may send fixed anonymous PostHog payloads. Revocation aborts pending requests and clears receipts. Collector acceptance is separate from project verification.",
+        "An opt-in EgoLite smoke test checks both widths and languages, validates the local review and error flow and drafts only reproducible failures. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
         "A standalone bilingual campaign review lets developers edit, validate, approve, return and undo sample posters without a session or app API. Switching languages preserves edits. Production exposure requires an explicit build setting.",
         "The Developer Center previews open-source controls in all six palettes without changing the deployed theme, Studio draft or export. Derived applications can disable the preview at build time."
       ]

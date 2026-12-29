@@ -19,6 +19,12 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
+### 用 EgoLite 验收
+
+按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本在独立任务空间用 1360 和 375 CSS 像素测试中英文切换、校验、审核、退回、撤销、异常记录和默认提交按钮的文字对比度。全部通过返回 0。复现缺陷时默认打印草稿并返回 1。其他错误先在本机排查。
+
+需要登记真实缺陷时，才在命令末尾加 `--file-issues OWNER/REPO`，目标必须与当前仓库的 GitHub origin 一致。需要已登录的 `gh`、Issue 写入权限和 `bug` 标签。Codex 中还需 `chrono-instructions`、`jq`、`uuidgen` 记录身份。连续两次失败一致才查重，只查未关闭的 Issue，不上传截图、页面输入或凭据。无法定位控件、浏览器异常或查询失败时停止建单。避免并行提交。当前任务所有者可设 `REVIEW_REUSE=1` 复用自己的同名任务空间，留给后续验收。
+
 开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/ChronoAIProject/chrono-app-template/generate)
 
 ![界面工作室的响应式布局预览](docs/studio.webp)
