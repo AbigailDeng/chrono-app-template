@@ -1231,8 +1231,11 @@ async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
         );
         let bearer = access(token_issuer, "alice", "forwarded", Some("other-app"));
         client.forwarded_token(&identity, &bearer).await.unwrap();
-        assert!(policy::grant_provider(true, configured, token_issuer));
-        assert!(!policy::grant_provider(false, configured, token_issuer));
+        assert!(policy::same_issuer(configured, token_issuer));
+        assert!(!policy::grant_provider(
+            false,
+            policy::same_issuer(configured, token_issuer)
+        ));
     }
     for (configured, foreign) in [(NEW, CUSTOM), (CUSTOM, OLD)] {
         let client = make_client(configured);
@@ -1248,7 +1251,7 @@ async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
             .delegation(&delegated(configured, foreign))
             .await
             .is_err());
-        assert!(!policy::grant_provider(true, configured, foreign));
+        assert!(!policy::same_issuer(configured, foreign));
     }
 }
 

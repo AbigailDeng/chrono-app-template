@@ -304,13 +304,17 @@ pub fn public_issuer(issuer: &str) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (same_origin && (configured@ == discovered@ ||
-        ((configured@ == PUBLIC_ISSUERS[0]@ || configured@ == PUBLIC_ISSUERS[1]@)
-        && (discovered@ == PUBLIC_ISSUERS[0]@ || discovered@ == PUBLIC_ISSUERS[1]@)))),
+    ok == (left@ == right@ ||
+        ((left@ == PUBLIC_ISSUERS[0]@ || left@ == PUBLIC_ISSUERS[1]@)
+        && (right@ == PUBLIC_ISSUERS[0]@ || right@ == PUBLIC_ISSUERS[1]@))),
 ))]
-pub fn grant_provider(same_origin: bool, configured: &str, discovered: &str) -> bool {
-    same_origin
-        && (configured == discovered || (public_issuer(configured) && public_issuer(discovered)))
+pub fn same_issuer(left: &str, right: &str) -> bool {
+    left == right || (public_issuer(left) && public_issuer(right))
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (same_origin && same_issuer)))]
+pub fn grant_provider(same_origin: bool, same_issuer: bool) -> bool {
+    same_origin && same_issuer
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (same_slug && same_origin)))]

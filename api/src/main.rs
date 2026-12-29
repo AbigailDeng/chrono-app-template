@@ -82,14 +82,14 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 2c197bf3fe73d0792ce4c427648d4bb7183198d7088ffb99288f9e95cf9d71cc Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary 8e615868d5c12fd117a91adfd9cb6e41709e7746854db2d927c84c1722947039 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
         // The account links and bundled widget use the hosted NyxID console.
         config.agent_service = runtime_policy::public_service(
             env.get("NYXID_JWT_ISSUER")
-                .map(|issuer| issuer == "https://nyx-api.chrono-ai.fun"),
+                .map(|issuer| auth_policy::public_issuer(issuer)),
             agent_service.as_ref(),
         )
         .cloned();

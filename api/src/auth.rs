@@ -753,7 +753,7 @@ fn membership<T>(
     }
 }
 
-// verus-boundary 687133e931ad0e8b83ceaa7e45698a2f901c58646c2a1476931a022ebf796797 Checks the headers, signed assertion, provider and delegation using grant_provider and delegation, then supplies fresh HTTP profile and membership facts to grant_administrator.
+// verus-boundary 426a22d4e4bd7fdf75d8d0b3db3e5495080c12ce0c5292e9dc60433a9c1b94a9 Checks the headers, signed assertion, provider and delegation using grant_provider and delegation, then supplies fresh HTTP profile and membership facts to grant_administrator.
 pub(crate) async fn grant_administrator<'a>(
     a: &'a App,
     h: &HeaderMap,
@@ -773,8 +773,7 @@ pub(crate) async fn grant_administrator<'a>(
     let provider = browser.provider(&a.http).await?;
     if !policy::grant_provider(
         a.org_base.origin() == provider.token_endpoint.origin(),
-        issuer,
-        &provider.issuer,
+        policy::same_issuer(issuer, &provider.issuer),
     ) {
         return Err(ORG_DOWN);
     }
