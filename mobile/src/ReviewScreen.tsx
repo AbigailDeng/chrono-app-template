@@ -32,8 +32,9 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
   const progress = `${t.progress} ${count} / ${items.length}`
   const stackActions = editorWidth / fontScale < (locale === 'zh' ? 245 : 320)
   const hasNext = items.some((item, i) => i !== index && !item.decision)
+  const editingTitle = useRef(false)
   const revealEditor = () => {
-    if (Keyboard.isVisible()) scroll.current?.scrollToEnd({ animated: false })
+    if (editingTitle.current && Keyboard.isVisible()) scroll.current?.scrollToEnd({ animated: false })
   }
   useEffect(() => {
     const listener = Keyboard.addListener('keyboardDidShow', revealEditor)
@@ -137,7 +138,7 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
 
             <View style={[styles.editor, columns && styles.column]}>
               <TextField
-                testID="headline" label={t.headline} locked={!!current.decision}
+                testID="headline" onFocusChange={focused => { editingTitle.current = focused }} label={t.headline} locked={!!current.decision}
                 value={current.title} error={invalid ? t.empty : undefined}
                 onChangeText={title => dispatch({ type: 'edit', title })}
               />

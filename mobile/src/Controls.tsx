@@ -46,12 +46,17 @@ type TextFieldProps = {
   label: string
   value: string
   onChangeText: (text: string) => void
+  onFocusChange?: (focused: boolean) => void
   locked: boolean
   error?: string
 }
 
-export function TextField({ testID, label, value, onChangeText, locked, error }: TextFieldProps) {
+export function TextField({ testID, label, value, onChangeText, onFocusChange, locked, error }: TextFieldProps) {
   const [focused, setFocused] = useState(false)
+  function focus(next: boolean) {
+    setFocused(next)
+    onFocusChange?.(next)
+  }
   const Icon = locked ? LockKeyhole : Pencil
   return (
     <View style={styles.field}>
@@ -64,8 +69,8 @@ export function TextField({ testID, label, value, onChangeText, locked, error }:
           editable={!locked}
           value={value}
           onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => focus(true)}
+          onBlur={() => focus(false)}
           returnKeyType="done"
           selectionColor={colors.accent}
           style={styles.input}
