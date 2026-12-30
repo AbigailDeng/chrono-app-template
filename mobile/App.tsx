@@ -22,7 +22,10 @@ export default function App() {
       <View style={styles.root} onLayout={qa.onLayout}>
         <ReviewScreen state={state} dispatch={qa.onAction} onSettings={() => setSettings(true)} />
       </View>
-      <ReviewSettings visible={settings} state={state} dispatch={qa.onAction} onClose={close}>
+      <ReviewSettings visible={settings} state={state} dispatch={qa.onAction} onClose={close}
+        note={zh
+          ? '审核结果只保留在本次运行中，重新加载后重置。'
+          : 'Reviews stay on this device and reset on reload.'}>
         {qa.available && (
           <>
             <Text style={styles.note}>{zh

@@ -10,13 +10,14 @@ import type { Action, ReviewState } from './review'
 
 type Props = {
   visible: boolean
+  note: string
   state: ReviewState
   dispatch: (action: Action) => void
   onClose: () => void
   children?: ReactNode
 }
 
-export default function ReviewSettings({ visible, state, dispatch, onClose, children }: Props) {
+export default function ReviewSettings({ visible, note, state, dispatch, onClose, children }: Props) {
   const [query, setQuery] = useState<string | null>(null)
   const [notice, setNotice] = useState('')
   const dismiss = useCallback(() => setNotice(''), [])
@@ -73,9 +74,7 @@ export default function ReviewSettings({ visible, state, dispatch, onClose, chil
           </>
         ) : (
           <>
-            <Text style={styles.note}>{zh
-              ? '审核结果只保留在本次运行中，重新加载后重置。'
-              : 'Reviews stay on this device and reset on reload.'}</Text>
+            <Text style={styles.note}>{note}</Text>
             <Button testID="queue-open" label={queueName} icon={ListFilter} variant="secondary" onPress={() => setQuery('')} />
             {children}
             <Button testID="done" label={zh ? '完成' : 'Done'} icon={Check} onPress={back} />
