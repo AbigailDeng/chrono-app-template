@@ -8,8 +8,15 @@ use url::Url;
 pub const BAD: ApiError = ApiError(StatusCode::UNAUTHORIZED, "invalid_identity");
 pub const DOWN: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "identity_unavailable");
 pub const LOCAL_CLUSTER: bool = cfg!(all(feature = "local-cluster", debug_assertions));
+pub(super) const QUESTION_TIMEOUT: Duration = Duration::from_secs(8);
 
-// verus-boundary d6bf243694092bb9516053e83223254bb44c1fe5453e4fee6c3b8949b120e78d Configures the NyxID issuer, access audience, public keys, UserInfo address, key lifetime and HTTP transport.
+// verus-boundary 975335d0fd8db77b90f83d334566c3b4832a475a683b845ab40fb4b8c8ab95a9 Holds the caller's absolute deadline while the SDK queues and runs one UserInfo request.
+pub(super) fn profile_deadline() -> &'static tokio::task::LocalKey<tokio::time::Instant> {
+    tokio::task_local! { static DEADLINE: tokio::time::Instant; }
+    &DEADLINE
+}
+
+// verus-boundary 170c85ed5150cf2d7f3b4d8c7a00b697735242348399f251eb6bb48232f8a7ab Configures the NyxID issuer, access audience, public keys, UserInfo address, key lifetime and HTTP transport.
 pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder> {
     let profile = a.org_base.join("/oauth/userinfo").map_err(|_| DOWN)?;
     let names: &[&str] = if policy::public_issuer(issuer) {
@@ -22,7 +29,7 @@ pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder
         .audiences(names.iter().copied())
         .endpoint(nyxid_client::Endpoint::PublicKeys, jwks.as_str())
         .endpoint(nyxid_client::Endpoint::UserInfo, profile.as_str())
-        .question_timeout(Duration::from_secs(8))
+        .question_timeout(QUESTION_TIMEOUT)
         .key_cache_lifetime(Duration::from_secs(300))
         .transport(Transport(a.http.clone())))
 }
@@ -84,7 +91,7 @@ impl nyxid_client::Transport for Transport {
 }
 
 impl Transport {
-    // verus-boundary b538af6db18483cb25f989a5305b60862f72f940b342d202d7969a9d773cacd2 Bounds reqwest headers and body reads, supplies the method and provisioning path to repeatable_identity_read and logs outcomes without credentials.
+    // verus-boundary ed54d08eaa20b88d8df31f0653a5ce751a0127b7466544cd3b6aa205757cebf3 Bounds reqwest headers and body reads by the scoped or local deadline, supplies the method and provisioning path to repeatable_identity_read and logs outcomes without credentials.
     async fn request(
         &self,
         request: reqwest::Request,
@@ -95,7 +102,9 @@ impl Transport {
         use nyxid_client::NoAnswer;
         use tokio::time::{timeout_at, Instant};
         let start = Instant::now();
-        let deadline = start + Duration::from_secs(8);
+        let deadline = profile_deadline()
+            .try_with(|deadline| *deadline)
+            .unwrap_or(start + QUESTION_TIMEOUT);
         let get = request.method() == reqwest::Method::GET;
         let repeatable =
             policy::repeatable_identity_read(get, request.url().path() == PROVISION_AND_LIST_KEYS);
@@ -104,7 +113,7 @@ impl Transport {
         loop {
             let first_read = repeatable && attempt == 1;
             let until = if first_read {
-                start + Duration::from_secs(4)
+                deadline.min(start + Duration::from_secs(4))
             } else {
                 deadline
             };
