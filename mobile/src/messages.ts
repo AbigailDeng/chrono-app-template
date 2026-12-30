@@ -1,5 +1,9 @@
 export const messages = {
   zh: {
+    caught: '测试异常已捕获',
+    share: '同意本次分享',
+    stopSharing: '停止分享',
+    testException: '触发测试异常',
     language: 'English',
     settings: '设置',
     title: '素材审核',
@@ -19,6 +23,10 @@ export const messages = {
     privacy: '仅供演示，审核不会实际发布内容。',
   },
   en: {
+    caught: 'Sample error caught',
+    share: 'Share for this session',
+    stopSharing: 'Stop sharing',
+    testException: 'Trigger sample error',
     language: '简体中文',
     settings: 'Settings',
     title: 'Creative review',

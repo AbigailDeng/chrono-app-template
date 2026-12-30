@@ -27,10 +27,12 @@
       "acceptance": [
         "A fresh installation opens directly in the native client without a browser, backend or account.",
         "Switching languages preserves drafts. An empty title blocks decisions. Approved and returned items stay locked until undo.",
-        "The same native automation verifies editing, validation, both decisions and undo on each OS."
+        "The same native automation verifies editing, validation, both decisions and undo on each OS.",
+        "Only configured QA development sessions with consent send anonymous committed actions, a controlled exception and JS timings. Withdrawing stops new and pending requests."
       ],
       "evidence": [
-        "https://github.com/AbigailDeng/chrono-app-template/issues/26"
+        "https://github.com/AbigailDeng/chrono-app-template/issues/26",
+        "https://github.com/AbigailDeng/chrono-app-template/issues/27"
       ]
     },
     {
