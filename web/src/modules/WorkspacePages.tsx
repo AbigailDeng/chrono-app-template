@@ -9,7 +9,7 @@ import type { BrowserAccount } from '../useBrowserAccount'
 import { Badge, Button, Feedback } from '../ui/Controls'
 import { Activity, Notifications } from './Feeds'
 import { Tasks } from './Tasks'
-import { destination, recordVisit } from './metrics'
+import { createConsentIssuer, destination, recordVisit } from './metrics'
 import type { Inbox } from './useUpdates'
 import './modules.css'
 
@@ -69,9 +69,11 @@ function Connections({ locale, account, config }: Props) {
   </>
 }
 
+const issueConsent = createConsentIssuer()
+
 // Consent belongs to this page session and subject, never to a saved app configuration.
 export function useAnalytics(page: Page, enabled: boolean, subject: string | null) {
-  const [consent, setConsent] = useState<{ id: string; subject: string | null } | null>(null)
+  const [consent, setConsent] = useState<ReturnType<typeof issueConsent> | null>(null)
   const [failed, setFailed] = useState(false)
   const target = enabled && window.isSecureContext ? destination(import.meta.env, location.origin, navigator.doNotTrack) : null
   const id = target && consent?.subject === subject ? consent.id : null
@@ -82,6 +84,26 @@ export function useAnalytics(page: Page, enabled: boolean, subject: string | nul
     }
   }, [subject, enabled, consent])
   const { token, stage, endpoint } = target ?? {}
+  // This effect follows consent and identity across the app, independently of module visits.
+  useEffect(() => {
+    if (!id || !consent || !token || !stage || !endpoint) return
+    const controller = new AbortController()
+    function failed() {
+      if (!controller.signal.aborted) setFailed(true)
+    }
+    function restore(event: PageTransitionEvent) {
+      if (!event.persisted) return
+      controller.abort()
+      setConsent(null)
+      setFailed(false)
+    }
+    window.addEventListener('pageshow', restore, true)
+    void consent.startPerformance({ token, stage, endpoint }, controller.signal, failed).catch(failed)
+    return () => {
+      controller.abort()
+      window.removeEventListener('pageshow', restore, true)
+    }
+  }, [consent, id, token, stage, endpoint])
   useEffect(() => {
     if (!id || !token || !stage || !endpoint || !isModule(page)) return
     const controller = new AbortController()
@@ -91,7 +113,7 @@ export function useAnalytics(page: Page, enabled: boolean, subject: string | nul
   }, [page, id, token, stage, endpoint])
   return { accepted: Boolean(id), stage, failed, toggle: () => {
     setFailed(false)
-    setConsent(id || !target ? null : { subject, id: crypto.randomUUID() })
+    setConsent(id || !target ? null : issueConsent(subject))
   } }
 }
 

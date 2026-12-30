@@ -81,9 +81,10 @@
         "New reply versions become unread. Loaded notifications support individual and bulk read controls, with up to 200 markers in the tab.",
         "The table filters, sorts and pages authorized rows. A scope change or permission failure hides previous data. Connections distinguish API health, session, configuration and key instructions.",
         "An exact deployment origin and session consent are required before posting anonymous visits to a dedicated QA or production project. Revocation stops collection.",
+        "With the same consent and deployment checks, the main app reports available Web Vitals to PostHog as web_vital events by OS family and revision. After withdrawal or an account change, sharing performance again requires a reload and fresh consent. The standalone demo neither collects nor displays performance metrics.",
         "Both languages support narrow screens, keyboard operation, empty states and retry after failure."
       ],
-      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4"]
+      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4", "https://github.com/AbigailDeng/chrono-app-template/issues/18"]
     },
     {
       "id": "app/organization-reports",

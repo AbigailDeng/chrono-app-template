@@ -111,6 +111,7 @@ test('the standalone review opens from Developer Center with a usable localized 
       const html = renderToStaticMarkup(createElement(Review, { initialLocale: locale }))
       assert.ok(html.includes(locale === 'zh' ? '去湖边，等一场日出' : 'Meet the morning by the lake'))
       assert.ok(html.includes(locale === 'zh' ? '通过审核' : 'Approve'))
+      assert.doesNotMatch(html, /review-vitals|页面性能|Page performance|\b(LCP|INP|CLS|FCP|TTFB)\b/)
       assert.equal(html.match(/aria-pressed=/g)?.length, 3)
       assert.ok(html.includes('type="submit"'))
     }
@@ -146,6 +147,7 @@ test('module links, unread state, disabled routes, guests and denied feeds are l
     assert.ok(denied.includes('role="alert"') && denied.includes(locale === 'en' ? 'Retry' : '重试'))
     const metrics = render({ page: 'analytics', metrics: { accepted: false, stage: 'qa' } })
     assert.ok(metrics.includes('PostHog') && metrics.includes(locale === 'en' ? 'Allow for' : '本次会话同意'))
+    assert.match(metrics, /网页性能|page performance/)
     const table = renderToStaticMarkup(createElement(DataTable, { locale, rows: [3, 10, 5], size: 2, rowKey: String,
       searchText: String, columns: [{ label: 'Time', render: String, value: Number }], initialSort: 0, caption: 'List' }))
     assert.match(table, /aria-sort="descending"/)
