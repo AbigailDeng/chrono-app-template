@@ -8,9 +8,9 @@
 
 [快速开始](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/quickstart) · [API、身份与助手](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/identity) · [架构与数据](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/architecture) · [部署与验证](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers/deployment)
 
-让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
-
 使用 Codex、Claude Code 或 Antigravity 等编程 Agent 基于本模板开发应用时，安装 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) 工程插件，配合本仓的 Chrono Harness 检查与[应用框架技能](.agents/skills/app-frameworks/SKILL.md)推进设计、实现、验证与交付。[安装 OpenChrono](docs/quickstart.zh.md#使用-ai-agent-开发)
+
+让终端 Agent 参与已部署的网站时，将站点的 HTTPS 根地址和参与技能一起交给它。技能涵盖官方 CLI 安装、无头登录、个人连接及业务回执核验。[读取参与技能](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
 新应用默认使用 Summer、MongoDB 和 Redis。API 和[Summer 看板和发货标签](app-runtime/README.zh.md#运行和停止)锁定公共库 [chrono-app-runtime](https://github.com/ChronoAIProject/chrono-app-runtime/tree/2ca7e2af4e443c35006fb889f93207854c9d2a3e) 的同一提交，构建时由 Cargo 获取。已有应用可以保留原代码、锁文件和配置。[六种运行方式与逐步采用](app-runtime/README.zh.md) · [隔离的本地可靠性实验](docs/reliability-lab.zh.md)
 
