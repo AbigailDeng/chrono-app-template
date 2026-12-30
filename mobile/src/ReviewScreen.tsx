@@ -43,8 +43,9 @@ function Editor({ state, dispatch, onSettings }: Props) {
   const progress = `${t.progress} ${count} / ${items.length}`
   const stackActions = editorWidth / fontScale < (locale === 'zh' ? 245 : 320)
   const hasNext = items.some((item, i) => i !== index && !item.decision)
+  const editingTitle = useRef(false)
   const revealEditor = useCallback(() => {
-    if (!Keyboard.isVisible()) return
+    if (!editingTitle.current || !Keyboard.isVisible()) return
     // In two columns the taller poster determines the end, not the editor.
     if (columns) scroll.current?.scrollTo({ y: bodyTop.current, animated: false })
     else scroll.current?.scrollToEnd({ animated: false })
@@ -158,6 +159,7 @@ function Editor({ state, dispatch, onSettings }: Props) {
             <View style={[styles.editor, columns && { width: editorWidth }, columns && compact && { gap: 8 }]}>
               <TextField
                 testID="headline" label={t.headline} locked={!!current.decision}
+                onFocusChange={focused => { editingTitle.current = focused }}
                 compact={columns && compact}
                 value={current.title} error={invalid ? t.empty : undefined}
                 onChangeText={title => dispatch({ type: 'edit', title })}
