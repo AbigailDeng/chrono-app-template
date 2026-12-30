@@ -60,6 +60,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 
 每次从重新加载的中文待审页开始。首次需确认系统打开提示。用自己的开发包时，先启动 App，把 APP_ID 换为实际包名。流程检查切换语言、清空标题、键盘避让、填写标题、通过、下一张、退回、撤销、草稿保留和设置弹窗。在输出的五张截图中复核输入法和按钮的相对位置。截图含测试输入，请仅用虚构数据。发布前另测真机、低端设备和签名安装包。
 
+横屏回归从重新加载的中文竖屏页开始。把上面 Maestro 命令中的 `.maestro/review.yaml` 换成 `.maestro/landscape.yaml`。核对三张键盘截图和转屏后保留的草稿。在 iOS 检查光标、输入框与中英文空值提示。Android 输入法可能使用全屏编辑器，点完成后再检查审核按钮。
+
 `node --test src/review.test.ts` 检查审核规则。仓库的 GitHub CI 为 mobile 单独登记锁文件安装、类型检查、测试和双平台 JS 导出。模拟器测试需要以上设备环境。
 
 ## 在 PostHog QA 验收原生事件
@@ -69,6 +71,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 1. 从中文初始页开始，把上面 Maestro 命令的文件换成 `.maestro/qa.yaml`。流程会在同意前通过、撤销，然后开启分享、触发受控异常、通过、切后台再恢复、退回、撤销，最后停止分享并再次通过。Android 通过打开系统设置再返回来恢复审核任务，不修改系统选项。仅在专用模拟器和隔离的 QA 项目运行。
 2. 在 PostHog 活动页按时间、`environment=qa` 和 `platform=ios` 或 `android` 过滤。每个平台预期各一条 `native_review_approved`、`native_review_returned`、`native_review_undone` 和 `$exception`。在错误追踪核对固定的 `Demo preview failed`。本地“已捕获”只表示异常已处理。正式崩溃采集和符号化需另行配置。
 3. 在趋势分析中选择 `native_performance`，按 `metric_name` 单独筛选，按平台分组，查看样本数及 `metric_value` 的 p75（毫秒）。每次完整流程通常有五条样本。不要混合不同指标或用开发模拟器结果设定生产阈值。
+
+另测 Fast Refresh。重新加载中文队列，在设置中同意分享并触发测试异常。保持弹窗打开，在测试副本的 `App.tsx` 设置说明“审核结果只保留”前加上“界面刷新后，”并保存，触发热刷新。用上述设备命令运行 `.maestro/qa-refresh.yaml`。检查分享已关闭，通过审核只在本地生效。核对接收记录，只有再次明确同意后才有新会话的测试异常。最后恢复说明文字。
 
 | metric_name | 起点到终点 | 正常样本数 |
 | --- | --- | --- |

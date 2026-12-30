@@ -60,6 +60,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 
 Start each run on the freshly loaded Chinese queue. For development builds, open your own app and supply its application ID. The flow exercises language switching, blank validation, editing, approval, next, return, undo, retained text and settings. Inspect the five screenshots for keyboard overlap and disabled controls. Use synthetic inputs. Check physical devices, low-end performance and signed apps separately before shipping.
 
+For the landscape regression, reload the Chinese queue in portrait and replace `.maestro/review.yaml` with `.maestro/landscape.yaml` in the Maestro command above. Check the three keyboard screenshots and the draft after rotation. On iOS, check the cursor, input and validation in both languages. Android keyboards may use a full-screen editor. Check the review buttons after tapping Done.
+
 Run `node --test src/review.test.ts` for the state rules. This repository registers installation, type checking, tests and JS export for both platforms in GitHub CI. The UI flow needs the devices above.
 
 ## Verify native events in PostHog QA
@@ -67,6 +69,8 @@ Run `node --test src/review.test.ts` for the state rules. This repository regist
 Sharing is off by default. The session control only appears in a debug session of the QA variant. Copy `.env.example` to `.env.local`, set both `APP_VARIANT=qa` and `EXPO_PUBLIC_ANALYTICS_ENV=qa`, set `EXPO_PUBLIC_POSTHOG_REGION` to `us` or `eu`, and use an isolated QA project's public ingestion token for `EXPO_PUBLIC_POSTHOG_QA_KEY`. Restart Metro. Check the project and region in PostHog first. Public variables are included in the client and the phc_ prefix cannot distinguish projects. Never supply personal credentials.
 
 Run the device command above with `.maestro/qa.yaml` on a fresh Chinese queue. Only use dedicated simulators. The flow approves and undoes before opting in, triggers a handled sample error, approves, backgrounds and resumes, returns and undoes, then opts out and approves again. Android opens Settings and immediately goes back to resume the review task.
+
+To test Fast Refresh, open Settings on a fresh Chinese queue, opt in and trigger the sample error. In your test copy of `App.tsx`, prefix the Chinese settings note with `界面刷新后，` and save with Fast Refresh enabled. Leave the dialog open and run the same device command with `.maestro/qa-refresh.yaml`. Sharing should be off and approval should stay local. Check the receiver for a sample error under a fresh session ID only after the new opt-in. Restore the note.
 
 In PostHog activity, filter by time, `environment=qa` and `platform` (ios or android). Expect one each of `native_review_approved`, `native_review_returned`, `native_review_undone` and `$exception` per platform. Check Error Tracking for `Demo preview failed`. The local message confirms only that the app caught the sample error. Production crash reporting and symbolication need separate setup.
 
