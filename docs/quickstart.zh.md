@@ -21,3 +21,15 @@
 3. 再次运行 `mise run app-dev`，让 API 重新加载配置。刷新首页和 `/api/app`，核对 `name`、`layout`、`theme` 与保存的配置一致后，提交 `app.config.json`。
 
 发布包含该提交的分支。API 镜像会包含保存的默认配置。[部署应用](deployment.zh.md)
+
+## 使用 AI Agent 开发
+
+在仓库根目录执行 `mise run harness-setup` 绑定 Chrono Harness 工具后，在所使用的编程 Agent 中安装 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) 插件，直接启用 ChronoAI 统一工程规范、后端 CI 扩展门禁与研发工作流：
+
+| Agent 客户端 | 安装命令 |
+| --- | --- |
+| Codex | `codex plugin marketplace add ChronoAIProject/OpenChrono`，再执行 `codex plugin add openchrono@openchrono` |
+| Claude Code | `/plugin install openchrono --marketplace ChronoAIProject/OpenChrono` |
+| Antigravity (`agy`) | `agy plugin install https://github.com/ChronoAIProject/OpenChrono` |
+
+开发时结合本仓根 [CLAUDE.md](../CLAUDE.md) 与内置[应用框架技能](../.agents/skills/app-frameworks/SKILL.md)完成运行库选型、代码实现与门禁验收。

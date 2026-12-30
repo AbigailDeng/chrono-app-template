@@ -73,6 +73,8 @@ project_guide: |-
     设计业务功能时，先在负责仓梳理需求和验收，按依赖拆分子 Issue，复杂任务建立路线图。选型前分析 chrono-kameo-es 的完整 DEMO，记录写入回执、数据归属和故障恢复。新建应用默认用 Summer 装配 MongoDB 与 Redis，更新保留已有绑定。从[本站业务实现](docs/architecture.zh.md#business-design)核对实际调用和回执。通用演练按 API 锁定版本到库仓运行。按[应用框架技能](.agents/skills/app-frameworks/SKILL.md)推进设计、实施和落地验收。
 
     接入应用功能时，React、TypeScript 和 Vite 负责网页，Summer 装配共享组件，Axum 提供 HTTP，Tokio 运行异步服务，MongoDB 保存和查询数据。需要串行处理命令时使用 Kameo actor。无人值守榜单由常驻 actor 自行计时、刷新和保存快照，HTTP 向它读取结果。独立业务调度可按需接入 summer-job。选型、接入位置和定时任务的启动与验收见 [应用框架 skill](.agents/skills/app-frameworks/SKILL.md)。
+
+    使用 Codex、Claude Code 或 Antigravity 等支持插件的 Agent 基于本模板开发应用时，安装跨平台工程插件 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono)，统一执行仓库接入、架构设计、挑刺评审、实现与严格 Verus 门禁验证、线上日志排障、本地多副本验收及 `chrono-worktree` / `chrono-pr` 协同交付。本仓内置的[应用框架技能](.agents/skills/app-frameworks/SKILL.md)负责模板内 `chrono-app-runtime` 示例与选型对照，两者配合使用。
 publisher_workflow: Release
 release_plan: {}
 repository: "ChronoAIProject/chrono-app-template"
