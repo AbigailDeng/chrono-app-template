@@ -2,6 +2,10 @@
 
 **English** · [简体中文](README.zh.md)
 
+## Start a React Native app
+
+Copy [mobile/](mobile/README.md) for a standalone iOS and Android starter. It includes a bilingual review queue, reusable native controls and a shared Maestro flow. The browser demo below runs separately.
+
 ## Try the standalone campaign review
 
 Create and clone a project from the template. With Node.js 24 or newer, run these commands at the repository root.
