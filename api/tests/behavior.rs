@@ -33,8 +33,8 @@ const ORIGIN: &str = "https://portal.example";
 static SIGNER: LazyLock<jsonwebtoken::EncodingKey> = LazyLock::new(|| {
     let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
     let der: Pkcs8V1Der<'_> = key.as_der().unwrap();
-    let info = pkcs8::PrivateKeyInfo::try_from(der.as_ref()).unwrap();
-    jsonwebtoken::EncodingKey::from_rsa_der(info.private_key)
+    let info = pkcs8::PrivateKeyInfoRef::try_from(der.as_ref()).unwrap();
+    jsonwebtoken::EncodingKey::from_rsa_der(info.private_key.as_bytes())
 });
 fn signed(claims: &Value) -> String {
     signed_with_kid(claims, "test")

@@ -82,7 +82,7 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 8e615868d5c12fd117a91adfd9cb6e41709e7746854db2d927c84c1722947039 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary 44154c294ecfe752eb3fa6783662d296c39b6d815ac75ddd6e7af23723841d0f Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -97,9 +97,9 @@ impl Application {
         let http = reqwest::Client::builder();
         // The isolated HTTPS fixture gets a dedicated build with a mounted public CA.
         #[cfg(feature = "lab-ca")]
-        let http = http.tls_built_in_root_certs(false).add_root_certificate(
-            reqwest::Certificate::from_pem(&std::fs::read("/trust/ca.crt")?)?,
-        );
+        let http = http.tls_certs_only([reqwest::Certificate::from_pem(&std::fs::read(
+            "/trust/ca.crt",
+        )?)?]);
         let http = http
             .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
