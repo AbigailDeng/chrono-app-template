@@ -22,6 +22,23 @@ export function destination(env: Build, origin: string, doNotTrack?: string | nu
   return { stage, token, endpoint: 'https://' + region + '.i.posthog.com/i/v0/e/' }
 }
 
+export function createConsentIssuer(load = async () => (await import('./performance.ts')).monitorPerformance) {
+  // Buffered timings belong to the whole document. Reserve them on the first
+  // opt-in, before import or effect replay, without retaining a previous ID.
+  let available = true
+  return (subject: string | null) => {
+    const id = crypto.randomUUID()
+    const canMeasure = available
+    available = false
+    async function startPerformance(target: Destination, signal: AbortSignal, failed: () => void) {
+      if (!canMeasure || signal.aborted) return
+      const monitor = await load()
+      if (!signal.aborted) monitor(target, id, signal, failed)
+    }
+    return { id, subject, startPerformance }
+  }
+}
+
 const events = ['notifications', 'activity', 'connections'] as const
 
 export async function recordVisit(target: Destination | null, anonymousId: string | null, page: ModuleKey,

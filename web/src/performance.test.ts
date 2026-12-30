@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createReporter, monitorPerformance, platform } from './modules/performance.ts'
-import { destination } from './modules/metrics.ts'
+import { createConsentIssuer, destination, recordVisit } from './modules/metrics.ts'
 
 const origin = 'http://127.0.0.1:5197'
 const target = destination({ VITE_ANALYTICS_ENV: 'qa', VITE_POSTHOG_REGION: 'eu',
@@ -9,6 +9,54 @@ const target = destination({ VITE_ANALYTICS_ENV: 'qa', VITE_POSTHOG_REGION: 'eu'
 const id = crypto.randomUUID()
 const signal = new AbortController().signal
 const example = { name: 'CLS', value: 0, rating: 'good' } as const
+
+for (const nextSubject of ['alice', 'bob']) {
+  const reason = nextSubject === 'alice' ? 'withdrawal' : 'account change'
+  test(`a delayed import cannot hand performance to another consent after ${reason}`, async () => {
+    const pending = Promise.withResolvers<void>()
+    const started: string[] = []
+    let loads = 0
+    const issue = createConsentIssuer(async () => {
+      loads++
+      await pending.promise
+      return (_, session) => { started.push(session) }
+    })
+    const controller = new AbortController()
+    const first = issue('alice')
+    const loading = first.startPerformance(target, controller.signal, assert.fail)
+    assert.equal(loads, 1)
+    controller.abort()
+    const next = issue(nextSubject)
+    assert.notEqual(next.id, first.id)
+    pending.resolve()
+    await loading
+    await next.startPerformance(target, signal, assert.fail)
+    assert.deepEqual(started, [])
+    assert.equal(loads, 1)
+    const visits: string[] = []
+    await recordVisit(target, next.id, 'connections', signal, async (_, init) => {
+      visits.push(JSON.parse(String(init?.body)).distinct_id)
+      return Response.json({ status: 1 })
+    })
+    assert.deepEqual(visits, [next.id])
+  })
+}
+
+test('effect replay keeps the first consent eligible and a new document starts fresh', async () => {
+  const started: string[] = []
+  const load = async () => (_: typeof target, session: string) => { started.push(session) }
+  const first = createConsentIssuer(load)(null)
+  const controller = new AbortController()
+  const loading = first.startPerformance(target, controller.signal, assert.fail)
+  controller.abort()
+  await Promise.all([loading, first.startPerformance(target, signal, assert.fail)])
+  assert.deepEqual(started, [first.id])
+  const refreshed = createConsentIssuer(load)(null)
+  assert.notEqual(refreshed.id, first.id)
+  assert.deepEqual(started, [first.id])
+  await refreshed.startPerformance(target, signal, assert.fail)
+  assert.deepEqual(started, [first.id, refreshed.id])
+})
 
 test('classifies the OS locally, including iPads and touch emulation on desktop', () => {
   assert.equal(platform('iPhone', 5), 'ios')
