@@ -19,7 +19,7 @@ export default function App() {
     <SafeAreaProvider>
       <StatusBar barStyle="dark-content" />
       <View style={styles.root} onLayout={qa.onLayout}>
-        <ReviewScreen state={state} dispatch={qa.onAction} onSettings={() => setSettings(true)} />
+        <ReviewScreen settingsOpen={settings} state={state} dispatch={qa.onAction} onSettings={() => setSettings(true)} />
       </View>
       <Modal visible={settings} transparent animationType="fade" onRequestClose={close}>
         <View style={styles.overlay}>
