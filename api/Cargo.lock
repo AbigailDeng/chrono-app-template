@@ -1149,18 +1149,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "gloo-timers"
-version = "0.4.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4460540da666acdb5722b2a62ac47d18f627fcfc0c728d04dc7226b3f6d40a7"
-dependencies = [
- "futures-channel",
- "futures-core",
- "js-sys",
- "wasm-bindgen",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2030,10 +2018,8 @@ dependencies = [
 [[package]]
 name = "nyxid-api"
 version = "0.2.0"
-source = "git+https://github.com/ChronoAIProject/NyxID?rev=8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28#8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=d55fc381dc11729aca00881e7f4af6819f121fe8#d55fc381dc11729aca00881e7f4af6819f121fe8"
 dependencies = [
- "futures-util",
- "gloo-timers",
  "http",
  "nyxid-client",
  "serde",
@@ -2047,7 +2033,7 @@ dependencies = [
 [[package]]
 name = "nyxid-client"
 version = "0.6.0"
-source = "git+https://github.com/ChronoAIProject/NyxID?rev=8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28#8f621922c68d5e8b39c9eb1160c7bd9d4ca6ad28"
+source = "git+https://github.com/ChronoAIProject/NyxID?rev=d55fc381dc11729aca00881e7f4af6819f121fe8#d55fc381dc11729aca00881e7f4af6819f121fe8"
 dependencies = [
  "base64 0.23.1",
  "getrandom 0.4.4",
