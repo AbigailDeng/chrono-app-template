@@ -82,7 +82,7 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 44154c294ecfe752eb3fa6783662d296c39b6d815ac75ddd6e7af23723841d0f Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary 1cf2a78cd1174d0712b1f9fb1b69c2511c2d4b99a0d180925d5fd6630ce67a65 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
@@ -95,6 +95,19 @@ impl Application {
         .cloned();
         let spec = catalog::document(&config);
         let http = reqwest::Client::builder();
+        // Keep the public WebPKI roots independently of the host's trust store.
+        #[cfg(not(feature = "lab-ca"))]
+        let http = {
+            let roots =
+                rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let tls = rustls::ClientConfig::builder_with_provider(
+                rustls::crypto::aws_lc_rs::default_provider().into(),
+            )
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+            http.tls_backend_preconfigured(tls)
+        };
         // The isolated HTTPS fixture gets a dedicated build with a mounted public CA.
         #[cfg(feature = "lab-ca")]
         let http = http.tls_certs_only([reqwest::Certificate::from_pem(&std::fs::read(

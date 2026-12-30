@@ -404,7 +404,22 @@ pub fn deploy(
     )
 }
 
-// verus-boundary 116de5a59ca5e63b88fde6b56af65612b28d33d34002e0bc1830256e8f07888f Reads the CLI manifest and environment, invokes deploy and writes Actions outputs and the summary.
+// verus-boundary 9533f34f6cf45ea94b122821abf92496513c5c5ae28a17943edf45a871d3ad8b Configure the blocking client with WebPKI roots independently of the runner's trust store.
+fn deployment_client() -> Result<Client> {
+    let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    let tls = rustls::ClientConfig::builder_with_provider(
+        rustls::crypto::aws_lc_rs::default_provider().into(),
+    )
+    .with_safe_default_protocol_versions()?
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    Ok(Client::builder()
+        .tls_backend_preconfigured(tls)
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?)
+}
+
+// verus-boundary 9a5becc079aa3be89cfeea4e784f6f4e121f914a9a2eafd68fec355d8bebe828 Reads the CLI manifest and environment, invokes deploy and writes Actions outputs and the summary.
 pub fn run(args: &[String]) -> Result<()> {
     let [manifest] = args else {
         bail!("usage: chrono-app-infra deploy app.json");
@@ -415,9 +430,7 @@ pub fn run(args: &[String]) -> Result<()> {
         &env::var("CD_APP")?,
         &env::var("CD_ORG").unwrap_or_default(),
     )?;
-    let client = Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .build()?;
+    let client = deployment_client()?;
     let manifest = serde_json::from_slice(&fs::read(manifest)?)?;
     let result = deploy(
         &target,
@@ -444,4 +457,12 @@ pub fn run(args: &[String]) -> Result<()> {
         )?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn deployment_client_accepts_the_locked_rustls_backend() {
+        super::deployment_client().unwrap();
+    }
 }

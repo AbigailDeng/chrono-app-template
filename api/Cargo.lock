@@ -510,6 +510,7 @@ dependencies = [
  "redis",
  "reqwest",
  "ring",
+ "rustls",
  "serde",
  "serde_json",
  "summer",
@@ -520,6 +521,7 @@ dependencies = [
  "tracing-subscriber",
  "url",
  "validator",
+ "webpki-roots",
 ]
 
 [[package]]
