@@ -13,7 +13,16 @@ appId: ${APP_ID}
 - tapOn:
     id: "queue-search"
 - inputText: "absent"
-- hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Review queue"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - assertVisible: "No matching posters"
 - assertNotVisible:
     id: "queue-poster-1"
@@ -25,7 +34,16 @@ appId: ${APP_ID}
 - tapOn:
     id: "queue-search"
 - inputText: "DUNE"
-- hideKeyboard
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "Review queue"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - hideKeyboard
 - assertVisible:
     id: "queue-poster-2"
 - assertNotVisible:
