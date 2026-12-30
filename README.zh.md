@@ -2,6 +2,10 @@
 
 [English](README.md) · **简体中文**
 
+## 创建 React Native 应用
+
+单独复制 [mobile/](mobile/README.zh.md) 即可启动 iOS 和 Android 原生模板，内含双语审核队列、可复用原生控件和两端通用的 Maestro 自动化流程。下方的网页演示可独立运行。
+
 ## 单独体验素材审核
 
 从模板创建并克隆新项目，使用 Node.js 24 或更新版本，在仓库根目录运行以下命令。

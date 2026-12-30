@@ -21,6 +21,19 @@
       ]
     },
     {
+      "id": "app/react-native",
+      "title": "Start a native review app on iOS and Android",
+      "behavior": "A developer can copy mobile/ on its own and run a localized, in-memory review queue on both platforms.",
+      "acceptance": [
+        "A fresh installation opens directly in the native client without a browser, backend or account.",
+        "Switching languages preserves drafts. An empty title blocks decisions. Approved and returned items stay locked until undo.",
+        "The same native automation verifies editing, validation, both decisions and undo on each OS."
+      ],
+      "evidence": [
+        "https://github.com/AbigailDeng/chrono-app-template/issues/26"
+      ]
+    },
+    {
       "id": "app/full-stack",
       "title": "Start a full-stack Nyx app",
       "behavior": "Developers create a GitHub repository from the template and start independent web and Rust API services through one development entry point. The API uses Axum, Kameo, Tokio and the MongoDB Rust driver and publishes its OpenAPI catalog.",

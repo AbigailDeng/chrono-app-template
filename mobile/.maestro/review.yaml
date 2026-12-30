@@ -1,0 +1,55 @@
+appId: ${APP_ID}
+---
+# Start on a freshly loaded review screen. The same flow runs in Expo Go or a development build.
+- assertVisible: "素材审核"
+- assertVisible:
+    id: "approve"
+- takeScreenshot: 01-review
+- tapOn:
+    id: "language"
+- assertVisible: "Creative review"
+- tapOn:
+    id: "headline"
+- eraseText: 40
+- assertVisible: "Enter a headline with more than just spaces."
+- takeScreenshot: 02-validation
+- inputText: "Morning"
+- hideKeyboard
+- assertVisible: "Morning"
+- tapOn:
+    id: "approve"
+- assertVisible: "Approved"
+- assertVisible:
+    id: "undo"
+- takeScreenshot: 03-approved
+- tapOn:
+    id: "next"
+- assertVisible:
+    id: "return"
+- tapOn:
+    id: "return"
+- assertVisible: "Returned"
+- takeScreenshot: 04-returned
+- tapOn:
+    id: "undo"
+- assertVisible:
+    id: "approve"
+- tapOn:
+    id: "poster-1"
+- assertVisible: "Morning"
+- tapOn:
+    id: "language"
+- assertVisible: "已通过"
+- tapOn:
+    id: "undo"
+- assertVisible:
+    id: "approve"
+- assertVisible: "待审核"
+- takeScreenshot: 05-undo
+- tapOn:
+    id: "settings"
+- assertVisible:
+    id: "settings-language"
+- tapOn:
+    id: "done"
+- assertVisible: "素材审核"
