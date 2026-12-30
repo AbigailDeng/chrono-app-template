@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowRight, Check, Languages, MountainSnow, RotateCcw, Settings, Undo2 } from 'lucide-react-native'
+import ReviewTabs from './ReviewTabs'
 import { Artwork } from './Artwork'
 import { Button, colors, TextField } from './Controls'
 import { messages } from './messages'
@@ -10,12 +11,21 @@ import type { Action, ReviewState } from './review'
 type Props = {
   state: ReviewState
   dispatch: (action: Action) => void
+  settingsOpen: boolean
   onSettings: () => void
 }
 
 const tones = { waiting: '#87510B', approved: colors.accent, returned: colors.error }
 
-export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
+export default function ReviewScreen(props: Props) {
+  return (
+    <ReviewTabs settingsOpen={props.settingsOpen} state={props.state} dispatch={props.dispatch}>
+      <Editor {...props} />
+    </ReviewTabs>
+  )
+}
+
+function Editor({ state, dispatch, onSettings }: Props) {
   const scroll = useRef<ScrollView>(null)
   const bodyTop = useRef(0)
   const { width, height, fontScale } = useWindowDimensions()
@@ -55,7 +65,7 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
         <ScrollView
           ref={scroll}
           onLayout={revealEditor}
@@ -100,7 +110,7 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
             }}
           >
             <View style={[styles.preview, columns && styles.column]}>
-              <View style={[styles.poster, { aspectRatio: compact ? 1.5 : 1.18 }]}>
+              <View style={[styles.poster, { aspectRatio: compact ? 1.6 : 1.32 }]}>
                 <View style={StyleSheet.absoluteFill} pointerEvents="none"><Artwork index={index} /></View>
                 <View style={styles.badge}>
                   <View style={[styles.dot, { backgroundColor: tones[status] }]} />

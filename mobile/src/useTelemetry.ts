@@ -1,11 +1,13 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 import { randomUUID } from 'expo-crypto'
+import Constants from 'expo-constants'
 import type { Action, ReviewState } from './review'
 import { qaTarget, startSession, type Session } from './telemetry'
 
-const target = __DEV__ && process.env.EXPO_PUBLIC_ANALYTICS_ENV === 'qa'
-  ? qaTarget(process.env.EXPO_PUBLIC_POSTHOG_QA_KEY, process.env.EXPO_PUBLIC_POSTHOG_REGION)
+const extra = Constants.expoConfig?.extra
+const target = __DEV__ && extra?.appVariant === 'qa'
+  ? qaTarget(extra.posthogQA?.token, extra.posthogQA?.region)
   : null
 
 // These are JS milestones. A frame callback cannot tell us when pixels reached the display.
