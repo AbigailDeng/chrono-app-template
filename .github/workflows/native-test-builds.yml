@@ -1,0 +1,125 @@
+name: Native QA packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Test package to build
+        required: true
+        type: choice
+        default: android
+        options: [android, ios, both]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: QA / ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || inputs.platform == 'ios' && '["ios"]' || '["android"]') }}
+    runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+        shell: bash
+    env:
+      TARGET: ${{ matrix.platform }}
+      APP_VARIANT: qa
+      EXPO_NO_TELEMETRY: '1'
+      EXPO_NO_DOTENV: '1'
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install locked dependencies
+        run: npx --yes pnpm@10.2.1 install --frozen-lockfile --ignore-scripts
+
+      - name: Generate an isolated QA project
+        run: |
+          set -eu
+          android_id=$(jq -er '.expo.android.package + ".qa"' app.json)
+          ios_id=$(jq -er '.expo.ios.bundleIdentifier + ".qa"' app.json)
+          scheme=$(jq -er '.expo.scheme + "-qa"' app.json)
+          # A static starter has no APP_VARIANT resolver. Only edit this runner's checkout.
+          if [[ ! -f app.config.ts && ! -f app.config.js ]]; then
+            jq '.expo.name += " QA" | .expo.scheme += "-qa" |
+                .expo.android.package += ".qa" | .expo.ios.bundleIdentifier += ".qa"' \
+              app.json > app.qa.json
+            mv app.qa.json app.json
+          fi
+          ./node_modules/.bin/expo config --type public --json |
+            jq -e --arg android "$android_id" --arg ios "$ios_id" --arg scheme "$scheme" \
+            '.android.package == $android and .ios.bundleIdentifier == $ios and
+             .scheme == $scheme and (.extra.posthogQA == null)' > /dev/null
+          printf 'QA_ANDROID_ID=%s\nQA_IOS_ID=%s\n' "$android_id" "$ios_id" >> "$GITHUB_ENV"
+          ./node_modules/.bin/expo prebuild --platform "$TARGET" --no-install
+          mkdir -p "$RUNNER_TEMP/qa-packages"
+
+      - name: Build APK with Expo's test key and verify its signer
+        if: matrix.platform == 'android'
+        env:
+          NODE_ENV: production
+        run: |
+          set -eu
+          cd android
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          ./gradlew --no-daemon :app:assembleRelease
+          apk=app/build/outputs/apk/release/app-release.apk
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)
+          expected=$(keytool -exportcert -keystore app/debug.keystore -alias androiddebugkey -storepass android |
+            sha256sum | cut -d ' ' -f 1)
+          "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/qa-cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/qa-cert.txt"
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/qa-apk.txt"
+          grep -F "package: name='$QA_ANDROID_ID'" "$RUNNER_TEMP/qa-apk.txt"
+          unzip -Z1 "$apk" | grep -Fx 'assets/index.android.bundle'
+          cp "$apk" "$RUNNER_TEMP/qa-packages/mobile-qa.apk"
+
+      - name: Build an Apple Silicon simulator app with ad hoc signing
+        if: matrix.platform == 'ios'
+        env:
+          NODE_ENV: production
+        run: |
+          set -eu
+          cd ios
+          pod install
+          workspace=(*.xcworkspace)
+          schemes=(*.xcodeproj/xcshareddata/xcschemes/*.xcscheme)
+          [[ ${#workspace[@]} == 1 && ${#schemes[@]} == 1 ]]
+          scheme=$(basename "${schemes[0]}" .xcscheme)
+          xcodebuild -workspace "${workspace[0]}" -scheme "$scheme" -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/Derived" ARCHS=arm64 CODE_SIGN_IDENTITY=- build
+          apps=("$RUNNER_TEMP"/Derived/Build/Products/Release-iphonesimulator/*.app)
+          [[ ${#apps[@]} == 1 ]]
+          app=${apps[0]}
+          [[ $(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist") == "$QA_IOS_ID" ]]
+          [[ $(plutil -extract DTPlatformName raw -o - "$app/Info.plist") == iphonesimulator ]]
+          test -s "$app/main.jsbundle"
+          ditto -c -k --keepParent "$app" "$RUNNER_TEMP/qa-packages/mobile-qa.app.zip"
+
+      - name: Record revision and SHA-256
+        run: |
+          set -eu
+          cd "$RUNNER_TEMP/qa-packages"
+          printf '%s\n' "$GITHUB_SHA" > REVISION
+          shasum -a 256 mobile-qa.* REVISION > SHA256SUMS
+          shasum -a 256 -c SHA256SUMS
+          cat SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-qa-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa-packages/
+          retention-days: 3
+          if-no-files-found: error
+          compression-level: 0
