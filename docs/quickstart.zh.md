@@ -20,16 +20,24 @@
 2. 点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json`，将 `name` 改为应用的显示名称。
 3. 再次运行 `mise run app-dev`，让 API 重新加载配置。刷新首页和 `/api/app`，核对 `name`、`layout`、`theme` 与保存的配置一致后，提交 `app.config.json`。
 
-发布包含该提交的分支。API 镜像会包含保存的默认配置。[部署应用](deployment.zh.md)
+## 验证并停止本地应用
+
+无需发布权限。在仓库根目录运行 `mise run app-dev check`。确认两个本地账号都能在副本 A 发起授权、B 完成回调、C 读取会话，退出其中一个后另一个仍可用。配置读取结果中，`requests` 和 `success` 应都是 120，`p95_ms` 应小于 1000。最后一条消息应确认副本 B 停机前、停机期间和恢复后的 HTTP 与 WebSocket 检查通过。
+
+用 `mise run app-dev down` 停止本地容器。数据库和密钥会保留，下次运行 `mise run app-dev` 可继续使用。
+
+已有应用可按锁文件查找[助手 SDK 与工具权限](identity.zh.md)或[事件库与恢复示例](architecture.zh.md)。有发布权限并打算上线时，发布包含默认配置的分支。API 镜像会包含这份配置。按[部署指南](deployment.zh.md)核对就绪状态、应用网址和回退步骤。
 
 ## 使用 AI Agent 开发
 
-在仓库根目录执行 `mise run harness-setup` 绑定 Chrono Harness 工具后，在所使用的编程 Agent 中安装 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) 插件，直接启用 ChronoAI 统一工程规范、后端 CI 扩展门禁与研发工作流：
+在仓库根目录运行 `mise run harness-setup` 绑定 Chrono Harness 工具。按所用的编程 Agent 安装 [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) 插件，使用其中的工程指南和开发流程。
 
 | Agent 客户端 | 安装命令 |
 | --- | --- |
 | Codex | `codex plugin marketplace add ChronoAIProject/OpenChrono`，再执行 `codex plugin add openchrono@openchrono` |
 | Claude Code | `/plugin install openchrono --marketplace ChronoAIProject/OpenChrono` |
 | Antigravity (`agy`) | `agy plugin install https://github.com/ChronoAIProject/OpenChrono` |
+
+使用需要 `openchrono` 命令的流程时，先[单独安装命令行工具](https://github.com/ChronoAIProject/OpenChrono/blob/06d2d91a342a1421549fe01bf308ee3a5a49ea5a/README.zh.md#安装插件与已发布-cli)，再用 `mise exec -- openchrono --version` 核对版本。CI 运行哪些后端检查取决于[仓库登记](../.chrono-harness/projects.json)。
 
 开发时结合本仓根 [CLAUDE.md](../CLAUDE.md) 与内置[应用框架技能](../.agents/skills/app-frameworks/SKILL.md)完成运行库选型、代码实现与门禁验收。

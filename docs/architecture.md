@@ -94,6 +94,14 @@ Choose the trigger and the evidence of success separately. A calendar job needs 
 
 Each API process verifies the signature against a snapshot of the issuer’s public keys. Requests with a valid cached key can proceed during another request’s key refresh. All API replicas use the same claim store. Each issuer, audience, service and assertion ID identifies a separate key. A replica accepts an assertion after its configured Redis or MongoDB store acknowledges the claim. Restarted replicas use the same keys immediately. [Claim storage and upgrades](../api/README.md#assertion-recovery) · [Identity guide](identity.md)
 
+### Find the matching chrono-kameo-es recovery example
+
+In your local [`api/Cargo.lock`](../api/Cargo.lock), find the package named `chrono-kameo-es`. Read `version` and the commit after `#` in `source`. This example uses 0.7.0 (`9102cd1`). If your lockfile differs, use its full commit in place of the hash after `/blob/` in the two links below.
+
+[`api/src/replay_bridge.rs`](../api/src/replay_bridge.rs) imports `chrono_kameo_es`. The API uses the keyed claim described above by default. Enabling the upgrade bridge (`NYXID_REPLAY_BRIDGE=true`) adds a claim in the original event stream.
+
+To check event recovery, follow the [three-node order example](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md#三节点订单集群) with a dedicated MongoDB database. After the owner stops and membership updates, the surviving nodes should still see one shipment at `revision=1`. In the template, `mise run app-dev check` verifies API availability during a replica outage. It does not replay order events. [Recovery steps and guarantees](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/storage-contracts.md#三节点订单示例)
+
 ## Choosing storage and scaling the service
 
 Choose the point at which a command may return success, then select event storage and a query index.
