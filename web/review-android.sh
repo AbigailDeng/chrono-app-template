@@ -117,16 +117,13 @@ tap 'Undo review'
 tap 简体中文 up
 inspect 素材审核 '1 / 3' 穿过风吹过的沙丘
 capture 05-undo
-# Capture the actual panel too. Omit unsupported metrics rather than inventing values.
 tap 测试异常捕获
-inspect "页面性能" '$exception'
-for step in 1 2 3; do
-  set -- $(bounds "$view")
-  [ "$#" = 4 ] || fail "Missing web content bounds"
-  x=$((($1+$3)/2))
-  android input swipe "$x" "$(($4-150))" "$x" "$(($2+150))" 400
-done
-inspect "页面性能" "首字节时间"
-[ "$(xpath "boolean($view//node[contains(@text, ' ms')])")" = true ] || fail "No timing available"
-capture 06-vitals
-echo "PASS $browser keyboard, rotation, draft, language, approval, return and undo"
+inspect '$exception' '仅本地'
+[ "$(xpath "count($view//node[@text='页面性能' or @text='LCP'])")" = 0 ] || fail 'Unexpected diagnostics on review page'
+set -- $(bounds "$view")
+[ "$#" = 4 ] || fail 'Missing web content bounds'
+x=$((($1+$3)/2))
+android input swipe "$x" "$(($4-150))" "$x" "$(($2+150))" 400
+inspect '$exception'
+capture 06-error
+echo "PASS $browser keyboard, rotation, draft, language, approval, return, undo and local error"

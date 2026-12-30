@@ -38,10 +38,10 @@
   "healthy": "Available",
   "offline": "Unavailable",
   "offlineHelp": "Cannot reach the application API. Check the network and server, then check again.",
-  "analyticsTitle": "Anonymous module visits",
+  "analyticsTitle": "Anonymous usage statistics",
   "enabled": "Sharing",
   "disabled": "Off",
-  "analyticsHint": "With your permission, PostHog receives the module name for visits to Notifications, Activity and Connections, the environment and a random session ID. Reloading, switching accounts or withdrawing consent stops sharing.",
+  "analyticsHint": "With your permission, PostHog receives page performance data for this load and its interactions, the OS family, environment and a random session ID. Visits to Notifications, Activity and Connections also share the module name. Reloading, switching accounts or withdrawing consent stops sharing.",
   "excluded": "Events exclude account details, URLs, titles, discussion content, tasks and credentials. PostHog receives standard network metadata, including your IP address. Withdrawal stops future events.",
   "environment": "Destination",
   "production": "Production",
@@ -49,12 +49,13 @@
   "optIn": "Allow for this session",
   "withdraw": "Withdraw consent",
   "noAnalytics": "Sharing is unavailable. Check deployment settings and your browser’s Do Not Track preference.",
-  "captureError": "A visit could not be sent. Other features are still available.",
+  "captureError": "An analytics event could not be sent. Other features are still available.",
   "search": "Search loaded rows",
   "results": "{count} results",
   "previous": "Previous",
   "next": "Next",
   "page": "{page} of {pages}",
   "clear": "Clear search",
-  "noResults": "No matches. Clear the search or load older threads."
+  "noResults": "No matches. Clear the search or load older threads.",
+  "tasksIntro": "Request a summary of discussion counts for this organization. Only a report owner can run it."
 }

@@ -42,11 +42,11 @@ if [ -d review.xcresult ]; then
   index=0
   while file=$(plutil -extract "0.attachments.$index.exportedFileName" raw -o - attachments/manifest.json 2>/dev/null); do
     name=$(plutil -extract "0.attachments.$index.suggestedHumanReadableName" raw -o - attachments/manifest.json)
-    case "$name" in 0[1-8]-*.png) cp "attachments/$file" "${name%%_*}.png";; esac
+    case "$name" in 0[1-7]-*.png) cp "attachments/$file" "${name%%_*}.png";; esac
     index=$((index + 1))
   done
 fi
 [ "$status" -eq 0 ] || exit "$status"
-for step in 01-zh 02-en 03-landscape 04-keyboard 05-approve 06-approved-landscape 07-error 08-vitals; do
+for step in 01-zh 02-en 03-landscape 04-keyboard 05-approve 06-approved-landscape 07-error; do
   [ -s "$step.png" ] || { echo "Missing Safari evidence: $step" >&2; exit 1; }
 done

@@ -81,13 +81,9 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue(exception.waitForExistence(timeout: 5))
         web.swipeUp()
         XCTAssertTrue(exception.isHittable, "The error receipt is hidden")
+        XCTAssertFalse(web.staticTexts["Page performance"].exists)
+        XCTAssertFalse(web.staticTexts["LCP"].exists)
         snapshot("07-error")
-        web.swipeUp()
-        let panel = web.staticTexts["Page performance"]
-        XCTAssertTrue(panel.waitForExistence(timeout: 5))
-        let timing = web.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", " ms")).firstMatch
-        XCTAssertTrue(timing.waitForExistence(timeout: 5), "No performance measurement")
-        snapshot("08-vitals")
 
         print("Chinese heading frame", originalFrame)
         // Four CJK characters. Oversized boxes can pass accessibility text checks.

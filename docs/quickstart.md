@@ -16,8 +16,8 @@
 
 ## Preview and save your defaults
 
-1. Choose **Interface studio** in the local portal. Pick a layout and palette, then check **Desktop preview** and **Mobile preview**. The browser keeps your draft. [Layout and palette options](../README.md#choose-a-layout-and-palette)
-2. Select **Export config**. Replace the repository’s root `app.config.json` with the download and set `name` to your app’s display name.
-3. Run `mise run app-dev` again so the API reads the new file. Reload the home page and `/api/app` to verify the saved `name`, `layout` and `theme`. Commit `app.config.json` when they match.
+1. Choose **Interface studio** in the local portal. Set the public name, layout and palette. Choose [optional modules](workspace.md), then check **Desktop preview** and **Mobile preview**. The browser keeps your draft. [Layout and palette options](../README.md#choose-a-layout-and-palette)
+2. Use **Undo** or **Reset** to revise the draft. Inspect the JSON, select **Export config** and replace the root `app.config.json` with the download. [Agent tasks](reports.md) also requires an organization and explicit grants.
+3. Run `mise run app-dev` again so the API reads the new file. Reload the home page and `/api/app` to verify the saved `name`, `layout`, `theme` and any `modules` flags. Commit `app.config.json` when they match.
 
 Publish the branch containing that commit. The API image includes the saved defaults. [Deploy your app](deployment.md)

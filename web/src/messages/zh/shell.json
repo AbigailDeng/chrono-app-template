@@ -31,5 +31,6 @@
   "connections": "连接管理",
   "analytics": "隐私设置",
   "tools": "常用工具",
-  "unreadCount": "{count} 条未读"
+  "unreadCount": "{count} 条未读",
+  "tasks": "Agent 任务"
 }

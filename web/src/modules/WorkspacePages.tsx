@@ -8,6 +8,7 @@ import { messages } from '../messages'
 import type { BrowserAccount } from '../useBrowserAccount'
 import { Badge, Button, Feedback } from '../ui/Controls'
 import { Activity, Notifications } from './Feeds'
+import { Tasks } from './Tasks'
 import { destination, recordVisit } from './metrics'
 import type { Inbox } from './useUpdates'
 import './modules.css'
@@ -81,6 +82,28 @@ export function useAnalytics(page: Page, enabled: boolean, subject: string | nul
     }
   }, [subject, enabled, consent])
   const { token, stage, endpoint } = target ?? {}
+  // This effect follows consent and identity across the app, independently of module visits.
+  useEffect(() => {
+    if (!id || !token || !stage || !endpoint) return
+    const controller = new AbortController()
+    function failed() {
+      if (!controller.signal.aborted) setFailed(true)
+    }
+    function restore(event: PageTransitionEvent) {
+      if (!event.persisted) return
+      controller.abort()
+      setConsent(null)
+      setFailed(false)
+    }
+    window.addEventListener('pageshow', restore, true)
+    void import('./performance').then(({ monitorPerformance }) => {
+      monitorPerformance({ token, stage, endpoint }, id, controller.signal, failed)
+    }).catch(failed)
+    return () => {
+      controller.abort()
+      window.removeEventListener('pageshow', restore, true)
+    }
+  }, [id, token, stage, endpoint])
   useEffect(() => {
     if (!id || !token || !stage || !endpoint || !isModule(page)) return
     const controller = new AbortController()
@@ -133,6 +156,7 @@ export function WorkspacePage({ page, locale, account, config, inbox, metrics }:
       : !account.session || account.leaving ? <Feedback kind="loading">{t.loading}</Feedback>
       : !subject ? <Feedback kind="info">{t.signIn} <a href={pageHref(locale, 'account')}>{t.account}</a></Feedback>
       : page === 'notifications' ? <Notifications locale={locale} feed={inbox} />
+      : page === 'tasks' ? <Tasks key={subject} locale={locale} subject={subject} />
       : <Activity key={subject} locale={locale} subject={subject} personal={config.modules?.notifications ? inbox.personal : undefined} />}
   </main>
 }
