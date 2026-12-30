@@ -1,0 +1,61 @@
+appId: ${APP_ID}
+---
+# Only run against an isolated QA project. Starts with sharing off and leaves it off.
+- assertVisible: "素材审核"
+- tapOn:
+    id: "approve"
+- tapOn:
+    id: "undo"
+- tapOn:
+    id: "settings"
+- assertVisible: "同意本次分享"
+- assertNotVisible:
+    id: "qa-exception"
+- tapOn:
+    id: "qa-consent"
+- assertVisible: "停止分享"
+- tapOn:
+    id: "qa-exception"
+- assertVisible: "测试异常已捕获"
+- tapOn:
+    id: "done"
+- tapOn:
+    id: "approve"
+- assertVisible: "已通过"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - pressKey: Home
+      - launchApp:
+          stopApp: false
+# Expo Go on Android uses a separate launcher activity. Back resumes the actual review task.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - launchApp:
+          appId: com.android.settings
+          stopApp: false
+      - back
+- assertVisible: "已通过"
+- tapOn:
+    id: "next"
+- tapOn:
+    id: "return"
+- assertVisible: "已退回"
+- tapOn:
+    id: "undo"
+- assertVisible: "待审核"
+- tapOn:
+    id: "settings"
+- tapOn:
+    id: "qa-consent"
+- assertVisible: "同意本次分享"
+- assertNotVisible:
+    id: "qa-exception"
+- tapOn:
+    id: "done"
+- tapOn:
+    id: "approve"
+- assertVisible: "已通过"

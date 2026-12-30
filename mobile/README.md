@@ -44,3 +44,21 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 Start each run on the freshly loaded Chinese queue. For development builds, open your own app and supply its application ID. The flow exercises language switching, blank validation, editing, approval, next, return, undo, retained text and settings. Inspect the five screenshots for keyboard overlap and disabled controls. Use synthetic inputs. Check physical devices, low-end performance and signed apps separately before shipping.
 
 Run `node --test src/review.test.ts` for the state rules. This repository registers installation, type checking, tests and JS export for both platforms in GitHub CI. The UI flow needs the devices above.
+
+## Verify native events in PostHog QA
+
+Sharing is off by default. The session control only appears in development with valid configuration. Copy `.env.example` to `.env.local`, set `EXPO_PUBLIC_ANALYTICS_ENV=qa`, set `EXPO_PUBLIC_POSTHOG_REGION` to `us` or `eu`, and use an isolated QA project's public ingestion token for `EXPO_PUBLIC_POSTHOG_QA_KEY`. Restart Metro. Check the project and region in PostHog first. Public variables are included in the client and the phc_ prefix cannot distinguish projects. Never supply personal credentials.
+
+Run the device command above with `.maestro/qa.yaml` on a fresh Chinese queue. Only use dedicated simulators. The flow approves and undoes before opting in, triggers a handled sample error, approves, backgrounds and resumes, returns and undoes, then opts out and approves again. Android opens Settings and immediately goes back to resume the review task.
+
+In PostHog activity, filter by time, `environment=qa` and `platform` (ios or android). Expect one each of `native_review_approved`, `native_review_returned`, `native_review_undone` and `$exception` per platform. Check Error Tracking for `Demo preview failed`. The local message confirms only that the app caught the sample error. Production crash reporting and symbolication need separate setup.
+
+In Trends, filter `native_performance` by each `metric_name`, break down by platform and inspect sample counts and p75 of `metric_value` in ms. A typical run includes five samples.
+
+| metric_name | Measurement | Count |
+| --- | --- | --- |
+| js_to_first_layout_ms | JS telemetry module load to first root layout, sent once after consent | 1 |
+| resume_to_frame_ms | Foreground transition to next JS frame callback | 1 |
+| action_to_frame_ms | Decision or undo to next JS frame callback after commit | 3 |
+
+These timings cannot measure full process startup, display presentation or dropped frames. Set release thresholds on representative devices. Each opt-in uses a fresh random session ID. Payloads exclude titles, user and device identifiers and raw error stacks. The receiver sees the network address. Revoking aborts pending requests and stops sharing. Previously accepted events remain. Requests are never persisted or retried. Run `node --test src/telemetry.test.ts` to check payloads and failure behavior.
