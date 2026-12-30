@@ -536,14 +536,19 @@ pub struct Actor {
     #[serde(skip)]
     grant: Option<String>,
 }
-// verus-boundary fd6e90e8c73a95fa2d7539c1435316e13801ea19df999d6ce8052cba00362e86 Translates the UserInfo subject check and NyxID inactivity or availability errors into HTTP errors.
+// verus-boundary 5cf14a154cb6c64ef3c34cd7086362a9bf69ba36fa6e3d3d027cbf2b94bb2c84 Scopes the shared UserInfo deadline around the SDK call and translates the UserInfo subject check and NyxID inactivity or availability errors into HTTP errors.
 async fn profile(client: &NyxId, token: &AccessToken) -> Result<nyxid_client::Profile> {
     use nyxid_client::{Error::Refused, Refusal};
-    client.profile(token).await.map_err(|e| match e {
-        Refused(Refusal::Inactive) => ORG_LOGIN,
-        Refused(Refusal::Subject) => BAD,
-        _ => ORG_DOWN,
-    })
+    // Include the SDK queue in the transport's deadline so it can log a stalled response.
+    let deadline = tokio::time::Instant::now() + identity::QUESTION_TIMEOUT;
+    identity::profile_deadline()
+        .scope(deadline, client.profile(token))
+        .await
+        .map_err(|e| match e {
+            Refused(Refusal::Inactive) => ORG_LOGIN,
+            Refused(Refusal::Subject) => BAD,
+            _ => ORG_DOWN,
+        })
 }
 
 // verus-boundary 7b52355e12af037ea3bb8fd451ff1f948fce28016ff9cd3732f552159de918ee Supplies the verified holder, service_account_id and registered scope to service_access and loads current claims with profile.
@@ -1252,6 +1257,57 @@ mod identity_reads {
         assert_eq!(events[0]["http_status"], 200);
         assert_eq!(events[0]["outcome"], "body_transport");
         assert_eq!(events[0]["retry"], false);
+    }
+
+    #[tokio::test]
+    async fn queued_userinfo_body_timeout_is_logged_before_the_sdk_cancels() {
+        struct Queued(identity::Transport);
+        impl nyxid_client::Transport for Queued {
+            fn send(
+                &self,
+                request: Request<Vec<u8>>,
+                limit: usize,
+            ) -> nyxid_client::ResponseFuture<'_> {
+                Box::pin(async move {
+                    if request.uri().path() == "/oauth/userinfo" {
+                        // The SDK has started the clock before the HTTP transport gets to run.
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    self.0.send(request, limit).await
+                })
+            }
+        }
+        let routes = Router::new().route("/keys", get(tests::jwks)).route(
+            "/oauth/userinfo",
+            get(|| async {
+                axum::body::Body::from_stream(futures_util::stream::pending::<
+                    std::result::Result<&'static str, std::io::Error>,
+                >())
+            }),
+        );
+        with_provider(routes, async |url| {
+            let app = app_for(&url, &Settings::new()).await;
+            let client = identity::client(&app, ISSUER, &url.join("keys").unwrap())
+                .unwrap()
+                .transport(Queued(identity::Transport(app.http.clone())))
+                .build()
+                .unwrap();
+            let raw = tests::access(ISSUER, "user", "private-token", Some("client"));
+            let token = client
+                .access_token(&Accepted::clients(["client"]), &raw)
+                .await
+                .unwrap();
+            let start = Instant::now();
+            let events = logged_unavailable(userinfo_service(client, token), &url).await;
+            assert!((Duration::from_secs(8)..Duration::from_secs(9)).contains(&start.elapsed()));
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["operation"], "userinfo");
+            assert_eq!(events[0]["attempt"], 1);
+            assert_eq!(events[0]["http_status"], 200);
+            assert_eq!(events[0]["outcome"], "body_timeout");
+            assert_eq!(events[0]["retry"], false);
+        })
+        .await;
     }
 
     #[tokio::test]
