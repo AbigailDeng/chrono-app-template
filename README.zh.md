@@ -19,6 +19,10 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
+### 在 Android 浏览器验收
+
+在电脑上准备好 adb 和 xmllint。用 `adb devices -l` 确认专用模拟器编号，替换 SERIAL。按已安装的浏览器执行 `sh web/review-android.sh SERIAL chrome 5194` 或 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。脚本保留 6 张本地截图，退出时恢复旋转设置并移除本次端口转发。上线前用实体手机复核中文输入、系统手势和弱网。详见 [Android 测试说明](web/mobile-android.md)。
+
 ### 在 iOS Safari 验收
 
 在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执。退出时清理临时设备。

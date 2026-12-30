@@ -19,6 +19,10 @@ The panel shows up to five local results. Test error capture catches a fixed err
 
 Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
 
+### Run Android browser checks
+
+Run `sh web/review-android.sh SERIAL chrome 5194` or `sh web/review-android.sh SERIAL webview 5194` one at a time on dedicated Android emulators. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
+
 ### Run iOS Safari checks
 
 Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval and local error capture. Inspect the seven screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
