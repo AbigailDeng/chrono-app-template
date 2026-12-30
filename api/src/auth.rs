@@ -1255,6 +1255,57 @@ mod identity_reads {
     }
 
     #[tokio::test]
+    async fn queued_userinfo_body_timeout_is_logged_before_the_sdk_cancels() {
+        struct Queued(identity::Transport);
+        impl nyxid_client::Transport for Queued {
+            fn send(
+                &self,
+                request: Request<Vec<u8>>,
+                limit: usize,
+            ) -> nyxid_client::ResponseFuture<'_> {
+                Box::pin(async move {
+                    if request.uri().path() == "/oauth/userinfo" {
+                        // The SDK has started the clock before the HTTP transport gets to run.
+                        tokio::time::sleep(Duration::from_millis(250)).await;
+                    }
+                    self.0.send(request, limit).await
+                })
+            }
+        }
+        let routes = Router::new().route("/keys", get(tests::jwks)).route(
+            "/oauth/userinfo",
+            get(|| async {
+                axum::body::Body::from_stream(futures_util::stream::pending::<
+                    std::result::Result<&'static str, std::io::Error>,
+                >())
+            }),
+        );
+        with_provider(routes, async |url| {
+            let app = app_for(&url, &Settings::new()).await;
+            let client = identity::client(&app, ISSUER, &url.join("keys").unwrap())
+                .unwrap()
+                .transport(Queued(identity::Transport(app.http.clone())))
+                .build()
+                .unwrap();
+            let raw = tests::access(ISSUER, "user", "private-token", Some("client"));
+            let token = client
+                .access_token(&Accepted::clients(["client"]), &raw)
+                .await
+                .unwrap();
+            let start = Instant::now();
+            let events = logged_unavailable(userinfo_service(client, token), &url).await;
+            assert!((Duration::from_secs(8)..Duration::from_secs(9)).contains(&start.elapsed()));
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["operation"], "userinfo");
+            assert_eq!(events[0]["attempt"], 1);
+            assert_eq!(events[0]["http_status"], 200);
+            assert_eq!(events[0]["outcome"], "body_timeout");
+            assert_eq!(events[0]["retry"], false);
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn stalled_userinfo_body_after_retry_keeps_the_original_deadline() {
         use futures_util::StreamExt;
         let calls = Arc::new(AtomicUsize::new(0));
