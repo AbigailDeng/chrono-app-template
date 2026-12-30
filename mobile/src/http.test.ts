@@ -1,0 +1,145 @@
+import assert from 'node:assert/strict'
+import { once } from 'node:events'
+import { createServer } from 'node:http'
+import test from 'node:test'
+import { requestJson } from './http.ts'
+
+const validate = (value: unknown): value is number => typeof value === 'number'
+const read = { validate, retries: 2 } as const
+const url = 'https://example.invalid/queue'
+
+test('a real GET recovers from 503 and a POST is sent only once', async t => {
+  const calls: string[] = []
+  const server = createServer((req, res) => {
+    calls.push(String(req.method))
+    res.writeHead(calls.length === 2 ? 200 : 503, { 'Content-Type': 'application/json' })
+    res.end('42')
+  })
+  server.listen(0, '127.0.0.1')
+  t.after(() => { server.close() })
+  await once(server, 'listening')
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const endpoint = 'http://127.0.0.1:' + address.port
+  assert.deepEqual(await requestJson(endpoint, read), { ok: true, status: 200, data: 42 })
+  const post = await requestJson(endpoint, { method: 'POST', body: { count: 1 }, validate })
+  assert.deepEqual(post, { ok: false, kind: 'http', status: 503 })
+  assert.deepEqual(calls, ['GET', 'GET', 'POST'])
+})
+
+test('network failures exhaust the opt-in GET budget without exposing raw errors', async () => {
+  let attempts = 0
+  const offline = async () => {
+    attempts++
+    throw new TypeError('private network details')
+  }
+  const failure = { ok: false, kind: 'network' }
+  assert.deepEqual(await requestJson(url, { validate }, offline), failure)
+  assert.equal(attempts, 1)
+  assert.deepEqual(await requestJson(url, read, offline), failure)
+  assert.equal(attempts, 4)
+  const write = { ...read, method: 'POST', body: {} } as const
+  assert.deepEqual(await requestJson(url, write, offline), failure)
+  assert.equal(attempts, 5)
+})
+
+test('client errors, rate limits and server-directed delays never trigger automatic retries', async () => {
+  for (const status of [400, 401, 404, 429, 503]) {
+    let calls = 0
+    const result = await requestJson(url, read, async () => {
+      calls++
+      const headers = new Headers()
+      if (status === 503) headers.set('Retry-After', '120')
+      return new Response('private response', { status, headers })
+    })
+    assert.deepEqual(result, { ok: false, kind: 'http', status })
+    assert.equal(calls, 1)
+  }
+})
+
+test('malformed JSON and valid JSON with the wrong shape stop before retry', async () => {
+  for (const data of ['{', '{"id":1}']) {
+    let calls = 0
+    const result = await requestJson(url, read, async () => {
+      calls++
+      return new Response(data)
+    })
+    assert.deepEqual(result, { ok: false, kind: 'invalid-response', status: 200 })
+    assert.equal(calls, 1)
+  }
+})
+
+test('a total timeout also interrupts a stalled body and cancels transport', { timeout: 2000 }, async () => {
+  const signals: AbortSignal[] = []
+  const result = await requestJson(url, { ...read, timeoutMs: 25 }, async (_, init) => {
+    if (init?.signal) signals.push(init.signal)
+    const response = new Response()
+    response.json = () => new Promise(() => {})
+    return response
+  })
+  assert.deepEqual(result, { ok: false, kind: 'timeout' })
+  assert.deepEqual(signals.map(s => s.aborted), [true])
+})
+
+test('cancellation before send or during backoff prevents another request', async () => {
+  const owner = new AbortController()
+  let calls = 0
+  const offline = async () => {
+    calls++
+    setTimeout(() => owner.abort(), 5)
+    throw new TypeError('offline')
+  }
+  const options = { ...read, signal: owner.signal }
+  for (let i = 0; i < 2; i++) {
+    assert.deepEqual(await requestJson(url, options, offline), { ok: false, kind: 'cancelled' })
+  }
+  assert.equal(calls, 1)
+})
+
+test('invalid budgets and unserializable data never reach the transport', async () => {
+  let calls = 0
+  const transport = async () => {
+    calls++
+    return Response.json(1)
+  }
+  for (const options of [{ ...read, timeoutMs: -1 }, { ...read, retries: Infinity },
+    { method: 'POST' as const, validate, body: { count: 1n } }]) {
+    assert.deepEqual(await requestJson(url, options, transport), { ok: false, kind: 'invalid-request' })
+  }
+  assert.equal(calls, 0)
+})
+
+test('retries share a deadline even when fetch ignores the cancellation signal', { timeout: 2000 }, async () => {
+  let calls = 0
+  const options = { ...read, timeoutMs: 40 }
+  const delayed = await requestJson(url, options, async () => {
+    calls++
+    return new Response(null, { status: 504 })
+  })
+  assert.deepEqual(delayed, { ok: false, kind: 'timeout' })
+  assert.equal(calls, 1)
+  const stalled = await requestJson(url, options, () => new Promise<Response>(() => {}))
+  assert.deepEqual(stalled, { ok: false, kind: 'timeout' })
+})
+
+test('a late body after cancellation cannot update a departed screen', async () => {
+  const owner = new AbortController()
+  let validations = 0
+  const options = {
+    signal: owner.signal,
+    validate: (value: unknown): value is number => {
+      validations++
+      return typeof value === 'number'
+    },
+  }
+  const result = await requestJson(url, options, async () => {
+    const response = new Response()
+    response.json = async () => {
+      owner.abort()
+      return 12
+    }
+    return response
+  })
+  assert.deepEqual(result, { ok: false, kind: 'cancelled' })
+  assert.equal(validations, 0)
+})
