@@ -33,8 +33,8 @@ export default function App() {
                 <Text style={styles.note}>{zh
                   ? '本次可向 PostHog QA 分享匿名审核操作、首次布局等耗时和测试异常。不会发送海报标题，可随时停止。'
                   : 'Share anonymous review actions, timings including initial layout and a sample error with PostHog QA for this session. No titles. Stop at any time.'}</Text>
-                <Button testID="qa-consent" variant="secondary" icon={ShieldCheck}
-                  label={qa.enabled ? t.stopSharing : t.share} onPress={qa.toggle} />
+                <Button key={qa.enabled ? 'stop' : 'start'} testID="qa-consent" variant="secondary" icon={ShieldCheck}
+                  label={qa.enabled ? t.stopSharing : t.share} onPress={qa.enabled ? qa.stopSharing : qa.startSharing} />
                 {qa.enabled && (
                   <Button testID="qa-exception" variant="link" icon={TriangleAlert}
                     label={qa.caught ? t.caught : t.testException} onPress={qa.testException} />
