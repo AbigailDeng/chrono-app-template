@@ -19,6 +19,12 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
+### 在 iOS Safari 验收
+
+在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执。退出时清理临时设备。
+
+打开命令打印的目录，逐张查看 7 张截图。检查标题是否缺字、输入框是否被键盘挡住、横屏操作是否超出安全区。失败时查阅 xcode.log 和 review.xcresult。上线前在真机用 HTTPS 测试站复查系统手势、底部指示条和后台恢复。记录系统和浏览器版本。详见 [Safari 测试说明](web/mobile-ios.md)。
+
 ### 用 EgoLite 验收
 
 按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。

@@ -19,6 +19,10 @@ The panel shows up to five local results. Test error capture catches a fixed err
 
 Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
 
+### Run iOS Safari checks
+
+Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval and local error capture. Inspect the seven screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
+
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
