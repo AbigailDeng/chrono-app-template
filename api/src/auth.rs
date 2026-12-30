@@ -536,14 +536,19 @@ pub struct Actor {
     #[serde(skip)]
     grant: Option<String>,
 }
-// verus-boundary fd6e90e8c73a95fa2d7539c1435316e13801ea19df999d6ce8052cba00362e86 Translates the UserInfo subject check and NyxID inactivity or availability errors into HTTP errors.
+// verus-boundary 5cf14a154cb6c64ef3c34cd7086362a9bf69ba36fa6e3d3d027cbf2b94bb2c84 Scopes the shared UserInfo deadline around the SDK call and translates the UserInfo subject check and NyxID inactivity or availability errors into HTTP errors.
 async fn profile(client: &NyxId, token: &AccessToken) -> Result<nyxid_client::Profile> {
     use nyxid_client::{Error::Refused, Refusal};
-    client.profile(token).await.map_err(|e| match e {
-        Refused(Refusal::Inactive) => ORG_LOGIN,
-        Refused(Refusal::Subject) => BAD,
-        _ => ORG_DOWN,
-    })
+    // Include the SDK queue in the transport's deadline so it can log a stalled response.
+    let deadline = tokio::time::Instant::now() + identity::QUESTION_TIMEOUT;
+    identity::profile_deadline()
+        .scope(deadline, client.profile(token))
+        .await
+        .map_err(|e| match e {
+            Refused(Refusal::Inactive) => ORG_LOGIN,
+            Refused(Refusal::Subject) => BAD,
+            _ => ORG_DOWN,
+        })
 }
 
 // verus-boundary 7b52355e12af037ea3bb8fd451ff1f948fce28016ff9cd3732f552159de918ee Supplies the verified holder, service_account_id and registered scope to service_access and loads current claims with profile.
