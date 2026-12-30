@@ -43,6 +43,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 
 Start each run on the freshly loaded Chinese queue. For development builds, open your own app and supply its application ID. The flow exercises language switching, blank validation, editing, approval, next, return, undo, retained text and settings. Inspect the five screenshots for keyboard overlap and disabled controls. Use synthetic inputs. Check physical devices, low-end performance and signed apps separately before shipping.
 
+For the landscape regression, reload the Chinese queue in portrait and replace `.maestro/review.yaml` with `.maestro/landscape.yaml` in the Maestro command above. Check the three keyboard screenshots and the draft after rotation. On iOS, check the cursor, input and validation in both languages. Android keyboards may use a full-screen editor. Check the review buttons after tapping Done.
+
 Run `node --test src/review.test.ts` for the state rules. This repository registers installation, type checking, tests and JS export for both platforms in GitHub CI. The UI flow needs the devices above.
 
 ## Verify native events in PostHog QA
