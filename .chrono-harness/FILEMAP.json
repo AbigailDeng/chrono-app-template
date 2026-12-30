@@ -208,6 +208,7 @@
     {"path": "mobile/README.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "mobile/.env.example", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/.maestro/qa.yaml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
+    {"path": "mobile/.maestro/qa-refresh.yaml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/src/telemetry.test.ts", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/src/telemetry.ts", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/src/useTelemetry.ts", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
