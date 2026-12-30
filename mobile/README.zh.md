@@ -19,6 +19,23 @@ pnpm start
 
 替换 `app.json` 的名称、slug、scheme、iOS bundleIdentifier、Android package，以及 `package.json` 的包名。把 `src/ReviewScreen.tsx` 里的品牌名和 `src/Artwork.tsx` 的插图换成自己的素材。`src/Controls.tsx` 提供按钮、文本框、禁用和错误状态。`src/messages.ts` 管理中英文，`src/review.ts` 管理审核规则。在自有项目运行 `pnpm exec expo prebuild` 可生成 iOS 和 Android 工程。生成目录默认忽略，原生定制需通过应用配置和配置插件保留，签名和商店分发由项目自行配置。
 
+## 选择环境
+
+在 `.env.local` 或启动命令中指定 `APP_VARIANT`。未配置时默认为 `development`，空字符串和未知值会让配置报错。各环境的应用标识均以 `app.json` 为基础生成。
+
+| APP_VARIANT | 应用名 | iOS 和 Android 应用标识 | URL scheme |
+| --- | --- | --- | --- |
+| development | Waypoint Dev | com.example.waypointreview.dev | waypoint-review-dev |
+| qa | Waypoint QA | com.example.waypointreview.qa | waypoint-review-qa |
+| production | Waypoint | com.example.waypointreview | waypoint-review |
+
+```sh
+APP_VARIANT=qa pnpm exec expo config --type public
+APP_VARIANT=qa pnpm start
+```
+
+切换环境后重启 Metro。生成原生工程、构建安装包和导出 JS 时保持同一环境。更换标识后在新副本中重新生成原生工程。Expo Go 使用自身应用标识，同机安装和自定义 scheme 需要用各自的原生安装包验收。公开配置的输出可能包含 QA 采集键，请勿贴到公开日志。
+
 ## 原生自动化
 
 使用 Maestro CLI 2.14 和专用模拟器。打开系统软键盘，先查设备号，将下文变量替换为相应编号。以下方式可以在多台模拟器并存时准确定位测试设备。若已启动 Metro，请先关闭本项目的旧进程。优先 IPv4 可避免本机只监听 IPv6 导致 Expo Go 连不上服务。
@@ -49,7 +66,7 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 
 ## 在 PostHog QA 验收原生事件
 
-默认关闭。只有开发模式且三个值有效时，设置里才有本次分享选项。将 `.env.example` 复制为 `.env.local`，将 `EXPO_PUBLIC_ANALYTICS_ENV` 设为 `qa`、`EXPO_PUBLIC_POSTHOG_REGION` 设为 `us` 或 `eu`，把独立 QA 项目的公开采集键填入 `EXPO_PUBLIC_POSTHOG_QA_KEY`，重新启动 Metro。公开变量会打入客户端，不能填个人密钥。仅凭 phc_ 前缀无法区分项目用途，先在 PostHog 确认项目名称和区域。
+默认关闭。只有 QA 环境的调试模式且配置有效时，设置里才有本次分享选项。将 `.env.example` 复制为 `.env.local`，将 `APP_VARIANT` 和 `EXPO_PUBLIC_ANALYTICS_ENV` 都设为 `qa`、`EXPO_PUBLIC_POSTHOG_REGION` 设为 `us` 或 `eu`，把独立 QA 项目的公开采集键填入 `EXPO_PUBLIC_POSTHOG_QA_KEY`，重新启动 Metro。公开变量会打入客户端，不能填个人密钥。仅凭 phc_ 前缀无法区分项目用途，先在 PostHog 确认项目名称和区域。
 
 1. 从中文初始页开始，把上面 Maestro 命令的文件换成 `.maestro/qa.yaml`。流程会在同意前通过、撤销，然后开启分享、触发受控异常、通过、切后台再恢复、退回、撤销，最后停止分享并再次通过。Android 通过打开系统设置再返回来恢复审核任务，不修改系统选项。仅在专用模拟器和隔离的 QA 项目运行。
 2. 在 PostHog 活动页按时间、`environment=qa` 和 `platform=ios` 或 `android` 过滤。每个平台预期各一条 `native_review_approved`、`native_review_returned`、`native_review_undone` 和 `$exception`。在错误追踪核对固定的 `Demo preview failed`。本地“已捕获”只表示异常已处理。正式崩溃采集和符号化需另行配置。

@@ -19,6 +19,23 @@ Press `i` or `a` in Metro, or start with `pnpm ios` or `pnpm android`. A phone o
 
 Replace name, slug, scheme, ios.bundleIdentifier and android.package in `app.json`, then rename the package. Customize the wordmark in `src/ReviewScreen.tsx` and the illustrations in `src/Artwork.tsx`. Import buttons and fields from `src/Controls.tsx`, edit translations in `src/messages.ts` and replace the review rules in `src/review.ts`. Run `pnpm exec expo prebuild` in your copy to generate Xcode and Android projects. Generated directories are ignored. Keep native customizations in app config or config plugins. Configure signing and distribution in your own project.
 
+## Choose an environment
+
+Set `APP_VARIANT` in `.env.local` or in the shell before starting Expo. With no value configured, the default is `development`. A blank or unrecognized value stops configuration. Each variant derives its identifiers from `app.json`.
+
+| APP_VARIANT | App name | iOS bundle ID and Android package | URL scheme |
+| --- | --- | --- | --- |
+| development | Waypoint Dev | com.example.waypointreview.dev | waypoint-review-dev |
+| qa | Waypoint QA | com.example.waypointreview.qa | waypoint-review-qa |
+| production | Waypoint | com.example.waypointreview | waypoint-review |
+
+```sh
+APP_VARIANT=qa pnpm exec expo config --type public
+APP_VARIANT=qa pnpm start
+```
+
+Restart Metro when changing variants. Use the same setting for prebuild, native builds and JS export. Regenerate native projects in a fresh copy when changing IDs. Expo Go runs inside its own app ID. To check side-by-side installation and custom schemes, install separate native builds. Public config can include a QA capture key, so keep its output private.
+
 ## Native acceptance
 
 Use Maestro CLI 2.14 on dedicated simulators with the software keyboard enabled. Stop any previous Metro process for this app before using the explicit device workflow below. Prefer IPv4 when localhost binds only to IPv6.
@@ -49,7 +66,7 @@ Run `node --test src/review.test.ts` for the state rules. This repository regist
 
 ## Verify native events in PostHog QA
 
-Sharing is off by default. The session control only appears in development with valid configuration. Copy `.env.example` to `.env.local`, set `EXPO_PUBLIC_ANALYTICS_ENV=qa`, set `EXPO_PUBLIC_POSTHOG_REGION` to `us` or `eu`, and use an isolated QA project's public ingestion token for `EXPO_PUBLIC_POSTHOG_QA_KEY`. Restart Metro. Check the project and region in PostHog first. Public variables are included in the client and the phc_ prefix cannot distinguish projects. Never supply personal credentials.
+Sharing is off by default. The session control only appears in a debug session of the QA variant. Copy `.env.example` to `.env.local`, set both `APP_VARIANT=qa` and `EXPO_PUBLIC_ANALYTICS_ENV=qa`, set `EXPO_PUBLIC_POSTHOG_REGION` to `us` or `eu`, and use an isolated QA project's public ingestion token for `EXPO_PUBLIC_POSTHOG_QA_KEY`. Restart Metro. Check the project and region in PostHog first. Public variables are included in the client and the phc_ prefix cannot distinguish projects. Never supply personal credentials.
 
 Run the device command above with `.maestro/qa.yaml` on a fresh Chinese queue. Only use dedicated simulators. The flow approves and undoes before opting in, triggers a handled sample error, approves, backgrounds and resumes, returns and undoes, then opts out and approves again. Android opens Settings and immediately goes back to resume the review task.
 
