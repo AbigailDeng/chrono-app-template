@@ -55,6 +55,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 2. 在 PostHog 活动页按时间、`environment=qa` 和 `platform=ios` 或 `android` 过滤。每个平台预期各一条 `native_review_approved`、`native_review_returned`、`native_review_undone` 和 `$exception`。在错误追踪核对固定的 `Demo preview failed`。本地“已捕获”只表示异常已处理。正式崩溃采集和符号化需另行配置。
 3. 在趋势分析中选择 `native_performance`，按 `metric_name` 单独筛选，按平台分组，查看样本数及 `metric_value` 的 p75（毫秒）。每次完整流程通常有五条样本。不要混合不同指标或用开发模拟器结果设定生产阈值。
 
+另测 Fast Refresh。重新加载中文队列，在设置中同意分享并触发测试异常。保持弹窗打开，在测试副本的 `App.tsx` 设置说明“审核结果只保留”前加上“界面刷新后，”并保存，触发热刷新。用上述设备命令运行 `.maestro/qa-refresh.yaml`。检查分享已关闭，通过审核只在本地生效。核对接收记录，只有再次明确同意后才有新会话的测试异常。最后恢复说明文字。
+
 | metric_name | 起点到终点 | 正常样本数 |
 | --- | --- | --- |
 | js_to_first_layout_ms | JS 监控模块加载到应用根视图首次布局，获同意后仅补报一次 | 1 |

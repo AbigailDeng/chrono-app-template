@@ -53,6 +53,8 @@ Sharing is off by default. The session control only appears in development with 
 
 Run the device command above with `.maestro/qa.yaml` on a fresh Chinese queue. Only use dedicated simulators. The flow approves and undoes before opting in, triggers a handled sample error, approves, backgrounds and resumes, returns and undoes, then opts out and approves again. Android opens Settings and immediately goes back to resume the review task.
 
+To test Fast Refresh, open Settings on a fresh Chinese queue, opt in and trigger the sample error. In your test copy of `App.tsx`, prefix the Chinese settings note with `界面刷新后，` and save with Fast Refresh enabled. Leave the dialog open and run the same device command with `.maestro/qa-refresh.yaml`. Sharing should be off and approval should stay local. Check the receiver for a sample error under a fresh session ID only after the new opt-in. Restore the note.
+
 In PostHog activity, filter by time, `environment=qa` and `platform` (ios or android). Expect one each of `native_review_approved`, `native_review_returned`, `native_review_undone` and `$exception` per platform. Check Error Tracking for `Demo preview failed`. The local message confirms only that the app caught the sample error. Production crash reporting and symbolication need separate setup.
 
 In Trends, filter `native_performance` by each `metric_name`, break down by platform and inspect sample counts and p75 of `metric_value` in ms. A typical run includes five samples.
