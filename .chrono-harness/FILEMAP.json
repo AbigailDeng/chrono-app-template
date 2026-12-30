@@ -188,6 +188,8 @@
     {"path": "infra/chrono-cd/tests/release.rs", "owner": "deploy-spec-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
     {"path": "infra/chrono-cd/tests/scope.rs", "owner": "deploy-spec-tests", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
     {"path": "locales.json", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:web"}, {"kind": "runtime-input", "to": "project:api"}, {"kind": "test-execution", "to": "test:web-tests"}, {"kind": "test-execution", "to": "test:api-tests"}]},
+    {"path": "mobile/app.config.ts", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
+    {"path": "mobile/src/environment.test.ts", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/.gitignore", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/.maestro/review.yaml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/.npmrc", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
