@@ -73,6 +73,7 @@ struct Application {
     identity: identity::Verifier,
     browser: Option<auth::Browser>,
     org_base: url::Url,
+    management: tokio::sync::OnceCell<nyxid_api::Client>,
     organization_id: Option<String>,
     actions: &'static [&'static permissions::Action],
     policy_cache: permissions::PolicyCache,
@@ -81,14 +82,14 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary ccc57d01cfc56937409d27679e9587db449b244cc00193745083838624cdb744 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
+    // verus-boundary 8e615868d5c12fd117a91adfd9cb6e41709e7746854db2d927c84c1722947039 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores and actors.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
         // The account links and bundled widget use the hosted NyxID console.
         config.agent_service = runtime_policy::public_service(
             env.get("NYXID_JWT_ISSUER")
-                .map(|issuer| issuer == "https://nyx-api.chrono-ai.fun"),
+                .map(|issuer| auth_policy::public_issuer(issuer)),
             agent_service.as_ref(),
         )
         .cloned();
@@ -100,6 +101,7 @@ impl Application {
             reqwest::Certificate::from_pem(&std::fs::read("/trust/ca.crt")?)?,
         );
         let http = http
+            .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()?;
@@ -133,6 +135,7 @@ impl Application {
             http,
             browser,
             org_base,
+            management: Default::default(),
             organization_id,
             actions: permissions::ACTIONS,
             policy_cache: Default::default(),

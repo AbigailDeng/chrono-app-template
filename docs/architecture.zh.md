@@ -12,9 +12,9 @@
 
 ### 登录时怎样取得验签公钥
 
-[浏览器登录](../api/src/auth.rs#L355-L365)和 [NyxID 代理请求](../api/src/identity.rs#L296-L315)各自维护公钥缓存，都调用 [`Keys::claims`](../api/src/identity.rs#L140-L192) 验签。`key_set` 把[刷新条件](../api/src/auth_policy.rs#L131-L152)交给 `OnDemandRefresh`。每个缓存同时只发起一次回源。刷新进行时，其他请求仍能用有效密钥。
+[浏览器登录](../api/src/auth.rs)和 [NyxID 代理请求](../api/src/identity.rs)各自使用一个共享的 `nyxid-client` 客户端和公钥缓存。每个缓存同时只发起一次刷新。发起请求的调用者离开时，其他调用者仍可等待刷新结果，也可以继续使用有效的缓存密钥。
 
-陌生的密钥编号会在缓存满 5 秒时触发刷新。已知密钥的缓存满 300 秒也要刷新。如果公钥服务不可用，代理请求会收到 503，[登录回调](../api/src/auth.rs#L425-L448)会重定向到登录失败页。两条路径都拒绝过期公钥。[边界测试](../api/src/identity.rs#L415-L470)验证第 299.999 秒还能读取，过 1 毫秒就必须刷新，失败或取消后需等 5 秒才能重试。
+缓存满 5 秒后，陌生的密钥编号可触发刷新。已知密钥最多使用 300 秒，登录前会提前刷新。刷新失败后等待一秒再试。[公钥测试](../api/tests/keys.rs)核对并发读取、轮换、过期和重试。没有可用公钥时，代理请求返回 503，[登录回调](../api/src/auth.rs)重定向到登录失败页。
 
 这个页面的在线人数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护同一个副本内的连接数。本站没有启动演示看板或发货程序。
 

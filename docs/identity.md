@@ -23,6 +23,8 @@ After signing in to the site, select **Use services with Nyx Assistant** and rev
 
 The API exchanges the authorization code using PKCE S256, checks state and nonce, and verifies the ID token signature, issuer, audience and expiry. It takes the subject and optional display name from the verified claims, sets an encrypted HttpOnly session cookie and serves the profile through `GET /api/auth/nyxid/session`. The session lasts at most one hour and expires earlier if the ID token does.
 
+`nyxid-client` handles sign-in, signatures and live identity checks. `nyxid-api` reads accounts, organizations and service connections. The [API manifest](../api/Cargo.toml) pins both libraries. To upgrade, move both `rev` values to the same published commit, update and review the [lockfile](../api/Cargo.lock), then run the API tests. [Upgrade commands and sign-in compatibility](../api/oauth.md#rust-library-integration)
+
 The API keeps an encrypted OAuth access grant in MongoDB for organization lookups. It expires when the browser session or access token expires, whichever comes first. **Sign out** deletes the grant and clears this site's session. If grant deletion fails, sign-out returns 503 and can be retried after recovery. Rotating the cookie key invalidates existing browser sessions. [Browser OAuth setup and grant lifetime](../api/oauth.md)
 
 ### Check discussion access
@@ -80,12 +82,18 @@ Browser -> NyxID login -> browser session -----------------------+
 Agent -> NyxID checks Key, service and applicable operation      |
            |                                                     |
            +-> signed subject, service and RBAC claims ----------+-> App
-           +-> delegation or supported forwarded access token ---+    |
+           +-> delegation, forwarded token or Agent Key ---------+    |
                                                                       v
                   current org role -> action policy -> resource checks
                                          |
                         for Agent: one complete claim path must match
 ```
+
+The API verifies the proxy assertion with `identity` and claims it in the shared store with `once`. The assertion and the accompanying credential can name the same NyxID differently. When the configured issuer is `https://auth.nyxid.ai` or `https://nyx-api.chrono-ai.fun`, the API accepts both as issuers and access-token audiences. Other issuers must match exactly. The assertion must still name the configured service audience.
+
+The service delegation header takes precedence and goes through `delegation`. With `forward_access_token` enabled, NyxID can forward the caller’s original bearer. Creating a private thread or reading the public list needs no bearer check. For organization reads, the API checks an Agent Key with `get_me` and `view=identity`, requires an active key for the signed subject and uses that key for the read. The key stays in memory for this request only and never enters logs or storage.
+
+For a signed bearer, `forwarded_token` binds the token to the verified subject and `profile` checks the live UserInfo subject. First-party sessions without a client ID, other apps’ access tokens and matching service accounts are supported. An unsupported bearer gives `organization_sign_in_required` when the read needs it. Direct service accounts go through `access_token`, the registered action’s scope check and a live profile check.
 
 The site checks the current role for the target organization. NyxID's organization authorization lookup reports direct ownership of the same organization as `admin`. An organization Key used on another organization's service must qualify for that target organization. A connection that injects a delegation token refuses Keys carrying operation scopes at the gateway. An app-side role setting can only apply to requests the gateway delivers. The normal signed assertion carries the subject and service. Its `jti` identifies this assertion. The site uses these inputs to decide each request. [NyxID delegation limits](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [Organization authorization](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
 
@@ -158,7 +166,7 @@ printf 'Authorization: Bearer %s\n' "$access_token" |
     --header @- --json @request.json "$ACTION_URL"
 ```
 
-NyxID issues the short-lived access token. The worker sends this Bearer token directly to the application. The site verifies the token and requires its issuer and audience to match the trusted OIDC issuer, checks the service account’s live identity and compares its `sub` with the current grant for that action. If the rule requires roles or permissions, include the NyxID `roles` scope so UserInfo can return their current values. A General Service Account has an empty group list. Remove its ID from the action, save, and repeat the request with the same still-valid token. The site refuses the next call with HTTP 403. [NyxID client credentials](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
+NyxID issues the short-lived access token. The worker sends this Bearer token directly to the application. The site verifies the signature, issuer and audience against the trusted OIDC provider. It checks the service account’s live identity and compares its `sub` with the current grant for that action. If the rule requires roles or permissions, include the NyxID `roles` scope so UserInfo can return their current values. A General Service Account has an empty group list. Remove its ID from the action, save, and repeat the request with the same still-valid token. The site refuses the next call with HTTP 403. [NyxID client credentials](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
 
 #### Manage one grant through the organization connection
 
@@ -255,6 +263,8 @@ For private reads and all Assistant discussion writes, the tools require a verif
 <summary>Proxy assertions and deployment credentials</summary>
 
 NyxID injects a fresh `X-NyxID-Identity-Token` on each proxy call. The API checks the RS256 signature, issuer, audience, service ID and lifetime, which is capped at 60 seconds. ReplayGuard claims the one-use token ID in the shared claim store before the API accepts it. [NyxID identity signer](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/identity_service.rs) · [ReplayGuard persistence and recovery](architecture.md)
+
+The API configures the shared `nyxid-client` key cache for 300 seconds. A key read has eight seconds in total, including the response body. If no headers arrive within four seconds, the API retries the GET once within that budget.
 
 A person or organization owns the chrono-cd application. GitHub Actions uses a separate expiring Agent Key, stored as `CHRONO_CD_API_KEY` in the GitHub `production` environment. Its scope lets Actions read one app and its status and update its images. Refresh the scope from the live spec after first creation and after spec changes. To rotate, replace the secret with a new scoped key, verify a deployment and revoke the old key. The OAuth client ID, Assistant Agent Key ID, service connection ID and deployment owner ID each identify a different object. [Deploy your app](../infra/chrono-cd/README.md) · [Scope and rotate the deployment key](../infra/chrono-cd/credentials.md)
 

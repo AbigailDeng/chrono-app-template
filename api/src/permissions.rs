@@ -73,15 +73,10 @@ enum Claim {
     Permissions,
 }
 
-impl Claim {
-    // verus-boundary 8c9dc99653747467d6339f94d6d87987321a52532069c582c3fe8d025a656bfc Maps the deserialized claim kind to its roles, groups or permissions JSON property name.
-    fn field(self) -> &'static str {
-        match self {
-            Self::Roles => "roles",
-            Self::Groups => "groups",
-            Self::Permissions => "permissions",
-        }
-    }
+pub(crate) struct Claims {
+    pub roles: Vec<String>,
+    pub groups: Vec<String>,
+    pub permissions: Vec<String>,
 }
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, ToSchema)]
@@ -177,18 +172,16 @@ impl ProxyCondition {
         }
     }
 
-    // verus-boundary bdf0ce3f91585394045250fa08561ce077946d66c8977f22c5caacd6b7bfadc8 Reads signed JSON arrays by claim name and supplies value equality observations to evaluate_claims, signed_claim_matches and claim_path.
-    fn matches(&self, claims: &Value) -> bool {
+    // verus-boundary a08dc9f7b6e7f6437e4770abbb148a5363beae7fe22b61c1ec116085c95cf69c Selects the typed claim lists and supplies string equality to evaluate_claims and claim_path.
+    fn matches(&self, claims: &Claims) -> bool {
         let matches_field = |claim: Claim, alternatives: &[String]| {
-            claims[claim.field()].as_array().is_some_and(|values| {
-                decision::signed_claim_matches(
-                    decision::evaluate_claims(values, true, Value::is_string),
-                    decision::evaluate_claims(values, false, |value| {
-                        decision::evaluate_claims(alternatives, false, |required| {
-                            value.as_str() == Some(required.as_str())
-                        })
-                    }),
-                )
+            let values = match claim {
+                Claim::Roles => &claims.roles,
+                Claim::Groups => &claims.groups,
+                Claim::Permissions => &claims.permissions,
+            };
+            decision::evaluate_claims(values, false, |value| {
+                decision::evaluate_claims(alternatives, false, |required| value == required)
             })
         };
         match self {
@@ -424,13 +417,13 @@ pub(crate) fn service_account_id(subject: &str) -> bool {
 #[derive(Default)]
 pub struct PolicyCache(Mutex<Option<(Policy, Enforcer)>>);
 
-// verus-boundary 4f25636202175ab013a205fbc4a82358083cf8e97b8dda0ce28fbd9622151d7b Reads the stored action condition and Casbin grant. Verified proxy_condition selects the condition by Principal kind; supplied signed JSON is matched before permitted combines the observation with the grant.
+// verus-boundary 0a9151a9e37a3385bbabc1d0357db7758895034a9805330a2702b488ce57ea1c Reads the organization policy and Casbin grant, applies proxy_condition to the typed claims and combines the result with permitted.
 pub async fn allowed(
     a: &App,
     organization: &str,
     principal: Principal<'_>,
     action: &Action,
-    verified_claims: Option<&Value>,
+    verified_claims: Option<&Claims>,
 ) -> Result<bool> {
     let valid = match principal {
         Principal::OrganizationRole(role) | Principal::AgentRole(role) => ROLES.contains(&role),
@@ -562,7 +555,7 @@ pub(super) async fn read_service_account_grant(
         (status=403, description="Requires a current organization administrator and verified ownership to grant access"),
         (status=404, description="Grant management or action is unavailable"),
         (status=409, description="Policy revision changed")))]
-// verus-boundary 1e54f8b4e3af9be0c1becf9db57ee08eefe0b690c056aa35ba5029653abc616e Loads the issuing administrator and matching candidate row, applies grant_update and update_grant_membership, and performs the revision-bound MongoDB save.
+// verus-boundary c8e5bee4768f40fed8b6901fb15b50a452662a2e61b59602d331cf19e5148b02 Loads the issuing administrator and matching candidate row, applies grant_update and update_grant_membership, and performs the revision-bound MongoDB save.
 pub(super) async fn update_service_account_grant(
     State(a): State<App>,
     h: HeaderMap,
@@ -576,7 +569,7 @@ pub(super) async fn update_service_account_grant(
     let candidate = policy
         .verified_accounts(action)
         .and_then(|accounts| accounts.get(&subject))
-        .is_some_and(|registered_issuer| registered_issuer == issuer);
+        .is_some_and(|registered_issuer| auth_policy::same_issuer(registered_issuer, issuer));
     let accounts = policy.service_account_subjects(action);
     let current_position = accounts.iter().position(|account| account == &subject);
     use decision::GrantUpdate;
@@ -660,19 +653,12 @@ fn valid_value(value: &str) -> bool {
     )
 }
 
-// verus-boundary 4a2ace47dd3909d5fa0a4f86ed86c25e94cb1f63911a2f9aaa2669d5f2101066 Decodes the identity provider's JSON claim values, filters with valid_claim_value and encodes sorted unique values for the editor.
-fn selectable(data: &Value, field: &str) -> Result<Vec<String>> {
-    let unavailable = ApiError(StatusCode::SERVICE_UNAVAILABLE, "claim_options_unavailable");
-    let mut values = Vec::new();
-    for item in data[field].as_array().ok_or(unavailable)? {
-        let value = item.as_str().ok_or(unavailable)?;
-        if valid_value(value) {
-            values.push(value.to_owned());
-        }
-    }
+// verus-boundary adce62929f0ea9eb23799ea62722cfa62a0c7fdfb5f00877e9058486360ff83d Filters the typed NyxID values using valid_claim_value and sorts and deduplicates the editor options.
+fn selectable(mut values: Vec<String>) -> Vec<String> {
+    values.retain(|v| valid_value(v));
     values.sort_unstable();
     values.dedup();
-    Ok(values)
+    values
 }
 
 /// Read the current administrator's own NyxID claim values on demand.
@@ -681,16 +667,16 @@ fn selectable(data: &Value, field: &str) -> Result<Vec<String>> {
     responses((status=200, description="Available signed-claim values for this administrator", body=ClaimOptions),
         (status=401, description="Sign in again"), (status=403, description="A current organization administrator is required"),
         (status=404, description="Unconfigured deployment"), (status=503, description="NyxID claim options unavailable")))]
-// verus-boundary cf010c9454ef58c7faba886581efe80cd5183528064764a8cc7508c25c355003 Loads a current administrator's NyxID introspection response and serializes selectable role, group and permission fields.
+// verus-boundary 171ee1b96513bff3633e4020cad75a902dca777a6898ac58cccf164be0de6105 Loads a current administrator's NyxID introspection response and serializes selectable role, group and permission fields.
 pub(super) async fn options(State(a): State<App>, h: HeaderMap) -> Result<Json<ClaimOptions>> {
     let (org, actor) = administrator(&a, &h, &Method::GET).await?;
     let data = actor.introspect_browser_identity(&a).await?;
     let options = ClaimOptions {
         organization_id: org.to_owned(),
         subject: actor.user.subject,
-        roles: selectable(&data, "roles")?,
-        groups: selectable(&data, "groups")?,
-        permissions: selectable(&data, "permissions")?,
+        roles: selectable(data.roles),
+        groups: selectable(data.groups),
+        permissions: selectable(data.permissions),
     };
     Ok(Json(options))
 }

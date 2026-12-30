@@ -23,6 +23,8 @@
 
 API 用 PKCE S256 交换授权码，核对 state 和 nonce，验证 ID token 的签名、签发方、受众及有效期。API 从已核验的声明读取主体和可选的显示名称，设置加密的 HttpOnly 会话 Cookie，并通过 `GET /api/auth/nyxid/session` 提供个人资料。会话最长一小时，ID token 提前到期时，会话随之到期。
 
+`nyxid-client` 处理登录、验签和实时身份核对。`nyxid-api` 查询账户、组织和服务连接。[API 清单](../api/Cargo.toml) 固定两个库的版本。升级时将两个 `rev` 改为同一已发布提交，更新并核对 [锁文件](../api/Cargo.lock)，再运行 API 测试。[升级步骤与登录兼容性](../api/oauth.zh.md#rust-库接入)
+
 API 在 MongoDB 中加密保存用于查询组织信息的 OAuth 授权。浏览器会话和访问令牌中任一项到期，授权即到期。「退出登录」会删除授权并清除本站会话。如果删除授权失败，退出操作返回 503，服务恢复后可以重试。轮换 Cookie 密钥会使现有浏览器会话失效。[OAuth 配置与授权有效期](../api/oauth.zh.md)
 
 ### 核对讨论区访问权限
@@ -82,14 +84,20 @@ Browser -> NyxID login -> browser session -----------------------+
 Agent -> NyxID checks Key, service and applicable operation      |
            |                                                     |
            +-> signed subject, service and RBAC claims ----------+-> App
-           +-> delegation or supported forwarded access token ---+    |
+           +-> delegation, forwarded token or Agent Key ---------+    |
                                                                       v
                   current org role -> action policy -> resource checks
                                          |
                         for Agent: one complete claim path must match
 ```
 
-网页登录后使用本站会话。Agent 先经过 NyxID 的服务授权。需要实时角色的操作使用委托令牌或支持的转发访问令牌。组织主体查询自身组织时，NyxID 在组织授权接口返回 `admin`；请求其他组织的资源则查询其在目标组织的资格。启用委托令牌注入的连接会在网关拒绝带操作范围限制的 Key。只有到达本站的请求才会执行后台规则。普通签名断言标识主体和服务，其中的 `jti` 标识本次断言。[NyxID 委托限制](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [组织授权](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
+API 用 `identity` 验证代理断言，再用 `once` 在共享存储中登记。同一次请求中的断言和随附令牌可能使用同一 NyxID 的不同名称。若配置的签发方是 `https://auth.nyxid.ai` 或 `https://nyx-api.chrono-ai.fun`，API 接受这两个名称作为签发方和访问令牌的受众。其他签发方必须精确匹配。断言的受众仍须与配置的服务受众一致。
+
+API 优先用 `delegation` 核验服务委托请求头。连接启用 `forward_access_token` 后，NyxID 可以原样转发调用方的 Bearer 凭据。创建私人话题或读取公开列表时，无需核验该凭据。查询组织信息时，API 用 `get_me` 和 `view=identity` 核验 Agent Key，确认其状态为 `active` 且主体与签名断言一致，再用该 Key 查询组织。Key 仅在本次请求期间保留在内存中，不写入日志或存储。
+
+对于签名访问令牌，API 用 `forwarded_token` 核对令牌与断言的主体，再用 `profile` 核对 UserInfo 返回的当前主体。没有客户端编号的第一方会话、其他应用的访问令牌和同一主体的服务账号均可使用。只有查询需要转发的凭据且类型不受支持时，才会返回 `organization_sign_in_required`。直接调用的服务账号仍需通过 `access_token`、动作范围和实时资料检查。
+
+网页登录后使用本站会话。Agent 先经过 NyxID 的服务授权。需要实时角色的操作使用委托令牌、转发的访问令牌或 Agent Key。组织主体查询自身组织时，NyxID 在组织授权接口返回 `admin`；请求其他组织的资源则查询其在目标组织的资格。启用委托令牌注入的连接会在网关拒绝带操作范围限制的 Key。只有到达本站的请求才会执行后台规则。普通签名断言标识主体和服务，其中的 `jti` 标识本次断言。[NyxID 委托限制](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [组织授权](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
 
 **组织自动化用例图**
 
@@ -162,7 +170,7 @@ printf 'Authorization: Bearer %s\n' "$access_token" |
     --header @- --json @request.json "$ACTION_URL"
 ```
 
-NyxID 签发短期访问令牌，任务携带 Bearer 令牌直接请求应用。本站验证令牌，并要求签发方和受众与部署信任的 OIDC 签发方一致，核对服务账号的当前身份，并按该动作的最新授权名单检查 `sub`。若规则要求角色或权限，换票时还需申请 NyxID 的 `roles` scope，UserInfo 才会返回当前值。General 服务账号的组列表为空。从动作中移除账号 ID 并保存，用同一枚仍有效的令牌再次请求，本站会返回 HTTP 403。[NyxID 客户端凭据](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
+NyxID 签发短期访问令牌，任务携带 Bearer 令牌直接请求应用。本站验证令牌，并按部署信任的 OIDC 签发方名称核对签发方和受众，核对服务账号的当前身份，并按该动作的最新授权名单检查 `sub`。若规则要求角色或权限，换票时还需申请 NyxID 的 `roles` scope，UserInfo 才会返回当前值。General 服务账号的组列表为空。从动作中移除账号 ID 并保存，用同一枚仍有效的令牌再次请求，本站会返回 HTTP 403。[NyxID 客户端凭据](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
 
 #### 通过组织连接管理一项授权
 
@@ -259,6 +267,8 @@ NyxID 汇总直接角色和组继承角色授予的权限。如果某组已经�
 <summary>代理断言与部署凭据</summary>
 
 NyxID 为每次代理调用注入新的 `X-NyxID-Identity-Token`。API 核验 RS256 签名、签发方、受众、服务 ID 及有效期。断言最长有效 60 秒，API 接受断言前，ReplayGuard 先在各副本共用的存储中登记一次性令牌 ID。[NyxID 签发实现](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/identity_service.rs) · [ReplayGuard 持久化与恢复](architecture.zh.md)
+
+API 将 `nyxid-client` 的共享公钥缓存有效期设为 300 秒。读取公钥总共限时八秒，包括读取响应体。若四秒内未收到响应头，API 会在八秒总时限内重试一次 GET。
 
 chrono-cd 应用归个人或组织所有。GitHub Actions 使用另一把有有效期的 Agent Key，将它作为 `CHRONO_CD_API_KEY` 保存在 GitHub 的 `production` 环境中。其权限限于读取指定应用及其状态、更新该应用镜像。首次创建应用后及部署规格变更后，按实际运行的规格刷新权限。轮换时先用新的受限 Key 替换密钥，验证部署后再撤销旧 Key。OAuth 客户端 ID、助手 Agent Key ID、服务连接 ID 和部署所有者 ID 分别标识不同对象。[部署自己的应用](../infra/chrono-cd/README.zh.md) · [限制权限与轮换部署凭据](../infra/chrono-cd/credentials.zh.md)
 

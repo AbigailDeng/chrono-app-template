@@ -7,29 +7,9 @@ pub struct SetupForm {
     lang: String,
 }
 
-#[derive(Deserialize)]
-struct Inventory {
-    keys: Vec<Connection>,
-}
-
-#[derive(Deserialize)]
-struct Connection {
-    id: String,
-    catalog_service_id: Option<String>,
-    catalog_service_slug: Option<String>,
-    is_active: bool,
-    credential_source: Source,
-}
-
-#[derive(Deserialize)]
-struct Source {
-    #[serde(rename = "type")]
-    kind: String,
-}
-
 const UNAVAILABLE: ApiError = ApiError(StatusCode::SERVICE_UNAVAILABLE, "service_unavailable");
 
-// verus-boundary 9a95447c95811b7c8c1be95dcf2ef3d7ebc978193728f5dcadaa004209ba4841 Passes the configured service/slug and hosted browser to setup_binding, checks the HTTP Origin and applies setup_subject to the sealed session before retrieving a token and redirecting.
+// verus-boundary b119b567d1be82ac3eb0e4651ed9076af4cc524c052e669e50dfc9f3aa9cfd8b Passes the configured service/slug and hosted browser to setup_binding, checks the HTTP Origin and applies setup_subject to the sealed session before retrieving a token and redirecting.
 pub async fn start(
     State(app): State<App>,
     headers: HeaderMap,
@@ -61,7 +41,7 @@ pub async fn start(
     };
     let result = async {
         let token = actor.verified_token(&app).await?;
-        destination(&app, &token, service, slug, &browser.origin).await
+        destination(&app, token.expose(), service, slug, &browser.origin).await
     }
     .await;
     Ok(match result {
@@ -71,35 +51,35 @@ pub async fn start(
     })
 }
 
-// verus-boundary 15806b175b00500ffee97512c57768ad6ba6dd52ec75f1052b1835aab02aa35a Executes the provider HTTP request and uses org_reply to decode JSON or return the corresponding sign-in/service error.
-async fn provider_json<T: serde::de::DeserializeOwned>(
-    request: reqwest::RequestBuilder,
-) -> Result<T> {
-    let response = request.send().await.map_err(|_| UNAVAILABLE)?;
-    match policy::org_reply(response.status().as_u16(), false) {
-        policy::OrgReply::Read => response.json().await.map_err(|_| UNAVAILABLE),
-        policy::OrgReply::SignIn => Err(LOGIN),
-        policy::OrgReply::NoMembership | policy::OrgReply::Unavailable => Err(UNAVAILABLE),
-    }
-}
-
-// verus-boundary 63e1453fa4ed6ddfa79b52ada46a8b6dccfd4c2340e788166cd4c36872c96d2a Interprets the live key inventory with inventory_key and connection, verifies catalog_destination and hosted_link, and builds the user-facing setup redirect.
-async fn destination(
+// verus-boundary 54d5f8cd7c5a6cab3eba056d169f6e94afea28e80c40ad07223eb33db85a72ee Uses caller-specific typed management requests, applies full_inventory, personal_key, inventory_key and connection, and validates catalog_destination and hosted_link before redirecting.
+pub(super) async fn destination(
     app: &App,
     token: &str,
     service: &catalog::AgentService,
     slug: &str,
     origin: &str,
 ) -> Result<Url> {
-    let api = |path: &str| app.org_base.join(path).map_err(|_| UNAVAILABLE);
-    let inventory: Inventory =
-        provider_json(app.http.get(api("/api/v1/keys")?).bearer_auth(token)).await?;
+    let client = management(app, token).await?;
+    let inventory = answer(client.provision_and_list_keys(&Default::default()).await)?;
+    let inventory = policy::full_inventory(match inventory {
+        nyxid_api::KeyListReadResponse::KeyListResponse(list) => {
+            policy::InventoryAnswer::Full(list)
+        }
+        _ => policy::InventoryAnswer::MetadataOnly,
+    })
+    .ok_or(UNAVAILABLE)?;
     let mut personal = Vec::new();
     for key in inventory.keys {
+        let personal_source = policy::personal_key(match key.credential_source {
+            nyxid_api::CredentialSourceResponse::Personal {} => policy::KeyOwner::Person,
+            nyxid_api::CredentialSourceResponse::Org { .. } => policy::KeyOwner::Organization,
+            nyxid_api::CredentialSourceResponse::Unknown(_) => policy::KeyOwner::Unknown,
+        })
+        .ok_or(UNAVAILABLE)?;
         match policy::inventory_key(
             key.catalog_service_id.as_deref() == Some(&service.id),
             key.catalog_service_slug.as_deref().map(|s| s == slug),
-            key.credential_source.kind == "personal",
+            personal_source,
         ) {
             policy::Inventory::Conflict => return Err(UNAVAILABLE),
             policy::Inventory::Personal => personal.push(key),
@@ -130,36 +110,23 @@ async fn destination(
         }
     }
 
-    // The create-link API accepts a slug. Check its destination before starting the human handoff.
-    #[derive(Deserialize)]
-    struct Entry {
-        base_url: Url,
-        slug: String,
-    }
-    let entry: Entry = provider_json(
-        app.http
-            .get(api(&format!("/api/v1/catalog/{slug}"))?)
-            .bearer_auth(token),
-    )
-    .await?;
+    let entry = answer(client.get_catalog_entry(slug).await)?;
+    let base_url = Url::parse(&entry.base_url).map_err(|_| UNAVAILABLE)?;
     if !policy::catalog_destination(
         entry.slug == slug,
-        entry.base_url.as_str().trim_end_matches('/') == origin,
+        base_url.as_str().trim_end_matches('/') == origin,
     ) {
         return Err(UNAVAILABLE);
     }
-    #[derive(Deserialize)]
-    struct HostedLink {
-        connect_url: String,
-    }
-    let link: HostedLink = provider_json(
-        app.http
-            .post(api("/api/v1/connect-links")?)
-            .bearer_auth(token)
-            .json(&json!({"service_slug":slug})),
-    )
-    .await?;
-    let url = endpoint(&link.connect_url, false).map_err(|_| UNAVAILABLE)?;
+    let link = answer(
+        client
+            .create_catalog_link(&nyxid_api::CreateConnectLinkRequest {
+                service_slug: slug.to_owned(),
+                ..Default::default()
+            })
+            .await,
+    )?;
+    let url = endpoint(link.connect_url.expose(), false).map_err(|_| UNAVAILABLE)?;
     let secret = url
         .path()
         .strip_prefix("/connect/nyx_clk_")
