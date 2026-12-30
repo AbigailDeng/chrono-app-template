@@ -19,35 +19,11 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
-### 查看移动网页性能
-
-在“页面性能”查看五项读数。先编辑标题并点按按钮，再将页面切到后台并返回。首屏速度看 LCP，点击到页面响应看 INP，内容是否跳动看 CLS。FCP 和 TTFB 分别帮助定位首次显示内容和服务器开始响应的耗时。浏览器缺少相应能力时显示“不支持”，没有采到值时显示“等待采样”。两者都不记为零。页面显示四舍五入后的数值，以原始值评级。
-
-同意分享会发送当前已有的性能读数、此后首次出现的指标及切到后台时的变化。每个指标用独立的递增版本，重复切后台不会重发相同版本。后台请求可能因系统终止而丢失。撤回会中止在途请求，从前进后退缓存恢复后需再次授权。每次授权生成新编号。仅在本地推断系统类别，iPad 桌面模式可能误判。请求体不含设备型号、浏览器标识原文、资源地址、元素路径或输入内容。
-
-在 PostHog 测试项目的事件列表查找自定义事件 `demo_web_vital`。核对 `metric_name`、`metric_value`、`metric_rating`、`revision` 和 `platform`。先查 iOS 和 Android，各自记录样本数；`other` 包括桌面和未识别系统。用 SQL 洞察按授权会话和指标选取最新版本，避免一次操作多次计权。
-
-```sql
-SELECT os_family, metric, count() AS samples, quantile(0.75)(latest_value) AS p75
-FROM (
-    SELECT distinct_id, properties.platform AS os_family, properties.metric_name AS metric,
-           argMax(toFloat(properties.metric_value), toInt(properties.revision)) AS latest_value
-    FROM events
-    WHERE event = 'demo_web_vital' AND properties.environment = 'qa'
-      AND timestamp >= now() - INTERVAL 7 DAY
-    GROUP BY distinct_id, os_family, metric
-)
-GROUP BY os_family, metric
-ORDER BY os_family, metric
-```
-
-建议把查询保存到独立的 QA 看板。第 75 百分位代表四分之三的样本不超过该数值。良好参考值为 LCP ≤ 2500 ms、INP ≤ 200 ms、CLS ≤ 0.1（无单位）、FCP ≤ 1800 ms、TTFB ≤ 800 ms。缺失项单独标记。按系统记录回归版本、网络和样本量，模拟器、本地开发服务器和真实用户数据分开分析。自动化默认不授权。参考 [Web Vitals](https://web.dev/articles/vitals)、[采集库](https://github.com/GoogleChrome/web-vitals) 与 [PostHog SQL](https://posthog.com/docs/data-warehouse/sql)。
-
 ### 在 iOS Safari 验收
 
-在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执和性能读数。退出时清理临时设备。
+在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执。退出时清理临时设备。
 
-打开命令打印的目录，逐张查看 8 张截图。检查标题是否缺字、输入框是否被键盘挡住、横屏操作是否超出安全区。失败时查阅 xcode.log 和 review.xcresult。上线前在真机用 HTTPS 测试站复查系统手势、底部指示条和后台恢复。记录系统和浏览器版本。详见 [Safari 测试说明](web/mobile-ios.md)。
+打开命令打印的目录，逐张查看 7 张截图。检查标题是否缺字、输入框是否被键盘挡住、横屏操作是否超出安全区。失败时查阅 xcode.log 和 review.xcresult。上线前在真机用 HTTPS 测试站复查系统手势、底部指示条和后台恢复。记录系统和浏览器版本。详见 [Safari 测试说明](web/mobile-ios.md)。
 
 ### 用 EgoLite 验收
 
@@ -90,7 +66,7 @@ mise run app-dev
 
 讨论和权限草稿只保存在当前页面内。切换语言会保留草稿，离开编辑页前会提示确认。如果权限保存失败，请先核对最新版本。重新应用会把修改带入编辑器，核对差异后需要再次保存。账号或组织变更、管理权限失效时会清除原权限草稿。
 
-按需开启通知中心、连接管理、活动记录与访问统计。四项默认关闭，配置、权限与回退见[工作区模块指南](docs/workspace.zh.md)。
+按需开启通知中心、连接管理、活动记录与访问统计。四项默认关闭，配置、权限与回退见[工作区模块指南](docs/workspace.zh.md)。可[在 PostHog 查看网页性能](docs/workspace.zh.md#在-posthog-查看网页性能)，按 iOS 和 Android 比较主应用的表现。[Agent 任务](docs/reports.zh.md)可提供组织讨论统计、独立审批和用量回执。任务默认关闭，初始无授权。
 
 ## 使用讨论区
 
@@ -108,7 +84,7 @@ mise run app-dev
 
 TruReturing Live 提供三种场景风格。**星穹**（`holo`）在螺旋星河中展示青色轨道站；**矩阵**（`matrix`）在雷达网格上绘制绿色二进制雨；**曜白**（`light`）以日光、刻度星盘和磨砂晶体构图。观测台控制台显示本应用的资源与实际配置。[上游视觉参考](https://github.com/the-omega-institute/trureturing-live/tree/d907967f27b7e7feda791f157aa1a583444b23c0#architecture--interactive-views) · [MIT 许可](web/public/trureturing-license.txt)
 
-在**界面工作室**可为任意布局选择上述风格，也可选 **NyxID**（紫色、黑曜石底）、**Metaverse CMA**（青柠色、石墨灰底）或 **ChronoAI**（品牌蓝、黑与白），然后切换桌面与手机预览。浏览器会记住草稿。点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json`，把 `name` 改为应用名并提交。首页按该文件显示给所有访客。线上默认值随下一次 API 镜像发布生效。
+在**界面工作室**可为任意布局选择上述风格，也可选 **NyxID**（紫色、黑曜石底）、**Metaverse CMA**（青柠色、石墨灰底）或 **ChronoAI**（品牌蓝、黑与白），然后填写应用名称，选择模块，切换桌面与手机预览。可以撤销修改或恢复当前部署的默认值。核对公开配置后点击**导出配置**，用下载的文件替换仓库根目录的 `app.config.json` 并提交。首页按该文件显示给所有访客。线上默认值随下一次 API 镜像发布生效。
 
 在**开发者中心 → 组件预览**切换六套配色，试用表单校验与等待状态。预览留在浏览器内，工作室草稿不受影响。在网页构建环境中设置 `VITE_COMPONENT_PREVIEW=false` 可隐藏预览。业务页面可直接复用[共享控件](web/src/ui/Controls.tsx)。按钮、输入框与标签改编自 [Untitled UI React 开源版](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base)，保留 [MIT 许可](web/public/untitled-ui-license.txt)。控件采用 React Aria、模板配色和 Lucide 图标。Tailwind 只在 `web/src/ui` 中扫描 `ui:` 前缀的工具类，未引入全局重置样式。
 
@@ -147,7 +123,7 @@ API 默认启用助手。设置 `NYX_ASSISTANT_ENABLED=false` 可以关闭挂件
 
 | 入口 | 修改内容 |
 | --- | --- |
-| [app.config.json](app.config.json) | 应用名称、默认布局和配色 |
+| [app.config.json](app.config.json) | 应用名称、布局、配色与模块开关 |
 | [web/src/AppPage.tsx](web/src/AppPage.tsx) | 首页内容、资源与操作入口 |
 | [web/src/Studio.tsx](web/src/Studio.tsx) 和 [styles.css](web/src/styles.css) | 外观选择器、通用布局、调色板和响应式样式 |
 | [api/src/main.rs](api/src/main.rs) | HTTP 接口。公开配置和健康探针开箱可用 |

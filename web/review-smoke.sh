@@ -136,13 +136,8 @@ async function run(mobile) {
     const log = document.querySelector(".review-monitor")?.textContent ?? ""
     return ["demo_review_approved", "demo_review_returned", "$exception", "仅本地"].every(e => log.includes(e))
   }), "events")
-  const vitals = await page.evaluate(() => {
-    const rows = [...document.querySelectorAll('.review-vitals dl > div')]
-    return rows.map(row => [row.querySelector('strong')?.textContent, row.querySelector('dd')?.innerText])
-  })
-  console.log('Local Web Vitals', vitals)
-  check(vitals.map(row => row[0]).join(',') === 'LCP,INP,CLS,FCP,TTFB'
-    && vitals.some(row => /^\d+ ms/.test(row[1])), 'vitals')
+  check(await page.evaluate(() => !document.querySelector(".review-vitals")
+    && !/页面性能|Page performance|\b(LCP|INP|CLS|FCP|TTFB)\b/.test(document.body.innerText)), "vitals")
   check(await page.evaluate(() => document.querySelector('progress').value === 1 && document.querySelector('form input')?.value === '穿过风吹过的沙丘'), 'undo')
 }
 try {
@@ -181,7 +176,7 @@ if [ -n "$repo" ] && [ -n "${CODEX_THREAD_ID:-}" ]; then task=${REVIEW_TASK:-$(u
 for key in $(echo "$result" | tr ',' ' '); do
   case $key in
     rotation) defect='转屏后标题或审核状态改变'; expected='转屏后保留标题与已审核数量' ;;
-    vitals) defect='性能面板缺少指标或未产生任何耗时读数'; expected='显示五个指标并获得至少一项浏览器耗时读数' ;;
+    vitals) defect='审核演示意外展示性能指标'; expected='审核演示不显示性能数据' ;;
     events) defect='审核操作或测试异常的本地记录不完整'; expected='可以看到通过、退回和异常三条本地记录' ;;
     contrast) defect='通过审核按钮的文字对比度低于 4.5 比 1'; expected='通过审核按钮的普通文本对比度至少为 4.5 比 1' ;;
     api) defect='演示页请求了业务接口'; expected='演示页不请求 /api/ 路径' ;;

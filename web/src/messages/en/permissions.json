@@ -94,5 +94,6 @@
   "ruleChanged": "The action or its available roles changed. Reopen the editor with the new rules.",
   "noActions": "No business actions are registered for this deployment.",
   "unsaved": "Unsaved changes",
-  "discard": "Discard this permission draft?"
+  "discard": "Discard this permission draft?",
+  "action.agent.discussion-report": "Create and run organization discussion reports, or review as another administrator"
 }

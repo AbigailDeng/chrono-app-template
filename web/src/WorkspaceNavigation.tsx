@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  ArrowUpRight, Bell, BookOpen, BookOpenText, Cable, ChevronRight, CircleUserRound, Command, History, LayoutDashboard, ShieldCheck,
+  ArrowUpRight, Bell, BookOpen, BookOpenText, Cable, ChevronRight, CircleUserRound, ClipboardList, Command, History, LayoutDashboard, ShieldCheck,
   Menu, MessagesSquare, PanelLeftClose, PanelLeftOpen, SlidersHorizontal, X,
 } from 'lucide-react'
 import { Dialog, Modal, ModalOverlay } from 'react-aria-components'
@@ -20,6 +20,7 @@ const sections = [
   { title: 'tools', links: [
     { page: 'notifications', icon: Bell },
     { page: 'activity', icon: History },
+    { page: 'tasks', icon: ClipboardList },
     { page: 'connections', icon: Cable },
     { page: 'analytics', icon: ShieldCheck },
   ] },
