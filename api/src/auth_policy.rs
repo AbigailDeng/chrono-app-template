@@ -121,6 +121,13 @@ pub fn identifier(length: usize, forbidden_character: bool) -> bool {
     (1..=256).contains(&length) && !forbidden_character
 }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(allowed => ensures
+    allowed == (get && !may_provision),
+))]
+pub fn repeatable_identity_read(get: bool, may_provision: bool) -> bool {
+    get && !may_provision
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(retry => ensures
     retry == (attempt == 1 && header_timeout && time_left),
 ))]

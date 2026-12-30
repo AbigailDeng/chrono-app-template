@@ -30,6 +30,9 @@ pub fn client(a: &App, issuer: &str, jwks: &Url) -> Result<nyxid_client::Builder
 #[derive(Clone)]
 pub(crate) struct Transport(pub reqwest::Client);
 
+// An ordinary account inventory request can provision services, even though it uses GET.
+const PROVISION_AND_LIST_KEYS: &str = "/api/v1/keys";
+
 #[derive(Clone)]
 struct ReadContext {
     request_id: Option<String>,
@@ -47,7 +50,7 @@ impl nyxid_client::Transport for Transport {
         context
     }
 
-    // verus-boundary e9d03427c4fdc80b20290f7c432a09f878b3aadb564bf2b8918e8a00858daf66 Converts the HTTP request for reqwest, selects a fixed log operation and restores the tracing context for key reads.
+    // verus-boundary b17aee64214d1d7364b214a3afe6fb4752c26ec1edd60ef3dcb6e1911cd2f80a Converts the HTTP request for reqwest, selects a fixed log operation and restores the tracing context for key reads.
     fn send(
         &self,
         mut request: axum::http::Request<Vec<u8>>,
@@ -64,7 +67,7 @@ impl nyxid_client::Transport for Transport {
             path if path.starts_with("/api/v1/admin/service-accounts/") => "service_account",
             path if path.contains("/members/") => "membership",
             path if path.starts_with("/api/v1/orgs/") => "org_role",
-            "/api/v1/keys" => "keys",
+            PROVISION_AND_LIST_KEYS => "keys",
             path if path.starts_with("/api/v1/catalog/") => "catalog",
             _ => "discovery",
         };
@@ -81,7 +84,7 @@ impl nyxid_client::Transport for Transport {
 }
 
 impl Transport {
-    // verus-boundary ac1fced07f327f8e92bea4800f3f4be0c41e0b8a809f6df2116ef39e1ae8c9a7 Bounds reqwest headers and body reads, calls retry_identity_get only for GET and records identity_read without URLs, tokens or response bodies.
+    // verus-boundary b538af6db18483cb25f989a5305b60862f72f940b342d202d7969a9d773cacd2 Bounds reqwest headers and body reads, supplies the method and provisioning path to repeatable_identity_read and logs outcomes without credentials.
     async fn request(
         &self,
         request: reqwest::Request,
@@ -94,18 +97,20 @@ impl Transport {
         let start = Instant::now();
         let deadline = start + Duration::from_secs(8);
         let get = request.method() == reqwest::Method::GET;
+        let repeatable =
+            policy::repeatable_identity_read(get, request.url().path() == PROVISION_AND_LIST_KEYS);
         let mut attempt = 1;
         let mut request = request;
         loop {
-            let first_get = get && attempt == 1;
-            let until = if first_get {
+            let first_read = repeatable && attempt == 1;
+            let until = if first_read {
                 start + Duration::from_secs(4)
             } else {
                 deadline
             };
-            let backup = first_get.then(|| request.try_clone()).flatten();
+            let backup = first_read.then(|| request.try_clone()).flatten();
             let result = timeout_at(until, self.0.execute(request)).await;
-            let retry = get
+            let retry = repeatable
                 && policy::retry_identity_get(attempt, result.is_err(), Instant::now() < deadline);
             let record = |outcome: &'static str, http_status: Option<u16>| {
                 if get {

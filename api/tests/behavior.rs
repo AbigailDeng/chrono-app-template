@@ -836,6 +836,42 @@ async fn library_transport_bounds_bodies_preserves_status_and_never_follows_redi
 }
 
 #[tokio::test]
+async fn typed_setup_waits_for_the_original_provisioning_response() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let provider = MockServer::start(Router::new().route(
+        "/api/v1/keys",
+        get(move || {
+            let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                if first {
+                    tokio::time::sleep(Duration::from_millis(4500)).await;
+                }
+                StatusCode::UNAUTHORIZED
+            }
+        }),
+    ))
+    .await;
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+    let service = catalog::AgentService {
+        id: "studio-id".into(),
+        catalog_slug: Some("studio".into()),
+    };
+    let result = service_setup::destination(
+        &app,
+        &grant("https://issuer.example", "caller"),
+        &service,
+        "studio",
+        ORIGIN,
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn typed_setup_does_not_retry_a_lost_link_response() {
     let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let provider = MockServer::start(
