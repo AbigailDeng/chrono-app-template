@@ -1,73 +1,78 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { names, platform, reporter, supported, update, type Vital } from './demo/performance.ts'
-import { capture, qaDestination } from './demo/telemetry.ts'
+import { createReporter, monitorPerformance, platform } from './modules/performance.ts'
+import { destination } from './modules/metrics.ts'
 
-const origin = 'http://127.0.0.1:5194'
-const target = qaDestination({ VITE_ANALYTICS_ENV: 'qa', VITE_POSTHOG_REGION: 'us',
-  VITE_POSTHOG_QA_ORIGIN: origin, VITE_POSTHOG_QA_KEY: 'phc_test_qa' }, origin)
-const session = crypto.randomUUID()
+const origin = 'http://127.0.0.1:5197'
+const target = destination({ VITE_ANALYTICS_ENV: 'qa', VITE_POSTHOG_REGION: 'eu',
+  VITE_POSTHOG_QA_ORIGIN: origin, VITE_POSTHOG_QA_KEY: 'phc_test_qa' }, origin)!
+const id = crypto.randomUUID()
 const signal = new AbortController().signal
-const example: Vital = { name: 'CLS', value: 0, rating: 'good', platform: 'android', revision: 1 }
+const example = { name: 'CLS', value: 0, rating: 'good' } as const
 
-test('classifies OS locally and keeps unavailable readings separate from a measured zero', () => {
+test('classifies the OS locally, including iPads and touch emulation on desktop', () => {
   assert.equal(platform('iPhone', 5), 'ios')
   assert.equal(platform('Macintosh', 5), 'ios')
   assert.equal(platform('Macintosh', 0), 'other')
   assert.equal(platform('Macintosh Chrome/160.0.0.0 Safari/537.36', 5), 'other')
   assert.equal(platform('Linux Android 16', 5), 'android')
-  assert.equal(supported('INP', ['event'], false), false)
-  assert.equal(supported('CLS', ['paint'], true), false)
-  assert.equal(supported('LCP', ['largest-contentful-paint'], false), true)
-  assert.equal(supported('INP', ['event'], true), true)
-  assert.equal(supported('TTFB', [], false), false)
-  assert.deepEqual(update({}, example, 'android'), { CLS: example })
 })
 
-test('copies scalars, coalesces changes and deduplicates background notifications per consent', () => {
-  const input = { ...example, entries: [{ url: 'private' }] }
-  const first = update({}, input, 'android')
-  input.value = .1
-  const second = update(first, input, 'android')
-  const last = update(second, { ...input, value: .09 }, 'android')
-  assert.equal(update(last, { ...input, value: .09 }, 'android'), last)
-  const calls: Vital[] = []
-  const send = reporter(sample => calls.push(sample))
-  send(first)
-  send(first)
-  send(last)
-  send(last)
-  assert.deepEqual(calls, [example, { ...example, value: .09, revision: 3 }])
-  reporter(sample => calls.push(sample))(last)
-  assert.equal(calls.length, 3)
-  assert.deepEqual(update({}, example, 'ios').CLS, { ...example, platform: 'ios' })
-})
-
-test('only sends supported scalar metrics with an active anonymous QA session', async () => {
-  for (const name of names) {
-    const reading = { ...example, name, entries: ['private'], url: '/secret', distinct_id: 'account' }
-    assert.equal(await capture(target, session, reading, signal, async (url, init) => {
-      assert.equal(url, 'https://us.i.posthog.com/i/v0/e/')
+test('sends only measured scalars with the anonymous ID, including genuine zeroes', async () => {
+  const calls: string[] = []
+  for (const name of ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'] as const) {
+    const report = createReporter(target, id, 'android', signal, async (url, init) => {
+      assert.equal(url, 'https://eu.i.posthog.com/i/v0/e/')
+      assert.equal(init?.method, 'POST')
       assert.equal(init?.keepalive, true)
       assert.equal(init?.referrerPolicy, 'no-referrer')
       assert.equal(init?.credentials, 'omit')
+      assert.equal(init?.redirect, 'error')
       assert.equal(init?.signal, signal)
       assert.deepEqual(JSON.parse(String(init?.body)), {
-        token: 'phc_test_qa', event: 'demo_web_vital', properties: {
+        api_key: 'phc_test_qa', distinct_id: id, event: 'web_vital', properties: {
           metric_name: name, metric_value: 0, metric_rating: 'good', platform: 'android', revision: 1,
-          distinct_id: session, environment: 'qa', $process_person_profile: false, $geoip_disable: true,
+          environment: 'qa', $process_person_profile: false, $geoip_disable: true,
         },
       })
+      calls.push(name)
       return Response.json({ status: 1 })
-    }), 'accepted')
+    })
+    const reading = { ...example, name, entries: [{ url: 'private' }], title: 'private', distinct_id: 'account' }
+    await report(reading)
   }
+  assert.deepEqual(calls, ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'])
+})
+
+test('deduplicates per metric, keeps revisions in measurement order, and stops after revocation', async () => {
+  const controller = new AbortController()
+  const readings: unknown[] = []
+  const report = createReporter(target, id, 'ios', controller.signal, async (_, init) => {
+    const { metric_name, metric_value, revision } = JSON.parse(String(init?.body)).properties
+    readings.push([metric_name, metric_value, revision])
+    return Response.json({ status: 1 })
+  })
+  assert.deepEqual(readings, [])
+  for (const value of [0, 0, .1, .09, .09]) await report({ ...example, value })
+  await report({ name: 'INP', value: 390, rating: 'needs-improvement' })
+  controller.abort()
+  await report({ ...example, value: .3 })
+  assert.deepEqual(readings, [['CLS', 0, 1], ['CLS', .1, 2], ['CLS', .09, 3], ['INP', 390, 1]])
+})
+
+test('discards invalid or anonymous-ID-free readings, including a late import after revocation', async () => {
   const block = async () => assert.fail('unexpected request')
-  for (const change of [{ value: Infinity }, { value: NaN }, { value: -1 }, { revision: 0 }, { revision: .5 },
-    { name: 'custom' }, { rating: 'headline' }, { platform: 'user-agent' }]) {
-    assert.equal(await capture(target, session, { ...example, ...change } as Vital, signal, block), 'local')
+  const report = createReporter(target, id, 'other', signal, block)
+  for (const change of [{ value: Infinity }, { value: NaN }, { value: -1 },
+    { name: 'custom' }, { rating: 'headline' }]) await report({ ...example, ...change } as typeof example)
+  await createReporter(target, 'account', 'ios', signal, block)(example)
+  await createReporter(target, id, 'user-agent' as 'ios', signal, block)(example)
+  monitorPerformance(target, id, AbortSignal.abort(), block)
+})
+
+test('distinguishes HTTP, transport and ingestion errors from acceptance', async () => {
+  for (const request of [async () => Response.json({ status: 0 }), async () => Response.json({}, { status: 503 }),
+    async () => new Response('invalid'), async () => { throw new Error('offline') }]) {
+    await assert.rejects(createReporter(target, id, 'ios', signal, request)(example))
   }
-  assert.equal(await capture(null, session, example, signal, block), 'local')
-  assert.equal(await capture(target, null, example, signal, block), 'local')
-  assert.equal(await capture(target, session, example, AbortSignal.abort(), block), 'local')
-  await assert.rejects(capture(target, session, example, signal, async () => Response.json({ status: 0 })))
 })

@@ -97,16 +97,3 @@ body { margin: 0; }
   .review-detail { grid-column: 2; grid-row: 1 / 3; }
   .review-monitor { grid-row: 2; }
 }
-.review-vitals { border-top: 1px solid var(--line); padding-top: 16px; }
-.review-vitals h3 { font-size: 16px; margin: 0 0 4px; }
-.review-vitals dl { margin: 8px 0 0; }
-.review-vitals dl > div {
-  display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; align-items: center;
-  padding-block: 8px; font-size: 13px; color: var(--muted);
-}
-.review-vitals dl > div + div { border-top: 1px solid var(--line); }
-.review-vitals dt strong, .review-vitals dd b { color: var(--fg); display: block; font-size: 14px; }
-.review-vitals dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
-.review-vitals [data-rating=good] { color: var(--accent); }
-.review-vitals [data-rating=poor] { color: #a13624; }
-.review-vitals .review-delivery { grid-column: 1 / -1; text-align: left; font-size: 12px; }

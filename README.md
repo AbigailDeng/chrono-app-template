@@ -19,30 +19,6 @@ The panel shows up to five local results. Test error capture catches a fixed err
 
 Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
 
-### Read mobile web performance
-
-In Page performance, edit a headline and tap a button, then background and return to the page. LCP measures when the largest visible content appears, INP measures responsiveness and CLS tracks layout shifts. FCP and TTFB help diagnose rendering and response time. Unsupported and waiting readings stay out of the data until measured. Ratings use unrounded values.
-
-Sharing sends existing readings, newly available metrics and changed values on backgrounding. Each metric has an increasing revision. The collector gets no duplicate revision within a sharing session. The OS can drop background requests. Revoking aborts pending sends. A back/forward cache restore requires new consent. Every opt-in has a fresh random ID. OS family is inferred locally and can misclassify iPads. Payloads omit device models, raw user agent strings, resource URLs, element selectors and user input.
-
-Find the custom event `demo_web_vital` in the PostHog QA project. Inspect `metric_name`, `metric_value`, `metric_rating`, `revision` and `platform`. Compare iOS and Android separately. The `other` group includes desktops and unrecognized systems. Save this SQL insight to a QA dashboard to count only the latest revision per sharing session and metric.
-
-```sql
-SELECT os_family, metric, count() AS samples, quantile(0.75)(latest_value) AS p75
-FROM (
-    SELECT distinct_id, properties.platform AS os_family, properties.metric_name AS metric,
-           argMax(toFloat(properties.metric_value), toInt(properties.revision)) AS latest_value
-    FROM events
-    WHERE event = 'demo_web_vital' AND properties.environment = 'qa'
-      AND timestamp >= now() - INTERVAL 7 DAY
-    GROUP BY distinct_id, os_family, metric
-)
-GROUP BY os_family, metric
-ORDER BY os_family, metric
-```
-
-Compare the 75th percentile against LCP ≤ 2500 ms, INP ≤ 200 ms, CLS ≤ 0.1 (unitless), FCP ≤ 1800 ms and TTFB ≤ 800 ms. Report missing readings, network, revision and sample sizes. Separate emulator and local development results from field data. Automated flows leave sharing off. See [Web Vitals](https://web.dev/articles/vitals), the [measurement library](https://github.com/GoogleChrome/web-vitals) and [PostHog SQL](https://posthog.com/docs/data-warehouse/sql).
-
 ### Run the EgoLite browser check
 
 Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
@@ -92,7 +68,7 @@ Collapse the sidebar on desktop or open the navigation drawer on a small screen.
 
 Discussion and permission drafts live in memory on the current page. Switching languages keeps edits intact. Leaving the editor prompts you to confirm. If a policy save fails, check the current version first. Applying your edits updates the editor. Review the differences and save again to publish. A change of account, organization or administrator access clears the old permission draft.
 
-[Optional workspace modules](docs/workspace.md) covers the inbox, connection checks, scoped activity table and session-only consent for analytics. All four start disabled.
+[Optional workspace modules](docs/workspace.md) covers the inbox, connection checks, scoped activity table and session-only consent for analytics. All four start disabled. See [Web Vitals in PostHog](docs/workspace.md#web-vitals-in-posthog) to compare iOS and Android performance in the main app. [Agent tasks](docs/reports.md) adds optional organization reports with independent approvals and usage receipts. It starts disabled with no grants.
 
 ## Try the discussion spaces
 
@@ -110,7 +86,7 @@ Open **Discussions** to browse public threads without signing in. Sign in on the
 
 TruReturing Live contributes three scene styles. **Holo** (`holo`) pairs a cyan orbital station with spiral stars. **Matrix** (`matrix`) draws green binary rain over a radar grid. **Light** (`light`) shows an engraved astrolabe and frosted geometry in daylight. The portal uses its own resources and app configuration in the observatory console. [Upstream visual reference](https://github.com/the-omega-institute/trureturing-live/tree/d907967f27b7e7feda791f157aa1a583444b23c0#architecture--interactive-views) · [MIT license](web/public/trureturing-license.txt)
 
-Open **Interface studio** and combine any layout with a TruReturing style, **NyxID** (violet on obsidian), **Metaverse CMA** (lime on graphite) or **ChronoAI** (brand blue, black and white). Preview desktop and mobile sizes. The browser keeps the draft. Use **Export config** to replace the repository's `app.config.json`, set `name` to your app's name and commit. The next API image publishes these defaults for all visitors. [Try the studio](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/studio)
+Open **Interface studio** and combine any layout with a TruReturing style, **NyxID** (violet on obsidian), **Metaverse CMA** (lime on graphite) or **ChronoAI** (brand blue, black and white). Enter your public app name and select modules. Preview desktop and mobile sizes. Undo an edit or reset to the deployed defaults. Inspect the public JSON before choosing **Export config**. Replace the root `app.config.json` with the download and commit it. The next API image publishes these defaults for all visitors. [Try the studio](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/studio)
 
 Open **Developer Center → Component preview** to try six palettes, field validation and pending actions locally. This example sends no data and leaves the Studio draft untouched. To omit the preview, set `VITE_COMPONENT_PREVIEW=false` in the web build environment. Reuse [the shared controls](web/src/ui/Controls.tsx) in other pages. They adapt the button, input and badge from [Untitled UI React](https://github.com/untitleduico/react/tree/bff7606f3ce705f0ba5984f383f11f865024e1f7/components/base) under its [MIT license](web/public/untitled-ui-license.txt). The React Aria controls use the template’s colors and Lucide icons. Tailwind scans only `web/src/ui` for `ui:` utilities with Preflight omitted.
 
@@ -138,7 +114,7 @@ To deploy on merge, configure your repository's default branch, destination vari
 
 | Change | Starting point |
 | --- | --- |
-| Name, default layout or palette | [App configuration](app.config.json) |
+| Name, layout, palette or modules | [App configuration](app.config.json) |
 | Navigation, overview or studio | [Web entry point](web/src/main.tsx), [overview](web/src/AppPage.tsx), [interface studio](web/src/Studio.tsx) |
 | HTTP routes and agent discovery | [API implementation](api/src/main.rs), [OpenAPI definition](api/src/catalog.rs) |
 | Documentation and interface language | [Locale registry](locales.json), [message catalogs](web/src/messages), [identity guide](docs/identity.md) |

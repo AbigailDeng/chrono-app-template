@@ -111,8 +111,7 @@ test('the standalone review opens from Developer Center with a usable localized 
       const html = renderToStaticMarkup(createElement(Review, { initialLocale: locale }))
       assert.ok(html.includes(locale === 'zh' ? '去湖边，等一场日出' : 'Meet the morning by the lake'))
       assert.ok(html.includes(locale === 'zh' ? '通过审核' : 'Approve'))
-      assert.ok(html.includes(locale === 'zh' ? '页面性能' : 'Page performance'))
-      for (const name of ['LCP', 'INP', 'CLS', 'FCP', 'TTFB']) assert.ok(html.includes('>' + name + '<'))
+      assert.doesNotMatch(html, /review-vitals|页面性能|Page performance|\b(LCP|INP|CLS|FCP|TTFB)\b/)
       assert.equal(html.match(/aria-pressed=/g)?.length, 3)
       assert.ok(html.includes('type="submit"'))
     }
@@ -148,10 +147,49 @@ test('module links, unread state, disabled routes, guests and denied feeds are l
     assert.ok(denied.includes('role="alert"') && denied.includes(locale === 'en' ? 'Retry' : '重试'))
     const metrics = render({ page: 'analytics', metrics: { accepted: false, stage: 'qa' } })
     assert.ok(metrics.includes('PostHog') && metrics.includes(locale === 'en' ? 'Allow for' : '本次会话同意'))
+    assert.match(metrics, /网页性能|page performance/)
     const table = renderToStaticMarkup(createElement(DataTable, { locale, rows: [3, 10, 5], size: 2, rowKey: String,
       searchText: String, columns: [{ label: 'Time', render: String, value: Number }], initialSort: 0, caption: 'List' }))
     assert.match(table, /aria-sort="descending"/)
     assert.match(table, /<td>10<\/td>.*<td>5<\/td>/)
     assert.match(table, /role="region" aria-label="List" tabindex="0"/i)
+  }
+})
+
+test('Studio previews flags without publishing routes, and blocks invalid exports in both languages', async t => {
+  const { createServer: vite } = await import('vite')
+  const { createElement } = await import('react')
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const server = await vite({ server: { middlewareMode: true, watch: null, hmr: false },
+    optimizeDeps: { noDiscovery: true, include: [] } })
+  t.after(() => server.close())
+  const { Studio } = await server.ssrLoadModule('/src/Studio.tsx')
+  const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
+  const { WorkspacePage } = await server.ssrLoadModule('/src/modules/WorkspacePages.tsx')
+  const { messages } = await server.ssrLoadModule('/src/messages.ts')
+  const base = { name: 'Example', permissionNamespace: 'example', theme: 'light', layout: 'focus' }
+  const modules = { tasks: true, approvals: true, costs: true }
+  for (const locale of ['en', 'zh']) {
+    const copy = messages(locale, 'studio')
+    const page = 'tasks'
+    const studio = (changes: object) => renderToStaticMarkup(createElement(Studio, {
+      locale, draft: { ...base, ...changes }, device: 'mobile', notice: '', undo() {}, reset() {}, download() {},
+    }))
+    const draft = studio({ modules, name: 'Public draft', agentService: { id: 'secret-service' } })
+    assert.ok(draft.includes(copy.reviewFlow) && draft.includes(copy.showUsage) && draft.includes('Public draft'))
+    assert.ok(!draft.includes('secret-service'))
+    const invalid = studio({ modules: { costs: true } })
+    assert.ok(invalid.includes(copy.requiresTasks) && invalid.includes('role="alert"'))
+    assert.ok(!invalid.includes('<pre'))
+    assert.match(invalid, /<button[^>]*disabled[^>]*>[^]*?<\/button>/)
+    const nav = (flags: object) => renderToStaticMarkup(createElement(WorkspaceNavigation,
+      { page, locale, tools: null, modules: flags }))
+    assert.ok(!nav({}).includes('/' + locale + '/tasks'))
+    assert.ok(nav(modules).includes('/' + locale + '/tasks'))
+    const render = (flags: object, user: object | null) => renderToStaticMarkup(createElement(WorkspacePage,
+      { locale, page, config: { ...base, modules: flags }, account: { session: { user } } }))
+    assert.ok(render({}, { subject: 'member' }).includes(messages(locale, 'modules').disabledModule))
+    assert.ok(render(modules, null).includes('/' + locale + '/account'))
+    assert.ok(render(modules, { subject: 'member' }).includes(messages(locale, 'tasks').checking))
   }
 })

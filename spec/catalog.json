@@ -67,7 +67,6 @@
         "Observatory places resource navigation and app defaults beside a panoramic scene. Holo renders an orbital station and stars, Matrix renders binary rain and a radar grid, and Light renders an astrolabe and frosted geometry.",
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
         "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
-        "The review displays available Web Vitals and distinguishes unsupported measurements from zero. Explicit QA consent shares anonymous, versioned readings by OS family. Backgrounding flushes updates and revocation stops sharing.",
         "Demo approvals, returns and controlled errors appear locally. Only an explicitly opted-in, matching QA origin may send fixed anonymous PostHog payloads. Revocation aborts pending requests and clears receipts. Collector acceptance is separate from project verification.",
         "The opt-in EgoLite test checks bilingual review and error capture with a desktop mouse and emulated Chromium touch. Rotation preserves drafts and decisions without horizontal overflow. Only reproducible failures become drafts. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
         "A standalone bilingual campaign review lets developers edit, validate, approve, return and undo sample posters without a session or app API. Switching languages preserves edits. Production exposure requires an explicit build setting.",
@@ -82,9 +81,23 @@
         "New reply versions become unread. Loaded notifications support individual and bulk read controls, with up to 200 markers in the tab.",
         "The table filters, sorts and pages authorized rows. A scope change or permission failure hides previous data. Connections distinguish API health, session, configuration and key instructions.",
         "An exact deployment origin and session consent are required before posting anonymous visits to a dedicated QA or production project. Revocation stops collection.",
+        "With the same consent and deployment checks, the main app reports available Web Vitals to PostHog as web_vital events by OS family and revision. After withdrawal or an account change, sharing performance again requires a reload and fresh consent. The standalone demo neither collects nor displays performance metrics.",
         "Both languages support narrow screens, keyboard operation, empty states and retry after failure."
       ],
-      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4"]
+      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4", "https://github.com/AbigailDeng/chrono-app-template/issues/18"]
+    },
+    {
+      "id": "app/organization-reports",
+      "title": "Configure and run organization discussion reports",
+      "behavior": "The published tasks flag enables a local report in the browser and NyxID API. Optional approval and cost details depend on tasks. No action grant is added automatically.",
+      "acceptance": [
+        "Disabled deployments expose no task route, discovery operation or new permission. Enabling tasks requires the deployment organization.",
+        "Browser and proxy requests enforce current grants, ownership and separate reviewer identity. Service accounts need their own scope and explicit grant and cannot review.",
+        "A retry with the same principal, request ID and range returns the retained receipt. Denials carry a request ID. Only one state change commits per transition. Failure, rejection and cancellation have history and no actual usage.",
+        "The owner can run an eligible report once. A successful aggregate counts only organization threads and replies. Optional usage distinguishes the estimate from the completed local report and external fees.",
+        "Studio previews, validates, undoes, resets and exports public configuration only. It never activates tasks or exports credentials or sessions."
+      ],
+      "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/5"]
     },
     {
       "id": "app/chrono-cd",
