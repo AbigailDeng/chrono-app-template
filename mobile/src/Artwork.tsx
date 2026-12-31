@@ -1,11 +1,12 @@
 import { memo } from 'react'
 import Svg, { Circle, Defs, G, LinearGradient, Path, Rect, Stop } from 'react-native-svg'
+import type { Poster } from './posters'
 
-const skies = [
-  ['#68B4C9', '#FFE0A1', '#F59169'],
-  ['#558AAA', '#F6AD80', '#F58049'],
-  ['#78B0A3', '#FFE996', '#F1B658'],
-]
+const skies = {
+  lake: ['#68B4C9', '#FFE0A1', '#F59169'],
+  dunes: ['#558AAA', '#F6AD80', '#F58049'],
+  forest: ['#78B0A3', '#FFE996', '#F1B658'],
+}
 
 function Pines({ color, trees }: { color: string; trees: [number, number, number][] }) {
   return (
@@ -82,8 +83,8 @@ function Forest() {
   )
 }
 
-export const Artwork = memo(function Artwork({ index, thumbnail = false }: { index: number; thumbnail?: boolean }) {
-  const [top, light, horizon] = skies[index]
+export const Artwork = memo(function Artwork({ scene = 'lake', thumbnail = false }: { scene?: Poster['artwork']; thumbnail?: boolean }) {
+  const [top, light, horizon] = skies[scene]
   return (
     <Svg width="100%" height="100%" viewBox="0 0 600 500" preserveAspectRatio="xMidYMid slice">
       <Defs>
@@ -106,7 +107,7 @@ export const Artwork = memo(function Artwork({ index, thumbnail = false }: { ind
       <Circle cx={385} cy={160} r={65} fill="#FFFADE" />
       <Path fill="#FFF6D2" opacity={0.82} d="M0 109L155 114 0 125ZM600 91L390 85 600 79ZM436 133L600 127V137Z" />
       <Path stroke="#283F46" strokeWidth={3.5} fill="none" strokeLinecap="round" d="M285 102Q297 103 302 111Q304 103 317 99M322 79Q331 82 333 87Q335 81 344 79M260 77Q267 77 271 82Q272 77 280 75" />
-      {index === 0 ? <Lake /> : index === 1 ? <Dunes /> : <Forest />}
+      {scene === 'forest' ? <Forest /> : scene === 'dunes' ? <Dunes /> : <Lake />}
       {!thumbnail && <Rect width={600} height={500} fill="url(#shade)" />}
     </Svg>
   )

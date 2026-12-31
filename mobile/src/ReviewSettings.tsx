@@ -34,9 +34,9 @@ export default function ReviewSettings({ visible, note, state, dispatch, onClose
     else onClose()
   }
 
-  function select(index: number) {
+  function select(index: number, subject: string) {
     dispatch({ type: 'select', index })
-    setNotice(zh ? `已打开${t.subjects[index]}` : `Opened ${t.subjects[index]}`)
+    setNotice(zh ? `已打开${subject}` : `Opened ${subject}`)
     back()
     onClose()
   }
@@ -50,25 +50,26 @@ export default function ReviewSettings({ visible, note, state, dispatch, onClose
               onPress={() => dispatch({ type: 'language' })} />}>
         {inQueue ? (
           <>
-            <View style={styles.search}>
+            {!!state.items.length && <View style={styles.search}>
               <Search color={colors.muted} size={18} />
               <TextInput testID="queue-search" accessibilityLabel={search} placeholder={search}
                 placeholderTextColor={colors.muted} style={styles.input} value={query}
                 onChangeText={setQuery} autoCorrect={false} autoCapitalize="none" returnKeyType="search" />
               {!!query && <Button testID="queue-clear" icon={X} variant="icon"
                 label={zh ? '清空搜索' : 'Clear search'} onPress={() => setQuery('')} />}
-            </View>
-            {!results.length && <Notice kind="empty" message={zh ? '没有匹配的海报' : 'No matching posters'} />}
+            </View>}
+            {!results.length && <Notice kind="empty" message={!state.items.length
+              ? t.emptyQueue : zh ? '没有匹配的海报' : 'No matching posters'} />}
             {results.some(row => !row.title) && <Notice kind="error"
               message={zh ? '有海报缺少标题，点开后可补填。' : 'Open the untitled poster to add a headline.'} />}
             {!!results.length && (
-              <ChoiceList choices={results.map(({ index, subject, title, status }) => ({
+              <ChoiceList choices={results.map(({ index, subject, title, status, artwork }) => ({
                 testID: `queue-poster-${index + 1}`,
                 label: title || (zh ? '未填写标题' : 'Untitled'),
                 detail: `${subject} · ${status}`,
                 selected: state.index === index,
-                onPress: () => select(index),
-                leading: <View style={styles.preview}><Artwork index={index} thumbnail /></View>,
+                onPress: () => select(index, subject),
+                leading: <View style={styles.preview}><Artwork scene={artwork} thumbnail /></View>,
               }))} />
             )}
           </>

@@ -80,15 +80,15 @@ export default function ReviewTabs({ state, dispatch, settingsOpen, children }: 
                 <Button testID="start-review" icon={ClipboardCheck} label={zh ? '去审核' : 'Start reviewing'} onPress={goBack} />
               </View>
             )}
-            {completed.map(({ index, title, decision }) => (
+            {completed.map(({ index, title, subject, artwork, decision }) => (
               <Pressable key={index} testID={`decision-${index + 1}`} accessibilityRole="button"
                 onPress={() => open({ screen: 'review', index })}
                 style={({ pressed }) => [styles.item, pressed && styles.selected]}>
-                <View style={styles.poster}><Artwork index={index} thumbnail /></View>
+                <View style={styles.poster}><Artwork scene={artwork} thumbnail /></View>
                 <View style={styles.labels}>
                   <Text style={styles.headline} numberOfLines={2}>{title}</Text>
                   <Text style={{ color: decision === 'approved' ? colors.accent : colors.error }}>
-                    {t.subjects[index]} · {decision && t[decision]}
+                    {subject[state.locale]} · {decision && t[decision]}
                   </Text>
                 </View>
                 <ChevronRight size={18} color={colors.muted} />
