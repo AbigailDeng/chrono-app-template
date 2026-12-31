@@ -7,7 +7,7 @@ export function guideEdition(path: string) {
   return { topic: match[1], locale: match[2] ?? defaultLocale }
 }
 
-export const defaultTemplate = 'AbigailDeng/chrono-app-template'
+export const defaultTemplate = 'ChronoAIProject/chrono-app-template'
 const canonicalCreateUrl = 'https://github.com/' + defaultTemplate + '/generate'
 
 export function compileGuide(markdown: string, file: string, sourceUrl: string, createUrl = canonicalCreateUrl) {

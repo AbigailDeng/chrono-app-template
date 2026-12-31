@@ -7,7 +7,7 @@ import { apiProxy, templateUrl } from './vite.config.ts'
 import { compileGuide } from './src/guideMarkdown.ts'
 
 test('template links use the native starter in both languages and allow a separate fork', async () => {
-  const starter = 'https://github.com/AbigailDeng/chrono-app-template/generate'
+  const starter = 'https://github.com/ChronoAIProject/chrono-app-template/generate'
   assert.equal(templateUrl(), starter)
   const override = templateUrl('example-org/another_template.v2')
   assert.equal(override, 'https://github.com/example-org/another_template.v2/generate')
