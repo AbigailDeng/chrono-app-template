@@ -32,6 +32,7 @@
     {"path": ".chrono-harness/verification/browser_policy.rs", "owner": "web", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:web-tests"}]},
     {"path": ".chrono-harness/verification/browser_policy.sh", "owner": "web", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:web-tests"}]},
     {"path": ".chrono-harness/verification/deploy_current.sh", "owner": "host", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:deploy-spec-tests"}]},
+    {"path": ".chrono-harness/verification/native_test_builds.sh", "owner": "host", "surface": "test", "cost": "unmeasured", "edges": [{"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": ".chrono-harness/workflow.json", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".chrono-harness/worktree.json", "owner": "host", "surface": "judge-policy", "cost": "unmeasured", "edges": [], "verification": {"role": "data", "roots": []}},
     {"path": ".config/mise/conf.d/.gitignore", "owner": "host", "surface": "membership", "cost": "unmeasured", "edges": []},

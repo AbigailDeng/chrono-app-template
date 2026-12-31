@@ -79,10 +79,16 @@ jobs:
           expected=$(keytool -exportcert -keystore app/debug.keystore -alias androiddebugkey -storepass android |
             sha256sum | cut -d ' ' -f 1)
           "$tools/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/qa-cert.txt"
-          grep -Fx "Signer #1 certificate SHA-256 digest: $expected" "$RUNNER_TEMP/qa-cert.txt"
+          signers=$(grep -E '^Signer #[0-9]+ certificate SHA-256 digest:' "$RUNNER_TEMP/qa-cert.txt")
+          test "$signers" = "Signer #1 certificate SHA-256 digest: $expected"
           "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/qa-apk.txt"
-          grep -F "package: name='$QA_ANDROID_ID'" "$RUNNER_TEMP/qa-apk.txt"
-          unzip -Z1 "$apk" | grep -Fx 'assets/index.android.bundle'
+          package=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" "$RUNNER_TEMP/qa-apk.txt")
+          test "$package" = "$QA_ANDROID_ID"
+          bundle=assets/index.android.bundle
+          entries=$(unzip -Z1 "$apk" "$bundle")
+          test "$entries" = "$bundle"
+          unzip -p "$apk" "$bundle" > "$RUNNER_TEMP/index.android.bundle"
+          test -s "$RUNNER_TEMP/index.android.bundle"
           cp "$apk" "$RUNNER_TEMP/qa-packages/mobile-qa.apk"
 
       - name: Build an Apple Silicon simulator app with ad hoc signing
@@ -93,18 +99,31 @@ jobs:
           set -eu
           cd ios
           pod install
+          # Bash 3.2 does not reliably exit on a failed standalone [[ ... ]] under -e.
+          shopt -s nullglob
           workspace=(*.xcworkspace)
           schemes=(*.xcodeproj/xcshareddata/xcschemes/*.xcscheme)
-          [[ ${#workspace[@]} == 1 && ${#schemes[@]} == 1 ]]
+          [[ ${#workspace[@]} == 1 && -d "${workspace[0]}" ]] || { echo "Expected one workspace" >&2; exit 1; }
+          [[ ${#schemes[@]} == 1 && -f "${schemes[0]}" ]] || { echo "Expected one shared scheme" >&2; exit 1; }
           scheme=$(basename "${schemes[0]}" .xcscheme)
           xcodebuild -workspace "${workspace[0]}" -scheme "$scheme" -configuration Release \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath "$RUNNER_TEMP/Derived" ARCHS=arm64 CODE_SIGN_IDENTITY=- build
           apps=("$RUNNER_TEMP"/Derived/Build/Products/Release-iphonesimulator/*.app)
-          [[ ${#apps[@]} == 1 ]]
+          [[ ${#apps[@]} == 1 && -d "${apps[0]}" ]] || { echo "Expected one simulator app" >&2; exit 1; }
           app=${apps[0]}
-          [[ $(plutil -extract CFBundleIdentifier raw -o - "$app/Info.plist") == "$QA_IOS_ID" ]]
-          [[ $(plutil -extract DTPlatformName raw -o - "$app/Info.plist") == iphonesimulator ]]
+          executable=$(plutil -convert json -o - "$app/Info.plist" |
+            jq -er --arg id "$QA_IOS_ID" '
+              select(.CFBundleIdentifier == $id and .CFBundlePackageType == "APPL" and
+                     .DTPlatformName == "iphonesimulator" and
+                     .CFBundleSupportedPlatforms == ["iPhoneSimulator"]) |
+              .CFBundleExecutable | select(type == "string" and length > 0 and
+                (test("[/[:cntrl:]]") | not))') || { echo "Invalid simulator Info.plist" >&2; exit 1; }
+          test -f "$app/$executable"
+          # Check the binary too. A device build can also be arm64.
+          vtool -arch arm64 -show-build "$app/$executable" | grep -E '^[[:space:]]*platform[[:space:]]+IOSSIMULATOR$'
+          codesign --verify --strict "$app"
+          test -f "$app/main.jsbundle"
           test -s "$app/main.jsbundle"
           ditto -c -k --keepParent "$app" "$RUNNER_TEMP/qa-packages/mobile-qa.app.zip"
 
