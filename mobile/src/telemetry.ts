@@ -22,7 +22,7 @@ export function qaTarget(token: string | undefined, region: string | undefined):
 }
 
 // The caller supplies a new random ID on each opt-in. No persistence, queuing or retries.
-export function startSession(target: Target | null, platform: string, id: string, request: typeof fetch = fetch): Session | null {
+export function startSession(target: Target | null, platform: string, id: string, request?: typeof fetch): Session | null {
   const qa = qaTarget(target?.token, target?.region)
   if (!qa || (platform !== 'ios' && platform !== 'android') || typeof id !== 'string' || !uuidV4.test(id)) return null
 

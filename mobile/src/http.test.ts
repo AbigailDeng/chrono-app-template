@@ -27,6 +27,96 @@ test('a real GET recovers from 503 and a POST is sent only once', async t => {
   assert.deepEqual(calls, ['GET', 'GET', 'POST'])
 })
 
+for (const status of [307, 308]) {
+  test(`a ${status} cannot replay the POST at the redirect destination`, async t => {
+    const received: string[] = []
+    const server = createServer(async (req, res) => {
+      let body = ''
+      for await (const chunk of req) body += chunk
+      received.push(`${req.method} ${req.url} ${body}`)
+      if (req.url === '/write') res.writeHead(status, { Location: '/target' }).end()
+      else res.end('42')
+    })
+    server.listen(0, '127.0.0.1')
+    t.after(() => { server.close() })
+    await once(server, 'listening')
+    const address = server.address()
+    assert.ok(address && typeof address !== 'string')
+    const result = await requestJson(`http://127.0.0.1:${address.port}/write`, {
+      method: 'POST', body: { count: 1 }, validate,
+    })
+    assert.deepEqual(received, ['POST /write {"count":1}'])
+    assert.deepEqual(result, { ok: false, kind: 'http', status })
+  })
+}
+
+test('cancellation or expiry during serialization prevents any send', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  let calls = 0
+  for (const kind of ['cancelled', 'timeout']) {
+    const owner = new AbortController()
+    const body = { toJSON() {
+      if (kind === 'cancelled') owner.abort()
+      else now += 50
+      return 1
+    } }
+    const result = await requestJson(url, { method: 'POST', body, validate, signal: owner.signal, timeoutMs: 50 },
+      async () => { calls++; return Response.json(1) })
+    assert.deepEqual(result, { ok: false, kind })
+  }
+  assert.equal(calls, 0)
+})
+
+test('synchronous decoding and validation cannot outrun the deadline timer', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  for (const phase of ['decode', 'validate']) {
+    let checks = 0
+    const result = await requestJson(url, {
+      timeoutMs: 50,
+      validate(value): value is number {
+        checks++
+        now += 50
+        return validate(value)
+      },
+    }, async () => {
+      const response = Response.json(42)
+      response.json = async () => {
+        if (phase === 'decode') now += 50
+        return 42
+      }
+      return response
+    })
+    assert.deepEqual(result, { ok: false, kind: 'timeout' })
+    assert.equal(checks, phase === 'decode' ? 0 : 1)
+  }
+})
+
+test('an error response is stopped before retry and the retry gets a live signal', async () => {
+  const signals: AbortSignal[] = []
+  const atStart: boolean[][] = []
+  const result = await requestJson(url, read, async (_, init) => {
+    if (init?.signal) signals.push(init.signal)
+    atStart.push(signals.map(signal => signal.aborted))
+    return signals.length === 1 ? new Response('busy', { status: 503 }) : Response.json(42)
+  })
+  assert.deepEqual(result, { ok: true, status: 200, data: 42 })
+  assert.deepEqual(atStart, [[false], [true, false]])
+})
+
+test('cancelling inside validation discards even a valid result', async () => {
+  const owner = new AbortController()
+  const result = await requestJson(url, {
+    signal: owner.signal,
+    validate(value): value is number {
+      owner.abort()
+      return validate(value)
+    },
+  }, async () => Response.json(42))
+  assert.deepEqual(result, { ok: false, kind: 'cancelled' })
+})
+
 test('network failures exhaust the opt-in GET budget without exposing raw errors', async () => {
   let attempts = 0
   const offline = async () => {

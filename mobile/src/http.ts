@@ -11,12 +11,18 @@ type Options<T> = {
 
 const transient = new Set([408, 502, 503, 504])
 
-// The timer covers all attempts, backoff and body decoding. No automatic replay of writes.
+// RN's global fetch ignores redirect mode. Expo config and tests also load this module in Node.
+type Transport = (url: string, init: RequestInit) => Promise<Response>
+const defaultRequest: Transport = typeof navigator !== 'undefined' && navigator.product === 'ReactNative'
+  ? (require('expo/fetch') as typeof import('expo/fetch')).fetch
+  : fetch
+
 export async function requestJson<T>(
   url: string,
   options: Options<T>,
-  request: typeof fetch = fetch,
+  request: Transport = defaultRequest,
 ): Promise<JsonResult<T>> {
+  const start = performance.now()
   const { signal, timeoutMs = 10_000, method = 'GET' } = options
   const retries = options.method === 'POST' ? 0 : options.retries ?? 0
   if (signal?.aborted) return { ok: false, kind: 'cancelled' }
@@ -26,27 +32,35 @@ export async function requestJson<T>(
     return { ok: false, kind: 'invalid-request' }
   }
 
+  // A timer cannot interrupt synchronous serialization, parsing or validation.
+  const deadline = start + timeoutMs
+  let active: AbortController | undefined
   const controller = new AbortController()
-  const init: RequestInit = { method, signal: controller.signal, credentials: 'omit' }
-  if (options.method === 'POST') {
-    init.headers = { 'Content-Type': 'application/json' }
-    try {
-      init.body = JSON.stringify(options.body)
-      if (init.body === undefined) return { ok: false, kind: 'invalid-request' }
-    } catch {
-      return { ok: false, kind: 'invalid-request' }
-    }
+  const interrupted = () => controller.signal.aborted || performance.now() >= deadline
+  const failure = () => ({ ok: false, kind: signal?.aborted ? 'cancelled' : 'timeout' } as const)
+  const cancel = () => {
+    controller.abort()
+    active?.abort()
   }
-
-  // Some native transports settle late or ignore abort while reading the body.
-  const cancel = () => controller.abort()
   const stopped = new Promise<null>(resolve => {
     controller.signal.addEventListener('abort', () => resolve(null), { once: true })
   })
   signal?.addEventListener('abort', cancel)
-  const deadline = setTimeout(cancel, timeoutMs)
+  const timer = setTimeout(cancel, Math.ceil(deadline - performance.now()))
   try {
-    for (let attempt = 0; !controller.signal.aborted; attempt++) {
+    const init: RequestInit = { method, credentials: 'omit', redirect: 'manual' }
+    if (options.method === 'POST') {
+      init.headers = { 'Content-Type': 'application/json' }
+      try {
+        init.body = JSON.stringify(options.body)
+      } catch {
+        return interrupted() ? failure() : { ok: false, kind: 'invalid-request' }
+      }
+      if (interrupted()) return failure()
+      if (init.body === undefined) return { ok: false, kind: 'invalid-request' }
+    }
+
+    for (let attempt = 0; !interrupted(); attempt++) {
       if (attempt > 0) {
         const delay = 200 * 2 ** (attempt - 1)
         await new Promise<void>(resolve => {
@@ -56,36 +70,43 @@ export async function requestJson<T>(
             resolve()
           })
         })
-        if (controller.signal.aborted) break
+        if (interrupted()) break
       }
 
       let response: Response | null
+      active = new AbortController()
       try {
-        response = await Promise.race([request(url, init), stopped])
+        response = await Promise.race([request(url, { ...init, signal: active.signal }), stopped])
       } catch {
-        if (controller.signal.aborted) break
+        if (interrupted()) break
         if (attempt < retries) continue
         return { ok: false, kind: 'network' }
       }
-      if (!response || controller.signal.aborted) break
+      if (!response || interrupted()) break
       const { status } = response
       if (!response.ok) {
-        if (attempt < retries && transient.has(status) && !response.headers.has('Retry-After')) continue
+        const retry = attempt < retries && transient.has(status) && !response.headers.has('Retry-After')
+        // Stop the unread body before backoff, without cancelling the next attempt.
+        active.abort()
+        if (interrupted()) break
+        if (retry) continue
         return { ok: false, kind: 'http', status }
       }
 
       try {
         const data: unknown = await Promise.race([response.json(), stopped])
-        if (controller.signal.aborted) break
-        if (options.validate(data)) return { ok: true, status, data }
+        if (interrupted()) break
+        if (options.validate(data) && !interrupted()) return { ok: true, status, data }
       } catch {
-        if (controller.signal.aborted) break
+        active.abort()
       }
+      if (interrupted()) break
       return { ok: false, kind: 'invalid-response', status }
     }
-    return { ok: false, kind: signal?.aborted ? 'cancelled' : 'timeout' }
+    active?.abort()
+    return failure()
   } finally {
-    clearTimeout(deadline)
+    clearTimeout(timer)
     signal?.removeEventListener('abort', cancel)
   }
 }
