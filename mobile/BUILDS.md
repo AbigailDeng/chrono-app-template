@@ -8,6 +8,8 @@
 - 构建使用 APP_VARIANT=qa，包名追加 `.qa`，URL scheme 追加 `-qa`。仅有静态配置时临时修改运行器中的 app.json。默认包名是 `com.example.waypointreview.qa`，改过品牌的项目需替换下文命令中的包名。
 - 两端都构建内嵌 JS 的 Release 版本，无需 Metro。没有启用 PostHog、上传商店、生产签名或 EAS。Android 使用 Expo 生成工程的公开调试签名，仅限受控测试设备。iOS 只提供 Apple Silicon 模拟器应用，无法安装到实体 iPhone 或通过 TestFlight 分发。
 
+勾选 `run_maestro` 可在构建后自动回归，默认关闭。此选项会增加所选平台的运行时间。工作流重新核对同次构建的提交和校验和，将上传的 APK 或解压后的 .app 安装到专用模拟器。每次重新启动应用后，分别测试审核、历史导航和队列搜索。流程不会开启分享。用例失败会使作业失败，已经生成的 JUnit 报告和截图随提交号、校验和保存在 `native-ui-平台-提交-重跑次数` 中 3 天。若在安装或启动阶段失败，请查看该步骤的日志。
+
 使用已登录的 GitHub CLI。用 `adb devices -l` 或 `xcrun simctl list devices booted` 找到专用测试设备，设置 `ANDROID_ID` 或 `IOS_ID`。整段执行对应平台的命令。它会下载到新的临时目录，下载、提交或校验和检查失败时会在安装前停止。不要单独运行安装行。Android 安装到同一 QA 包名会更新已有测试应用。如果现有签名不匹配，请换一个专用测试设备，避免误删数据。
 
 ## English
@@ -17,6 +19,8 @@ After the [workflow](../.github/workflows/native-test-builds.yml) reaches the de
 Each platform uploads a separate artifact for three days. From a successful run, set these Bash variables. Use `REPO` for owner/repository, `RUN_ID` for the number in the run URL, `EXPECTED_SHA` for the full reviewed commit SHA and `ATTEMPT` for the final number in the artifact name (initially 1). Copy the 64 hexadecimal digits for the APK or ZIP from that platform's job summary into `PACKAGE_SHA256`.
 
 The workflow sets APP_VARIANT=qa, adds `.qa` to the application IDs and `-qa` to the scheme, and verifies the resulting IDs. Static projects receive these changes on the runner only. Substitute your QA identifier below if you changed the defaults. Both Release builds embed JS and run without Metro. No PostHog collection, EAS, production credentials, or store publication. The APK uses the generated Expo project's public debug key. Use dedicated devices. The app archive is for Apple Silicon iOS simulators only. It cannot be installed on an iPhone or distributed via TestFlight.
+
+Select `run_maestro` for an optional UI check. This adds runner time for the selected platforms. The job rechecks the commit and checksums, then installs the same APK or extracted .app on a dedicated simulator. Each flow starts with a fresh launch. Review, history navigation and queue search all run with sharing off. A failed flow fails the job. Available JUnit reports and screenshots are retained alongside the revision and checksums in `native-ui-<platform>-<sha>-<attempt>` for three days. For installation or launch failures, check the step log.
 
 Use an authenticated GitHub CLI. Set `ANDROID_ID` from `adb devices -l` or `IOS_ID` from `xcrun simctl list devices booted`. Run the entire block for your platform. It downloads to a fresh temporary directory and stops before installation if the download, revision or checksum check fails. Never run the install line alone. Installing over an existing QA package updates it. If the signing key differs, use another dedicated device to avoid losing data.
 
@@ -60,9 +64,17 @@ Use an authenticated GitHub CLI. Set `ANDROID_ID` from `adb devices -l` or `IOS_
 )
 ```
 
-选择已运行的专用模拟器，验证冷启动后执行 [审核流程](.maestro/review.yaml)。将 APP_ID 换为实际 QA 包名。安装包生成成功后仍需验证启动和交互。
+### Maestro 2.14.0
 
-Use an already booted test simulator. Verify a fresh launch, then run the [review flow](.maestro/review.yaml) with the actual QA application ID. Packaging alone does not verify launch or interactions.
+在相同提交的 mobile 目录中，指定一台专用模拟器和上面安装的 QA 包名。启用软键盘，每条用例从重新启动后的中文初始页开始。将 `review` 替换成 `navigation` 或 `queue` 可单独复测，失败时脚本返回非零退出码。
+
+From mobile/ at the same commit, set DEVICE_ID and APP_ID for one dedicated simulator and its installed QA app. Enable the software keyboard. Relaunch to the initial Chinese screen before each flow. Replace `review` with `navigation` or `queue` for a focused rerun. The script exits nonzero on failure.
+
+```sh
+out=$(mktemp -d)
+echo "$out"
+sh .maestro/test.sh "$DEVICE_ID" "$APP_ID" "$out" review
+```
 
 ### 离线回归 · Offline regression
 
