@@ -1,0 +1,71 @@
+# 原生测试包 · Native QA packages
+
+## 中文
+
+[手动构建工作流](../.github/workflows/native-test-builds.yml) 合入仓库默认分支后，进入 GitHub Actions → Native QA packages → Run workflow。选择已审阅且含工作流的分支或标签，再选择 android（默认）、ios 或 both。仅复制 mobile 目录时，需一并保留仓库根目录的工作流和 mobile 目录结构。公开仓库使用这两种标准运行器的计算时间免费。私有仓库请先核对 Actions 额度。
+
+- 每个平台单独生成一个保留 3 天的下载包。确认运行成功，在 Bash 中设置 `REPO`（所有者/仓库）、`RUN_ID`（运行网址中的数字）、`EXPECTED_SHA`（已审阅的完整提交 SHA）、`ATTEMPT`（制品名末尾的运行次数，首次为 1）。从该平台的作业摘要复制 APK 或 ZIP 的 64 位十六进制摘要到 `PACKAGE_SHA256`。
+- 构建使用 APP_VARIANT=qa，包名追加 `.qa`，URL scheme 追加 `-qa`。仅有静态配置时临时修改运行器中的 app.json。默认包名是 `com.example.waypointreview.qa`，改过品牌的项目需替换下文命令中的包名。
+- 两端都构建内嵌 JS 的 Release 版本，无需 Metro。没有启用 PostHog、上传商店、生产签名或 EAS。Android 使用 Expo 生成工程的公开调试签名，仅限受控测试设备。iOS 只提供 Apple Silicon 模拟器应用，无法安装到实体 iPhone 或通过 TestFlight 分发。
+
+使用已登录的 GitHub CLI。用 `adb devices -l` 或 `xcrun simctl list devices booted` 找到专用测试设备，设置 `ANDROID_ID` 或 `IOS_ID`。整段执行对应平台的命令。它会下载到新的临时目录，下载、提交或校验和检查失败时会在安装前停止。不要单独运行安装行。Android 安装到同一 QA 包名会更新已有测试应用。如果现有签名不匹配，请换一个专用测试设备，避免误删数据。
+
+## English
+
+After the [workflow](../.github/workflows/native-test-builds.yml) reaches the default branch, open **Actions → Native QA packages → Run workflow**. Choose a reviewed ref containing the workflow, then select android (default), ios or both. Keep the workflow at the repository root and the app in mobile/. Both standard runners have free compute on public repositories. Check your Actions allowance for private repositories.
+
+Each platform uploads a separate artifact for three days. From a successful run, set these Bash variables. Use `REPO` for owner/repository, `RUN_ID` for the number in the run URL, `EXPECTED_SHA` for the full reviewed commit SHA and `ATTEMPT` for the final number in the artifact name (initially 1). Copy the 64 hexadecimal digits for the APK or ZIP from that platform's job summary into `PACKAGE_SHA256`.
+
+The workflow sets APP_VARIANT=qa, adds `.qa` to the application IDs and `-qa` to the scheme, and verifies the resulting IDs. Static projects receive these changes on the runner only. Substitute your QA identifier below if you changed the defaults. Both Release builds embed JS and run without Metro. No PostHog collection, EAS, production credentials, or store publication. The APK uses the generated Expo project's public debug key. Use dedicated devices. The app archive is for Apple Silicon iOS simulators only. It cannot be installed on an iPhone or distributed via TestFlight.
+
+Use an authenticated GitHub CLI. Set `ANDROID_ID` from `adb devices -l` or `IOS_ID` from `xcrun simctl list devices booted`. Run the entire block for your platform. It downloads to a fresh temporary directory and stops before installation if the download, revision or checksum check fails. Never run the install line alone. Installing over an existing QA package updates it. If the signing key differs, use another dedicated device to avoid losing data.
+
+### Android
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  gh run download "${RUN_ID:?}" -R "${REPO:?}" -n "native-qa-android-${EXPECTED_SHA:?}-${ATTEMPT:?}"
+  test "$(cat REVISION)" = "$EXPECTED_SHA"
+  shasum -a 256 mobile-qa.apk REVISION > actual
+  cmp actual SHA256SUMS
+  test "$(head -n 1 actual)" = "${PACKAGE_SHA256:?}  mobile-qa.apk"
+  adb -s "${ANDROID_ID:?}" install -r mobile-qa.apk
+  adb -s "$ANDROID_ID" shell am start -n com.example.waypointreview.qa/.MainActivity
+)
+```
+
+### iOS Simulator
+
+```sh
+(
+  set -eu
+  dir=$(mktemp -d)
+  trap 'rm -rf -- "$dir"' EXIT
+  cd "$dir"
+  gh run download "${RUN_ID:?}" -R "${REPO:?}" -n "native-qa-ios-${EXPECTED_SHA:?}-${ATTEMPT:?}"
+  test "$(cat REVISION)" = "$EXPECTED_SHA"
+  shasum -a 256 mobile-qa.app.zip REVISION > actual
+  cmp actual SHA256SUMS
+  test "$(head -n 1 actual)" = "${PACKAGE_SHA256:?}  mobile-qa.app.zip"
+  ditto -x -k mobile-qa.app.zip simulator
+  set -- simulator/*.app
+  test "$#" -eq 1
+  test -d "$1"
+  xcrun simctl install "${IOS_ID:?}" "$1"
+  xcrun simctl launch "$IOS_ID" com.example.waypointreview.qa
+)
+```
+
+选择已运行的专用模拟器，验证冷启动后执行 [审核流程](.maestro/review.yaml)。将 APP_ID 换为实际 QA 包名。安装包生成成功后仍需验证启动和交互。
+
+Use an already booted test simulator. Verify a fresh launch, then run the [review flow](.maestro/review.yaml) with the actual QA application ID. Packaging alone does not verify launch or interactions.
+
+### 离线回归 · Offline regression
+
+在 macOS 仓库根目录运行 `sh .chrono-harness/verification/native_test_builds.sh`。它用模拟输入运行上面的安装命令和工作流中的打包检查，无需签名密钥、下载制品或启动设备。
+
+On macOS, run `sh .chrono-harness/verification/native_test_builds.sh` from the repository root. It exercises the packaging checks and installation commands with fixtures, without signing keys, artifact downloads or devices.
