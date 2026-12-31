@@ -31,9 +31,16 @@ test('a standalone copy uses the new brand, package, environment IDs and routes'
   assert.equal(qa.android?.package, 'org.sample.northstar.qa')
   assert.equal(qa.android?.softwareKeyboardLayoutMode, 'resize')
   assert.equal(qa.extra?.posthogQA, undefined)
-  for (const file of ['src/Controls.tsx', 'src/ReviewScreen.tsx', 'pnpm-lock.yaml', 'app.config.ts', '.maestro/review.yaml']) {
+  for (const file of [
+    'src/Controls.tsx', 'src/ReviewScreen.tsx', 'pnpm-lock.yaml', 'app.config.ts',
+    '.maestro/test.sh', '.maestro/review.yaml', '.maestro/navigation.yaml', '.maestro/queue.yaml',
+  ]) {
     assert.equal(read(join(dest, file)), read(join(import.meta.dirname, '..', file)))
   }
+  const builds = read(join(dest, 'BUILDS.md'))
+  assert.match(builds, /sh \.maestro\/test\.sh /)
+  assert.match(builds, /org\.sample\.northstar\.qa/)
+  assert.doesNotMatch(builds, /\.chrono-harness|\.\.\/\.github\//)
   assert.equal(existsSync(join(dest, 'init.ts')), false)
   assert.equal(existsSync(join(dest, 'src/init.test.ts')), false)
   for (const file of ['README.md', 'README.zh.md']) {
@@ -41,6 +48,28 @@ test('a standalone copy uses the new brand, package, environment IDs and routes'
     assert.ok(guide.includes('远山 Studio QA | org.sample.northstar.qa | northstar-qa'))
     assert.doesNotMatch(guide, /mobile\/init.ts|Waypoint/)
   }
+})
+
+test('only the registered Maestro runner is copied and it must be a regular file', t => {
+  const root = workspace(t)
+  const source = createProject([join(root, 'mobile'), ...options])
+  const registry = '.chrono-harness/FILEMAP.json'
+  const { files } = JSON.parse(read(join(import.meta.dirname, '../..', registry))) as { files: { path: string }[] }
+  const runner = '.maestro/test.sh'
+  const extra = ['.maestro/other.sh', '.maestro/nested/test.sh', 'outside.sh']
+  mkdirSync(join(source, '.maestro/nested'))
+  for (const file of [runner, ...extra]) writeFileSync(join(source, file), 'private')
+  mkdirSync(join(root, '.chrono-harness'))
+  const entries = [...files, ...extra.map(file => ({ path: 'mobile/' + file })), { path: 'mobile/.maestro/../outside.sh' }]
+  writeFileSync(join(root, registry), JSON.stringify({ files: entries.filter(f => f.path !== 'mobile/' + runner) }))
+  const copy = createProject([join(root, 'copy'), ...options], source)
+  for (const file of [runner, ...extra]) assert.equal(existsSync(join(copy, file)), false, file)
+
+  writeFileSync(join(root, registry), JSON.stringify({ files: entries }))
+  rmSync(join(source, runner))
+  symlinkSync(join(source, 'outside.sh'), join(source, runner))
+  assert.throws(() => createProject([join(root, 'linked'), ...options], source), /Invalid template file: \.maestro\/test\.sh/)
+  assert.equal(existsSync(join(root, 'linked')), false)
 })
 
 test('a dirty checkout never contributes private settings, generated files or symbolic links', t => {
