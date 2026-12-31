@@ -154,12 +154,13 @@ test('module links, unread state, disabled routes, guests and denied feeds are l
   const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
   const { WorkspacePage } = await server.ssrLoadModule('/src/modules/WorkspacePages.tsx')
   const { DataTable } = await server.ssrLoadModule('/src/modules/DataTable.tsx')
+  const { createInboxStore } = await server.ssrLoadModule('/src/modules/inboxStore.ts')
   for (const locale of ['en', 'zh']) {
     const page = 'notifications'
     const modules = { notifications: true, analytics: true }
     const account = { session: { user: { subject: 'member' } } }
     const config = { modules }
-    const props = { locale, page, account, config, inbox: { rows: [], count: 0, error: 'forbidden' } }
+    const props = { locale, page, account, config, inbox: { rows: [], count: 0, error: 'forbidden', preferences: createInboxStore('demo', 'member') } }
     const render = (changes = {}) => renderToStaticMarkup(createElement(WorkspacePage, { ...props, ...changes }))
     const nav = renderToStaticMarkup(createElement(WorkspaceNavigation, { page, locale, tools: null, modules, unread: 2 }))
     assert.match(nav, /class="nav-count"[^>]*>2</)

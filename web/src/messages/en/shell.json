@@ -1,4 +1,9 @@
 {
+  "pageFailed": "This page could not be displayed",
+  "recoveryHint": "Reload this page or return to the overview. Unsaved changes may be lost.",
+  "reload": "Reload page",
+  "requestId": "Request ID",
+  "timeout": "The configuration request timed out.",
   "overview": "Overview",
   "discussions": "Discussions",
   "developers": "Developer Center",

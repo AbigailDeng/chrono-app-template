@@ -1,4 +1,9 @@
 {
+  "pageFailed": "无法显示此页面",
+  "recoveryHint": "请重新加载此页面或返回概览。未保存的修改可能会丢失。",
+  "reload": "重新加载页面",
+  "requestId": "请求编号",
+  "timeout": "加载应用配置超时。",
   "overview": "概览",
   "discussions": "讨论区",
   "developers": "开发者中心",

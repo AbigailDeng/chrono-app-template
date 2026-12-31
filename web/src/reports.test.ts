@@ -31,7 +31,8 @@ test('creating with the same request key reuses the receipt and only sends the a
     return Response.json({ task: { ...task, ...input }, replayed: true })
   }
   const change = { ...input, organizationId: 'wrong', session: 'hidden' }
-  await assert.rejects(changeReport(subject, change, signal, transport), /disconnected/)
+  await assert.rejects(changeReport(subject, change, signal, transport),
+    error => error instanceof ReportError && error.problem === 'unavailable' && !error.message.includes('disconnected'))
   assert.equal(calls, 1)
   const replay = await changeReport(subject, change, signal, transport)
   assert.equal(replay.replayed, true)
@@ -42,7 +43,7 @@ test('list pins account, validates ownership and refuses inconsistent permission
   assert.deepEqual(await loadReports(subject, task.id, signal, async (url, init) => {
     assert.equal(url, '/api/v1/agent/tasks?before=' + task.id)
     assert.equal(init?.cache, 'no-store')
-    assert.equal(init?.signal, signal)
+    assert.equal(init?.signal?.aborted, false)
     return Response.json(page)
   }), page)
   const reject = async (diff: object) => assert.rejects(loadReports(subject, '', signal,

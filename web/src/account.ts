@@ -1,3 +1,4 @@
+import { apiJson } from './data/api.ts'
 import type { AgentService } from './config'
 
 export function cliServicePrompt(copy: Record<string, string>, origin: string, service?: AgentService): string | null {
@@ -55,14 +56,11 @@ export function authNotice(marker: string | null): string {
 export async function requestSession(
   action: 'session' | 'logout', signal?: AbortSignal, request: typeof fetch = fetch, expectedSubject?: string,
 ): Promise<BrowserSession> {
-  const response = await request('/api/auth/nyxid/' + action, {
-    method: action === 'logout' ? 'POST' : 'GET', credentials: 'same-origin',
-    headers: { Accept: 'application/json', ...(expectedSubject === undefined ? {} : {
-      'X-Chrono-Expected-Subject': encodeURIComponent(expectedSubject),
-    }) }, cache: 'no-store', signal,
-  })
+  const response = await apiJson<BrowserSession>('session', '/api/auth/nyxid/' + action, {
+    method: action === 'logout' ? 'POST' : 'GET', subject: expectedSubject, signal,
+  }, request)
   if (!response.ok) throw new Error('The session API returned HTTP ' + response.status + '.')
-  const data = await response.json()
+  const data = response.data
   if (typeof data?.enabled !== 'boolean') throw new Error('Unexpected session response.')
   const provider = data.hostedNyxID === true ? { hostedNyxID: true } : {}
   if (data.user === null) return { ...provider, enabled: data.enabled, user: null }
