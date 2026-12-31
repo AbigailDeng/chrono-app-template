@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useRef } from 'react'
 import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowRight, Check, Languages, MountainSnow, RotateCcw, Settings, Undo2 } from 'lucide-react-native'
+import ReviewTabs from './ReviewTabs'
 import { Artwork } from './Artwork'
 import { Button, colors, TextField } from './Controls'
 import { messages } from './messages'
@@ -10,18 +11,28 @@ import type { Action, ReviewState } from './review'
 type Props = {
   state: ReviewState
   dispatch: (action: Action) => void
+  settingsOpen: boolean
   onSettings: () => void
 }
 
 const tones = { waiting: '#87510B', approved: colors.accent, returned: colors.error }
 
-export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
+export default function ReviewScreen(props: Props) {
+  return (
+    <ReviewTabs settingsOpen={props.settingsOpen} state={props.state} dispatch={props.dispatch}>
+      <Editor {...props} />
+    </ReviewTabs>
+  )
+}
+
+function Editor({ state, dispatch, onSettings }: Props) {
   const scroll = useRef<ScrollView>(null)
+  const bodyTop = useRef(0)
   const { width, height, fontScale } = useWindowDimensions()
   const insets = useSafeAreaInsets()
   const available = width - insets.left - insets.right - 40
   const columns = available >= 580 && fontScale < 1.45
-  const editorWidth = columns ? (available - 24) / 2 : available
+  const editorWidth = columns ? (Math.min(available, 1040) - 24) / 2 : available
   const compact = height < 760 || width < 360
   const { locale, items, index } = state
   const t = messages[locale]
@@ -32,13 +43,17 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
   const progress = `${t.progress} ${count} / ${items.length}`
   const stackActions = editorWidth / fontScale < (locale === 'zh' ? 245 : 320)
   const hasNext = items.some((item, i) => i !== index && !item.decision)
-  const revealEditor = () => {
-    if (Keyboard.isVisible()) scroll.current?.scrollToEnd({ animated: false })
-  }
+  const editingTitle = useRef(false)
+  const revealEditor = useCallback(() => {
+    if (!editingTitle.current || !Keyboard.isVisible()) return
+    // In two columns the taller poster determines the end, not the editor.
+    if (columns) scroll.current?.scrollTo({ y: bodyTop.current, animated: false })
+    else scroll.current?.scrollToEnd({ animated: false })
+  }, [columns])
   useEffect(() => {
     const listener = Keyboard.addListener('keyboardDidShow', revealEditor)
     return () => listener.remove()
-  }, [])
+  }, [revealEditor])
   const next = () => {
     Keyboard.dismiss()
     dispatch({ type: 'next' })
@@ -50,7 +65,7 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior="padding">
-      <SafeAreaView style={styles.screen}>
+      <SafeAreaView edges={['top', 'left', 'right']} style={styles.screen}>
         <ScrollView
           ref={scroll}
           onLayout={revealEditor}
@@ -87,9 +102,15 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
             </View>
           </View>
 
-          <View style={[styles.body, columns && styles.columns]}>
+          <View
+            style={[styles.body, columns && styles.columns]}
+            onLayout={event => {
+              bodyTop.current = event.nativeEvent.layout.y
+              revealEditor()
+            }}
+          >
             <View style={[styles.preview, columns && styles.column]}>
-              <View style={[styles.poster, { aspectRatio: compact ? 1.5 : 1.18 }]}>
+              <View style={[styles.poster, { aspectRatio: compact ? 1.6 : 1.32 }]}>
                 <View style={StyleSheet.absoluteFill} pointerEvents="none"><Artwork index={index} /></View>
                 <View style={styles.badge}>
                   <View style={[styles.dot, { backgroundColor: tones[status] }]} />
@@ -135,9 +156,11 @@ export default function ReviewScreen({ state, dispatch, onSettings }: Props) {
               </View>
             </View>
 
-            <View style={[styles.editor, columns && styles.column]}>
+            <View style={[styles.editor, columns && { width: editorWidth }, columns && compact && { gap: 8 }]}>
               <TextField
                 testID="headline" label={t.headline} locked={!!current.decision}
+                onFocusChange={focused => { editingTitle.current = focused }}
+                compact={columns && compact}
                 value={current.title} error={invalid ? t.empty : undefined}
                 onChangeText={title => dispatch({ type: 'edit', title })}
               />
