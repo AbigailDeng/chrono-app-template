@@ -23,7 +23,9 @@ if (result.ok) {
 
 调用者可以显式开启 GET 重试，重试次数为 0、1 或 2，默认 0。仅在连接失败或状态码为 408、502、503、504 时按 200 毫秒、400 毫秒退避。收到 Retry-After 时立即把 HTTP 结果交给上层处理。每次尝试使用独立的取消信号，收到错误状态就中断未读的响应体，再决定是否等待重试。
 
-原生端使用 SDK 55 自带的 `expo/fetch`，Node 使用内置 `fetch`。两端均用 `redirect: 'manual'`，将 3xx 作为 HTTP 错误返回，不跟随 Location。React Native 的全局 `fetch` 会忽略该选项，不能用它替换原生传输。测试注入的传输也要遵守重定向、凭据和取消约定。
+iOS 和 Android GET 使用 SDK 55 自带的 `expo/fetch`，Node 使用内置 `fetch`。这些请求用 `redirect: 'manual'`，将 3xx 作为 HTTP 错误返回，不跟随 Location。React Native 的全局 `fetch` 会忽略该选项。测试注入的传输也要遵守重定向、凭据和取消约定。
+
+Android POST 使用 [本地 Expo 模块](modules/single-post/bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt)。OkHttp 即使关闭连接重试也可能对带 `Retry-After: 0` 的 503 自动重发。模块将正文标为一次性，关闭连接重试、重定向和 Cookie，按剩余总期限和取消信号停止底层请求。Android Expo Go 没有该模块，只能离线审核，设置不显示分享，调用 POST 返回 invalid-request。iOS Expo Go 仍可使用 QA 分享。
 
 | 失败种类 | 建议处理 |
 | --- | --- |
@@ -36,3 +38,18 @@ if (result.ok) {
 POST 传入 `method: 'POST'`、`body` 和 `validate`。POST 永不自动重发。写入超时或中断后，服务端可能已经处理请求，须核对回执后再决定下一步。接口应返回 JSON，空响应会触发 invalid-response。实际用法见 [PostHog QA 上报](src/telemetry.ts)。
 
 在 mobile 目录运行 `node --test src/http.test.ts src/telemetry.test.ts src/environment.test.ts`。测试使用本机临时 HTTP 服务和模拟传输，覆盖 307、308 的实际收件次数、同步及异步超时、授权撤回、重试上限和异常回执，无需真实项目凭据。原生传输还需在两端单独核对回环服务的收件和关闭记录。
+
+## 重建 Android QA 调试包
+
+在已安装锁定依赖的干净 mobile 副本使用 JDK 17 和 Android SDK。保留 modules 目录，改变原生代码或 QA 配置后重新构建。以下是 ARM64 模拟器的隔离验证命令。Gradle 会把公开配置嵌入调试包。手动 Release 测试包保持关闭分享。
+
+```sh
+export APP_VARIANT=qa EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1
+export EXPO_PUBLIC_ANALYTICS_ENV=qa EXPO_PUBLIC_POSTHOG_REGION=us
+export EXPO_PUBLIC_POSTHOG_QA_KEY=phc_mockLocal_only
+pnpm exec expo prebuild --platform android --no-install
+(cd android && ./gradlew --no-daemon -PreactNativeArchitectures=arm64-v8a \
+  -PreactNativeDevServerPort=8172 :single-post:testDebugUnitTest :app:assembleDebug)
+```
+
+JVM 回归通过回环服务确认 307、308、408 和带零秒等待的 503 各只收到一次原 POST。设备验证时先在隔离副本将 telemetry.ts 的 endpoint 固定到本机测试接收器，确认没有真实上报路径，再用专属设备的 adb reverse 映射该端口和 8172。启动同一副本的 `pnpm exec expo start --localhost --port 8172`，用标识和调试签名核验过的 `android/app/build/outputs/apk/debug/app-debug.apk` 执行 [QA 流程](.maestro/qa.yaml) 和 [刷新流程](.maestro/qa-refresh.yaml)。APP_ID 取 QA 包名。另用本机服务逐项核实重定向、408、503、慢回复和撤回时的完整收件、状态和关闭记录。结束后只清理专属设备和本次端口。

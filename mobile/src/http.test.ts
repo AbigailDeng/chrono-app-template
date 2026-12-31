@@ -2,11 +2,58 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import { requestJson } from './http.ts'
+import { androidPostTransport, requestJson } from './http.ts'
 
 const validate = (value: unknown): value is number => typeof value === 'number'
 const read = { validate, retries: 2 } as const
 const url = 'https://example.invalid/queue'
+
+test('a missing Android module disables POST without using another transport', async t => {
+  const fallback = t.mock.method(globalThis, 'fetch', async () => Response.json(42))
+  const unavailable = androidPostTransport(null)
+  assert.equal(unavailable, null)
+  assert.deepEqual(await requestJson(url, { method: 'POST', body: 1, validate }, unavailable),
+    { ok: false, kind: 'invalid-request' })
+  assert.equal(fallback.mock.callCount(), 0)
+})
+
+test('Android delivers only the remaining deadline and releases the completed request', async t => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const events: unknown[] = []
+  const transport = androidPostTransport({
+    PendingPost: class {
+      constructor(...args: unknown[]) { events.push(args) }
+      async send() { return { status: 200, body: '42' } }
+      cancel() { events.push('cancel') }
+      release() { events.push('release') }
+    },
+  })
+  const owner = new AbortController()
+  const body = { toJSON() { now += 30; return { count: 1 } } }
+  const result = await requestJson(url, { method: 'POST', body, timeoutMs: 50, signal: owner.signal, validate }, transport)
+  owner.abort()
+  assert.deepEqual(result, { ok: true, status: 200, data: 42 })
+  assert.deepEqual(events, [[url, '{"count":1}', 20], 'release'])
+})
+
+test('Android cancellation stops the native call and discards its late reply', async () => {
+  const owner = new AbortController()
+  const events: string[] = []
+  const transport = androidPostTransport({
+    PendingPost: class {
+      async send() {
+        owner.abort()
+        return { status: 200, body: '42' }
+      }
+      cancel() { events.push('cancel') }
+      release() { events.push('release') }
+    },
+  })
+  const result = await requestJson(url, { method: 'POST', body: 1, signal: owner.signal, validate }, transport)
+  assert.deepEqual(result, { ok: false, kind: 'cancelled' })
+  assert.deepEqual(events, ['cancel', 'release'])
+})
 
 test('a real GET recovers from 503 and a POST is sent only once', async t => {
   const calls: string[] = []

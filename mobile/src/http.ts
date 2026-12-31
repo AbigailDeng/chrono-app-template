@@ -11,22 +11,56 @@ type Options<T> = {
 
 const transient = new Set([408, 502, 503, 504])
 
+type Transport = (url: string, init: RequestInit, deadline: number) => Promise<Response>
+type AndroidPostModule = {
+  PendingPost: new (url: string, body: string, remainingMs: number) => {
+    send(): Promise<{ status: number; body: string | null }>
+    cancel(): void
+    release(): void
+  }
+}
+
+// Expo Go cannot mark an OkHttp request body as one-shot. Never fall back to fetch there.
+export function androidPostTransport(module: AndroidPostModule | null): Transport | null {
+  if (!module?.PendingPost) return null
+  return async (url, init, deadline) => {
+    const { body, signal } = init
+    const remaining = Math.ceil(deadline - performance.now())
+    if (typeof body !== 'string' || signal?.aborted || remaining <= 0) throw new Error('Invalid POST')
+    const call = new module.PendingPost(url, body, remaining)
+    const cancel = () => call.cancel()
+    signal?.addEventListener('abort', cancel)
+    try {
+      if (signal?.aborted || performance.now() >= deadline) throw new Error('POST stopped')
+      const reply = await call.send()
+      return new Response(reply.body, { status: reply.status })
+    } finally {
+      signal?.removeEventListener('abort', cancel)
+      call.release()
+    }
+  }
+}
+
 // RN's global fetch ignores redirect mode. Expo config and tests also load this module in Node.
-type Transport = (url: string, init: RequestInit) => Promise<Response>
-const defaultRequest: Transport = typeof navigator !== 'undefined' && navigator.product === 'ReactNative'
+const native = typeof navigator !== 'undefined' && navigator.product === 'ReactNative'
+const defaultRequest: Transport = native
   ? (require('expo/fetch') as typeof import('expo/fetch')).fetch
   : fetch
+const post = native && require('react-native').Platform.OS === 'android'
+  ? androidPostTransport((require('expo') as typeof import('expo')).requireOptionalNativeModule<AndroidPostModule>('SinglePost'))
+  : defaultRequest
+export const canPost = post !== null
 
 export async function requestJson<T>(
   url: string,
   options: Options<T>,
-  request: Transport = defaultRequest,
+  request: Transport | null = options.method === 'POST' ? post : defaultRequest,
 ): Promise<JsonResult<T>> {
   const start = performance.now()
   const { signal, timeoutMs = 10_000, method = 'GET' } = options
   const retries = options.method === 'POST' ? 0 : options.retries ?? 0
   if (signal?.aborted) return { ok: false, kind: 'cancelled' }
-  if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647 ||
+  if (!request || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 2_147_483_647 ||
       !Number.isInteger(retries) || retries < 0 || retries > 2 ||
       (method !== 'GET' && method !== 'POST')) {
     return { ok: false, kind: 'invalid-request' }
@@ -76,7 +110,7 @@ export async function requestJson<T>(
       let response: Response | null
       active = new AbortController()
       try {
-        response = await Promise.race([request(url, { ...init, signal: active.signal }), stopped])
+        response = await Promise.race([request(url, { ...init, signal: active.signal }, deadline), stopped])
       } catch {
         if (interrupted()) break
         if (attempt < retries) continue

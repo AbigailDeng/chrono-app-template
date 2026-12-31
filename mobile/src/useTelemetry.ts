@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { AppState, Platform } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import Constants from 'expo-constants'
+import { canPost } from './http'
 import type { Action, ReviewState } from './review'
 import { qaTarget, startSession, type Session } from './telemetry'
 
 const extra = Constants.expoConfig?.extra
-const target = __DEV__ && extra?.appVariant === 'qa'
+const target = __DEV__ && canPost && extra?.appVariant === 'qa'
   ? qaTarget(extra.posthogQA?.token, extra.posthogQA?.region)
   : null
 
