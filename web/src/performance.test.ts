@@ -84,7 +84,7 @@ test('sends only measured scalars with the anonymous ID, including genuine zeroe
         },
       })
       calls.push(name)
-      return Response.json({ status: 1 })
+      return Response.json({ status: 'Ok' })
     })
     const reading = { ...example, name, entries: [{ url: 'private' }], title: 'private', distinct_id: 'account' }
     await report(reading)
@@ -120,6 +120,7 @@ test('discards invalid or anonymous-ID-free readings, including a late import af
 
 test('distinguishes HTTP, transport and ingestion errors from acceptance', async () => {
   for (const request of [async () => Response.json({ status: 0 }), async () => Response.json({}, { status: 503 }),
+    async () => Response.json({ status: 'ok' }), async () => Response.json({ status: 'Ok' }, { status: 400 }),
     async () => new Response('invalid'), async () => { throw new Error('offline') }]) {
     await assert.rejects(createReporter(target, id, 'ios', signal, request)(example))
   }

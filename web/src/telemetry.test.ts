@@ -60,7 +60,7 @@ test('both business actions and the handled exception send only their fixed, ano
             type: 'Error', value: 'Demo preview failed', mechanism: { handled: true, synthetic: false },
           }] },
         })
-        return Response.json({ status: 1 })
+        return Response.json({ status: region === 'us' ? 'Ok' : 1 })
       })
       assert.equal(result, 'accepted')
       assert.equal(calls, 1)
@@ -70,7 +70,8 @@ test('both business actions and the handled exception send only their fixed, ano
 
 test('failed HTTP, network errors and missing or negative receipts never claim acceptance', async () => {
   for (const response of [Response.json({ status: 1 }, { status: 400 }), new Response('invalid'),
-    Response.json({ status: 0 }), Response.json({}), Response.json({ status: '1' })]) {
+    Response.json({ status: 0 }), Response.json({}), Response.json({ status: '1' }),
+    Response.json({ status: 'Ok' }, { status: 503 }), Response.json({ status: 'OK' })]) {
     await assert.rejects(capture(target, session, '$exception', signal, async () => response), /Capture unavailable/)
   }
   await assert.rejects(capture(target, session, '$exception', signal, async () => { throw new Error('Offline') }), /Offline/)

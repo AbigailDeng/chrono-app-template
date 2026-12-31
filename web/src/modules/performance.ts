@@ -1,4 +1,5 @@
 import { onCLS, onFCP, onINP, onLCP, onTTFB, type Metric } from 'web-vitals'
+import { requireCaptureReceipt } from '../posthog.ts'
 import type { Destination } from './metrics.ts'
 
 const names = ['LCP', 'INP', 'CLS', 'FCP', 'TTFB'] as const
@@ -34,7 +35,7 @@ export function createReporter(target: Destination, id: string, os: Platform, si
         },
       }),
     })
-    if (!signal.aborted && (!response.ok || (await response.json().catch(() => null))?.status !== 1)) throw new Error('Capture unavailable')
+    if (!signal.aborted) await requireCaptureReceipt(response)
   }
 }
 
