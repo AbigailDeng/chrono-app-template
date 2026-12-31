@@ -60,11 +60,45 @@ case ${0##*/} in
             shasum -a 256 "$package" REVISION > SHA256SUMS
         fi
         if [ "$fault" = manifest ]; then echo bad > SHA256SUMS; fi ;;
+    sudo)
+        case "$*" in 'chgrp '*'/dev/kvm'|'chmod g+rw /dev/kvm') ;; *) exit 97 ;; esac ;;
+    sdkmanager) test "$*" = 'emulator system-images;android-36;default;x86_64' ;;
+    avdmanager)
+        test "$*" = 'create avd -n review -k system-images;android-36;default;x86_64 -d pixel_6'
+        read -r answer
+        test "$answer" = no
+        test "$fault" != create-error || exit 14
+        # Without an explicit directory, CLI 12 can index under XDG while the emulator looks in HOME.
+        avd=${ANDROID_AVD_HOME:-"$XDG_CONFIG_HOME/.android/avd"}
+        mkdir -p "$avd/review.avd"
+        [ "$fault" = no-index ] || echo "path=$avd/review.avd" > "$avd/review.ini"
+        [ "$fault" = no-config ] || echo abi.type=x86_64 > "$avd/review.avd/config.ini" ;;
+    emulator)
+        avd=${ANDROID_AVD_HOME:-"$HOME/.android/avd"}
+        test "$avd" = "$RUNNER_TEMP/avd"
+        if [ "$*" = -list-avds ]; then
+            test -s "$avd/review.ini"
+            if [ "$fault" = wrong-name ]; then echo review-extra; else echo review; fi
+            test "$fault" != list-error
+            exit 0
+        fi
+        test "$*" = '-avd review -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader'
+        echo "$$" > "$RUNNER_TEMP/pid"
+        case "$fault" in exited|stale-boot) exit 19 ;; esac
+        exec /bin/sleep 30 ;;
+    sleep) exit 96 ;;
     adb|xcrun)
         echo "$*" >> "$RUNNER_TEMP/device"
         case "$*" in
             "simctl install $IOS_ID simulator/QA App.app") test -s "$4/main.jsbundle" ;;
             "-s $ANDROID_ID install -r mobile-qa.apk") test -s "$5" ;;
+            '-s emulator-5554 shell getprop sys.boot_completed')
+                case "$fault" in exited|stale-boot) /bin/sleep 0.1 ;; esac
+                if [ "$fault" = exited ]; then echo 0; else printf '1\r\n'; fi ;;
+            '-s emulator-5554 emu avd name')
+                if [ "$fault" = wrong-device ]; then echo other; else printf 'review\r\nOK\r\n'; fi ;;
+            '-s emulator-5554 shell settings put secure show_ime_with_hard_keyboard 1'|'-s emulator-5554 shell wm dismiss-keyguard') ;;
+            "-s emulator-5554 install $RUNNER_TEMP/qa-packages/mobile-qa.apk") test -s "$4" ;;
             "simctl launch $IOS_ID $QA_IOS_ID"|"-s $ANDROID_ID shell am start -n $QA_ANDROID_ID/.MainActivity") ;;
             *) exit 98 ;;
         esac ;;
@@ -197,4 +231,39 @@ for platform in ios android; do
             [ "$rc" != 0 ] && [ ! -e "$RUNNER_TEMP/device" ] || { cat "$tmp/log"; exit 1; }
         fi
     done
+done
+
+# Exercise the workflow's device setup through installation. Never invoke a real SDK or device.
+for cmd in sudo sdkmanager avdmanager emulator sleep; do ln -s "$tmp/mock" "$tmp/bin/$cmd"; done
+sed -n '/^      - name: Install the uploaded package /,/^      - /p' "$workflow" |
+    sed -n '/^        run: |$/,/^          failed=0$/s/^          //p' > "$tmp/setup"
+test -s "$tmp/setup"
+export TARGET=android ANDROID_HOME="$tmp/empty-sdk" HOME="$tmp/home" XDG_CONFIG_HOME="$tmp/home/.config"
+unset ANDROID_AVD_HOME
+for fault in good create-error no-index no-config wrong-name list-error exited stale-boot wrong-device; do
+    RUNNER_TEMP="$tmp/avd $fault"
+    mkdir -p "$RUNNER_TEMP/qa-packages"
+    printf apk > "$RUNNER_TEMP/qa-packages/mobile-qa.apk"
+    rc=0
+    /bin/bash --noprofile --norc -e -o pipefail "$tmp/setup" > "$tmp/log" 2>&1 || rc=$?
+    echo "android avd $fault exit=$rc"
+    if [ "$fault" = good ]; then
+        [ "$rc" = 0 ] || { cat "$tmp/log"; exit 1; }
+        grep -Fxq -- "-s emulator-5554 install $RUNNER_TEMP/qa-packages/mobile-qa.apk" "$RUNNER_TEMP/device"
+    else
+        [ "$rc" != 0 ] && ! grep -q ' install ' "$RUNNER_TEMP/device" 2>/dev/null || exit 1
+        case "$fault" in
+            create-error) test "$rc" = 14 ;;
+            no-index|no-config) grep -q 'Missing review AVD' "$tmp/log" ;;
+            wrong-name|list-error) grep -q 'cannot find the review AVD' "$tmp/log" ;;
+            exited|stale-boot) grep -q 'exited before APK installation (status 19)' "$tmp/log" ;;
+            wrong-device) grep -q 'Expected review on emulator-5554' "$tmp/log" ;;
+        esac
+    fi
+    case "$fault" in
+        good|exited|stale-boot|wrong-device)
+            pid=$(cat "$RUNNER_TEMP/pid")
+            ! kill -0 "$pid" 2>/dev/null || exit 1 ;;
+        *) test ! -e "$RUNNER_TEMP/pid" ;;
+    esac
 done
