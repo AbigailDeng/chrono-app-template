@@ -121,18 +121,11 @@ pub fn identifier(length: usize, forbidden_character: bool) -> bool {
     (1..=256).contains(&length) && !forbidden_character
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (rs256 && (!proxy || jwt_type) && kid != Some(false) && (!proxy || kid.is_some())),
+#[cfg_attr(verus_keep_ghost, verus_spec(allowed => ensures
+    allowed == (get && !may_provision),
 ))]
-pub fn jwt_header(rs256: bool, proxy: bool, jwt_type: bool, kid: Option<bool>) -> bool {
-    rs256 && (!proxy || jwt_type) && kid.unwrap_or(!proxy)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(refresh => ensures
-    refresh == (age_secs >= 300 || (missing_key && age_secs >= 5)),
-))]
-pub fn refresh_jwks(age_secs: u64, missing_key: bool) -> bool {
-    age_secs >= 300 || (missing_key && age_secs >= 5)
+pub fn repeatable_identity_read(get: bool, may_provision: bool) -> bool {
+    get && !may_provision
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(retry => ensures
@@ -143,88 +136,10 @@ pub fn retry_identity_get(attempt: u8, header_timeout: bool, time_left: bool) ->
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (elapsed.is_none() || (elapsed matches Some(age) && age >= 5)),
+    ok == (subject && account_read && service_origin),
 ))]
-pub fn jwks_retry_ready(elapsed: Option<u64>) -> bool {
-    match elapsed {
-        Some(age) => age >= 5,
-        None => true,
-    }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (kid != Some(false) && signature != Some(false) && rs256 != Some(false)),
-))]
-pub fn matching_key(kid: Option<bool>, signature: Option<bool>, rs256: Option<bool>) -> bool {
-    kid.unwrap_or(true) && signature.unwrap_or(true) && rs256.unwrap_or(true)
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (audience && !typed && subject && assertion_time
-        && (not_before.is_none() || (not_before matches Some(Some(t)) && t < expiry))),
-))]
-pub fn assertion(
-    audience: bool,
-    typed: bool,
-    subject: bool,
-    assertion_time: bool,
-    not_before: Option<Option<u64>>,
-    expiry: u64,
-) -> bool {
-    audience
-        && !typed
-        && subject
-        && assertion_time
-        && match not_before {
-            None => true,
-            Some(Some(t)) => t < expiry,
-            Some(None) => false,
-        }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (subject && access && delegated && account_read && service_origin
-        && (expiry matches Some(t) && t > now)),
-))]
-pub fn delegation(
-    subject: bool,
-    access: bool,
-    delegated: bool,
-    account_read: bool,
-    service_origin: bool,
-    expiry: Option<u64>,
-    now: u64,
-) -> bool {
-    subject
-        && access
-        && delegated
-        && account_read
-        && service_origin
-        && match expiry {
-            Some(t) => t > now,
-            None => false,
-        }
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (active && subject && issuer && access && (expiry matches Some(t) && t > now)),
-))]
-pub fn introspected(
-    active: bool,
-    subject: bool,
-    issuer: bool,
-    access: bool,
-    expiry: Option<u64>,
-    now: u64,
-) -> bool {
-    active
-        && subject
-        && issuer
-        && access
-        && match expiry {
-            Some(t) => t > now,
-            None => false,
-        }
+pub fn delegation(subject: bool, account_read: bool, service_origin: bool) -> bool {
+    service_delegation(subject, service_origin) && account_read
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (id && org && general && active)))]
@@ -237,6 +152,39 @@ pub fn service_owner(id: bool, org: bool, general: bool, active: bool) -> bool {
 ))]
 pub fn signed_viewer(proxy: bool, has_token: bool, same_subject: bool) -> bool {
     proxy && !has_token && same_subject
+}
+
+pub enum InventoryAnswer<T> {
+    Full(T),
+    MetadataOnly,
+}
+#[cfg_attr(verus_keep_ghost, verus_spec(rows => ensures
+    rows.is_some() == (answer is Full),
+    answer matches InventoryAnswer::Full(value) ==> rows == Some(value),
+))]
+pub fn full_inventory<T>(answer: InventoryAnswer<T>) -> Option<T> {
+    match answer {
+        InventoryAnswer::Full(rows) => Some(rows),
+        InventoryAnswer::MetadataOnly => None,
+    }
+}
+
+pub enum KeyOwner {
+    Person,
+    Organization,
+    Unknown,
+}
+#[cfg_attr(verus_keep_ghost, verus_spec(personal => ensures
+    personal.is_none() == (owner is Unknown),
+    (personal == Some(true)) == (owner is Person),
+    (personal == Some(false)) == (owner is Organization),
+))]
+pub fn personal_key(owner: KeyOwner) -> Option<bool> {
+    match owner {
+        KeyOwner::Person => Some(true),
+        KeyOwner::Organization => Some(false),
+        KeyOwner::Unknown => None,
+    }
 }
 
 pub enum Inventory {
@@ -275,57 +223,52 @@ pub fn flows_to_clear(existing: usize) -> usize {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(expiry => ensures
-    expiry <= session, expiry as int <= now as int + lifetime.unwrap_or(3600),
-    expiry == session || expiry as int == now as int + lifetime.unwrap_or(3600),
+    expiry <= session, expiry as int <= now as int + lifetime,
+    expiry == session || expiry as int == now as int + lifetime,
 ))]
-pub fn grant_expiry(session: u64, now: u64, lifetime: Option<u64>) -> u64 {
-    session.min(now.saturating_add(lifetime.unwrap_or(3600)))
+pub fn grant_expiry(session: u64, now: u64, lifetime: u64) -> u64 {
+    session.min(now.saturating_add(lifetime))
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (bearer && token_length > 0),
-))]
-pub fn exchange_token(bearer: bool, token_length: usize) -> bool {
-    bearer && token_length > 0
-}
-
-pub enum OrgReply {
-    Read,
-    SignIn,
-    NoMembership,
-    Unavailable,
-}
-#[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
-    (r is Read) == (status == 200), (r is SignIn) == (status == 401),
-    (r is NoMembership) == ((status == 403 || status == 404) && membership),
-    (r is Unavailable) == (status != 200 && status != 401 && !(membership && (status == 403 || status == 404))),
-))]
-pub fn org_reply(status: u16, membership: bool) -> OrgReply {
-    match status {
-        200 => OrgReply::Read,
-        401 => OrgReply::SignIn,
-        s if (s == 403 || s == 404) && membership => OrgReply::NoMembership,
-        _ => OrgReply::Unavailable,
-    }
-}
-
-pub enum LoginReply<T> {
-    Exchange(T),
+pub enum LoginReply {
+    Exchange,
     Cancelled,
     Failed,
 }
 #[cfg_attr(verus_keep_ghost, verus_spec(r => ensures
-    (r is Exchange) == (error.is_none() && code.is_some()),
-    r matches LoginReply::Exchange(value) ==> code == Some(value),
+    (r is Exchange) == (error.is_none() && code),
     (r is Cancelled) == (error == Some(true)),
-    (r is Failed) == (error == Some(false) || (error.is_none() && code.is_none())),
+    (r is Failed) == (error == Some(false) || (error.is_none() && !code)),
 ))]
-pub fn login_reply<T>(error: Option<bool>, code: Option<T>) -> LoginReply<T> {
+pub fn login_reply(error: Option<bool>, code: bool) -> LoginReply {
     match (error, code) {
         (Some(true), _) => LoginReply::Cancelled,
-        (None, Some(code)) => LoginReply::Exchange(code),
+        (None, true) => LoginReply::Exchange,
         _ => LoginReply::Failed,
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (length > 0 && length <= 1024 && valid_id),
+))]
+pub fn org_row(length: usize, valid_id: bool) -> bool {
+    (1..=1024).contains(&length) && valid_id
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(result => ensures
+    result == (if service && subject { Some(scoped) } else { None }),
+))]
+pub fn service_access(service: bool, subject: bool, scoped: bool) -> Option<bool> {
+    if service && subject {
+        Some(scoped)
+    } else {
+        None
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (subject && service_origin)))]
+pub fn service_delegation(subject: bool, service_origin: bool) -> bool {
+    subject && service_origin
 }
 
 pub enum Principal {
@@ -353,8 +296,27 @@ pub fn known_role(admin: bool, member: bool, viewer: bool) -> bool {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (id && active)))]
-pub fn delegated_profile(id: bool, active: bool) -> bool {
+pub fn active_subject(id: bool, active: bool) -> bool {
     id && active
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec)]
+pub const PUBLIC_ISSUERS: [&str; 2] = ["https://auth.nyxid.ai", "https://nyx-api.chrono-ai.fun"];
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (issuer@ == PUBLIC_ISSUERS[0]@ || issuer@ == PUBLIC_ISSUERS[1]@),
+))]
+pub fn public_issuer(issuer: &str) -> bool {
+    issuer == PUBLIC_ISSUERS[0] || issuer == PUBLIC_ISSUERS[1]
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
+    ok == (left@ == right@ ||
+        ((left@ == PUBLIC_ISSUERS[0]@ || left@ == PUBLIC_ISSUERS[1]@)
+        && (right@ == PUBLIC_ISSUERS[0]@ || right@ == PUBLIC_ISSUERS[1]@))),
+))]
+pub fn same_issuer(left: &str, right: &str) -> bool {
+    left == right || (public_issuer(left) && public_issuer(right))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures ok == (same_origin && same_issuer)))]

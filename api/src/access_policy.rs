@@ -95,23 +95,6 @@ pub fn claimed_assertion(
     own_receipt && database_millis < expires_millis && now < expires
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (service_account && access_token && (expires matches Some(t) && t > now)),
-))]
-pub fn service_token(
-    service_account: bool,
-    access_token: bool,
-    expires: Option<u64>,
-    now: u64,
-) -> bool {
-    service_account
-        && access_token
-        && match expires {
-            Some(t) => t > now,
-            None => false,
-        }
-}
-
 /// Each of the three signed fields contributes an optional match. No selected
 /// fields cannot constitute an automation rule.
 #[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
@@ -229,30 +212,6 @@ pub fn create_deployment_thread(granted: bool, role: ThreadRole, public: bool) -
     } else {
         None
     }
-}
-
-/// A JWT verifier supplies signature, issuer and audience membership. For
-/// multiple audiences OpenID Connect also requires this client's azp.
-#[cfg_attr(verus_keep_ghost, verus_spec(ok => ensures
-    ok == (nonce_matches && (issued matches Some(t) && t as int <= now as int + 5)
-        && if multiple_audiences { authorized_party == Some(true) } else { authorized_party != Some(false) }),
-))]
-pub fn login_claims(
-    nonce_matches: bool,
-    issued: Option<u64>,
-    now: u64,
-    authorized_party: Option<bool>,
-    multiple_audiences: bool,
-) -> bool {
-    nonce_matches
-        && match issued {
-            Some(t) => t.saturating_sub(now) <= 5,
-            None => false,
-        }
-        && match authorized_party {
-            Some(matches) => matches,
-            None => !multiple_audiences,
-        }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(end => ensures

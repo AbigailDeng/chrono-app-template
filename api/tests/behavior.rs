@@ -10,6 +10,7 @@ use axum::{
     Form,
 };
 use mongodb::bson::oid::ObjectId;
+use ring::digest;
 use std::sync::{LazyLock, Mutex};
 use tower::ServiceExt;
 
@@ -32,8 +33,8 @@ const ORIGIN: &str = "https://portal.example";
 static SIGNER: LazyLock<jsonwebtoken::EncodingKey> = LazyLock::new(|| {
     let key = KeyPair::generate(KeySize::Rsa2048).unwrap();
     let der: Pkcs8V1Der<'_> = key.as_der().unwrap();
-    let info = pkcs8::PrivateKeyInfo::try_from(der.as_ref()).unwrap();
-    jsonwebtoken::EncodingKey::from_rsa_der(info.private_key)
+    let info = pkcs8::PrivateKeyInfoRef::try_from(der.as_ref()).unwrap();
+    jsonwebtoken::EncodingKey::from_rsa_der(info.private_key.as_bytes())
 });
 fn signed(claims: &Value) -> String {
     signed_with_kid(claims, "test")
@@ -43,6 +44,68 @@ pub(crate) fn signed_with_kid(claims: &Value, kid: &str) -> String {
     header.kid = Some(kid.into());
     jsonwebtoken::encode(&header, claims, &SIGNER).unwrap()
 }
+pub(crate) fn access(issuer: &str, subject: &str, id: &str, client: Option<&str>) -> String {
+    static ISSUED: LazyLock<u64> = LazyLock::new(now);
+    let mut claims = json!({"iss":issuer,"aud":issuer,"sub":subject,"iat":*ISSUED,"exp":*ISSUED+3600,
+        "jti":id,"token_type":"access","scope":"openid profile proxy"});
+    if let Some(client) = client {
+        claims["client_id"] = json!(client);
+    }
+    signed(&claims)
+}
+
+fn grant(issuer: &str, subject: &str) -> String {
+    access(issuer, subject, "browser", Some("client"))
+}
+
+fn delegation(id: &str) -> String {
+    static ISSUED: LazyLock<u64> = LazyLock::new(now);
+    signed(
+        &json!({"iss":"https://id.example","aud":"https://id.example","sub":"alice",
+        "iat":*ISSUED,"exp":*ISSUED+300,"jti":id,"token_type":"access","scope":"account:read",
+        "act":{"sub":"studio"},"delegated":true,"delegation_origin":"service"}),
+    )
+}
+
+fn forwarded(issuer: &str, subject: &str, id: &str) -> String {
+    let client = (id == "viewer-token").then_some("another-app");
+    format!("Bearer {}", access(issuer, subject, id, client))
+}
+
+fn use_provider(state: &Application, url: &Url) {
+    assert!(state
+        .browser
+        .as_ref()
+        .unwrap()
+        .provider
+        .set(Provider {
+            issuer: "https://issuer.example".into(),
+            authorization_endpoint: url.join("authorize").unwrap(),
+            token_endpoint: url.join("token").unwrap(),
+            jwks_uri: url.join("keys").unwrap(),
+            introspection_endpoint: None,
+        })
+        .is_ok());
+}
+
+fn org_authorization(id: &str, role: &str) -> Json<Value> {
+    Json(
+        json!({"id":id,"your_role":role,"member_count":2,"is_primary":false,
+        "active_invite_count":0,"remote_credential_integrity_verification_opt_out":false,
+        "created_at":"then","updated_at":"now"}),
+    )
+}
+
+fn service_account(subject: &str, owner: &str) -> Json<Value> {
+    Json(
+        json!({"id":subject,"owner_id":owner,"purpose":"general","is_active":true,
+        "catalog_scope_authorized":false,"platform_protected":false,"credential_generation":1,
+        "curation_grant":null,"name":"worker","description":null,"client_id":"client",
+        "secret_prefix":"fixture","allowed_scopes":"proxy","role_ids":[],"rate_limit_override":null,
+        "created_by":"person","created_at":"then","updated_at":"now","last_authenticated_at":null}),
+    )
+}
+
 fn settings() -> Settings {
     [
         ("PUBLIC_BASE_URL", ORIGIN),
@@ -56,6 +119,18 @@ fn settings() -> Settings {
 }
 fn defaults() -> Value {
     json!({"name":" Studio ","permissionNamespace":"fixture","layout":"focus","theme":"nyx"})
+}
+fn setup_connection() -> Value {
+    serde_json::from_str(include_str!("fixtures/nyxid-key.json")).unwrap()
+}
+fn setup_catalog() -> Value {
+    let mut entry: Value =
+        serde_json::from_str(include_str!("fixtures/nyxid-catalog.json")).unwrap();
+    entry["base_url"] = json!(ORIGIN);
+    entry
+}
+fn organization_source() -> Value {
+    json!({"type":"org","allowed":true,"avatar_url":null,"org_id":"org","org_name":"Organization","role":"admin"})
 }
 async fn call(
     app: &App,
@@ -293,6 +368,9 @@ async fn account_links_follow_the_hosted_deployment_identity() {
         )
         .await
     };
+    let a = Application::new(defaults(), &env).await.unwrap();
+    assert_eq!(config(a).await["agentService"], json!({"id":"custom"}));
+    env.insert("NYXID_JWT_ISSUER".into(), "https://auth.nyxid.ai".into());
     let a = Application::new(defaults(), &env).await.unwrap();
     assert_eq!(config(a).await["agentService"], json!({"id":"custom"}));
     env.insert("NYXID_ADDITIONAL_SERVICE_IDS".into(), "extra,".into());
@@ -560,12 +638,12 @@ async fn session_purpose_authority_expiry_and_write_origin() {
     assert_eq!(headers["location"], "/en/account?auth=failed");
 }
 
-struct MockServer {
-    url: Url,
+pub(crate) struct MockServer {
+    pub(crate) url: Url,
     task: tokio::task::JoinHandle<()>,
 }
 impl MockServer {
-    async fn start(routes: Router) -> Self {
+    pub(crate) async fn start(routes: Router) -> Self {
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = Url::parse(&format!("http://{}/", socket.local_addr().unwrap())).unwrap();
         let task = tokio::spawn(async move { axum::serve(socket, routes).await.unwrap() });
@@ -577,11 +655,696 @@ impl Drop for MockServer {
         self.task.abort();
     }
 }
+
+#[tokio::test]
+async fn typed_setup_preserves_inventory_destinations_and_provider_statuses() {
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    let inventory = Arc::new(Mutex::new((StatusCode::OK, json!({"keys":[]}))));
+    let entry = Arc::new(Mutex::new((StatusCode::OK, setup_catalog())));
+    let link = Arc::new(Mutex::new((
+        StatusCode::OK,
+        json!({
+            "id":"link", "expires_at":"2026-12-28T12:00:00Z",
+            "connect_url":"https://nyxid.ai/connect/nyx_clk_fixture"
+        }),
+    )));
+    let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callers = Arc::new(Mutex::new(Vec::new()));
+    let provider = MockServer::start(
+        Router::new()
+            .route(
+                "/api/v1/keys",
+                get({
+                    let inventory = inventory.clone();
+                    let callers = callers.clone();
+                    move |headers: HeaderMap| {
+                        let (status, value) = inventory.lock().unwrap().clone();
+                        callers
+                            .lock()
+                            .unwrap()
+                            .push(headers["authorization"].clone());
+                        async move { (status, Json(value)) }
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/catalog/studio",
+                get({
+                    let entry = entry.clone();
+                    move || {
+                        let (status, value) = entry.lock().unwrap().clone();
+                        async move { (status, Json(value)) }
+                    }
+                }),
+            )
+            .route(
+                "/api/v1/connect-links",
+                post({
+                    let link = link.clone();
+                    let posts = posts.clone();
+                    move |Json(input): Json<Value>| {
+                        assert_eq!(input, json!({"service_slug":"studio"}));
+                        posts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let (status, value) = link.lock().unwrap().clone();
+                        async move { (status, Json(value)) }
+                    }
+                }),
+            ),
+    )
+    .await;
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.join("ignored-prefix/").unwrap();
+    let service = catalog::AgentService {
+        id: "studio-id".into(),
+        catalog_slug: Some("studio".into()),
+    };
+    let first = grant("https://issuer.example", "caller-one");
+    let second = grant("https://issuer.example", "caller-two");
+    let destination = || service_setup::destination(&app, &first, &service, "studio", ORIGIN);
+    assert_eq!(
+        destination().await.unwrap().as_str(),
+        "https://nyxid.ai/connect/nyx_clk_fixture"
+    );
+    let mut personal = setup_connection();
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(
+        destination().await.unwrap().as_str(),
+        "https://nyxid.ai/keys?tab=nyxid&action=setup-agent&service=mine"
+    );
+    service_setup::destination(&app, &second, &service, "studio", ORIGIN)
+        .await
+        .unwrap();
+    {
+        let observed = callers.lock().unwrap();
+        assert!(observed[1] == format!("Bearer {first}"));
+        assert!(observed[2] == format!("Bearer {second}"));
+    }
+    personal["is_active"] = json!(false);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(
+        destination().await.unwrap().as_str(),
+        "https://nyxid.ai/keys/services/catalog:studio-id"
+    );
+    personal["is_active"] = json!(true);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal,personal]}));
+    assert_eq!(
+        destination().await.unwrap().as_str(),
+        "https://nyxid.ai/keys/services/catalog:studio-id"
+    );
+    personal["credential_source"] = organization_source();
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(
+        destination().await.unwrap().as_str(),
+        "https://nyxid.ai/connect/nyx_clk_fixture"
+    );
+    personal["catalog_service_id"] = json!("another-id");
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[personal]}));
+    assert_eq!(
+        destination().await.unwrap_err().0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    let before = posts.load(std::sync::atomic::Ordering::Relaxed);
+    for status in [401, 403, 404, 409, 429, 500, 503] {
+        *inventory.lock().unwrap() = (
+            StatusCode::from_u16(status).unwrap(),
+            json!({"error":"refused"}),
+        );
+        let error = destination().await.unwrap_err();
+        assert_eq!(error.0.as_u16(), if status == 401 { 401 } else { 503 });
+    }
+    for evidence in [
+        json!({"keys":[{"id":"incomplete"}]}),
+        json!({}),
+        json!({"keys":null}),
+    ] {
+        *inventory.lock().unwrap() = (StatusCode::OK, evidence);
+        assert_eq!(
+            destination().await.unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+    let mut metadata = setup_connection();
+    metadata
+        .as_object_mut()
+        .unwrap()
+        .remove("credential_source");
+    metadata["skills_manifest_digest"] = json!("");
+    metadata["recommended_skills"] = Value::Null;
+    let metadata = json!({"keys":[metadata]});
+    assert!(matches!(
+        serde_json::from_value::<nyxid_api::KeyListReadResponse>(metadata.clone()).unwrap(),
+        nyxid_api::KeyListReadResponse::KeyMetadataListResponse(_)
+    ));
+    *inventory.lock().unwrap() = (StatusCode::OK, metadata);
+    assert_eq!(
+        destination().await.unwrap_err().0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), before);
+    *inventory.lock().unwrap() = (StatusCode::OK, json!({"keys":[]}));
+    for invalid in [
+        "https://other.example",
+        "https://portal.example/private",
+        "not a URL",
+    ] {
+        let mut wrong = setup_catalog();
+        wrong["base_url"] = json!(invalid);
+        *entry.lock().unwrap() = (StatusCode::OK, wrong);
+        assert_eq!(
+            destination().await.unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+    *entry.lock().unwrap() = (StatusCode::OK, setup_catalog());
+    for invalid in [
+        "https://other.example/connect/nyx_clk_fixture",
+        "http://nyxid.ai/connect/nyx_clk_fixture",
+        "https://nyxid.ai/connect/",
+    ] {
+        link.lock().unwrap().1["connect_url"] = json!(invalid);
+        assert_eq!(
+            destination().await.unwrap_err().0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+    }
+}
+
+#[tokio::test]
+async fn library_transport_bounds_bodies_preserves_status_and_never_follows_redirects() {
+    let provider = MockServer::start(
+        Router::new()
+            .route("/body", get(|| async { "1234" }))
+            .route(
+                "/redirect",
+                get(|| async { (StatusCode::FOUND, [("location", "/body")], "") }),
+            )
+            .route(
+                "/denied",
+                get(|| async { (StatusCode::UNAUTHORIZED, "denied") }),
+            )
+            .route(
+                "/slow",
+                get(|| async {
+                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    "late"
+                }),
+            ),
+    )
+    .await;
+    let transport = identity::Transport(
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_millis(50))
+            .build()
+            .unwrap(),
+    );
+    let request = |path: &str| {
+        Request::builder()
+            .uri(provider.url.join(path).unwrap().as_str())
+            .body(Vec::new())
+            .unwrap()
+    };
+    let reply = nyxid_client::Transport::send(&transport, request("body"), 4)
+        .await
+        .unwrap();
+    assert_eq!(reply.body(), b"1234");
+    assert!(matches!(
+        nyxid_client::Transport::send(&transport, request("body"), 3).await,
+        Err(nyxid_client::NoAnswer::Status(StatusCode::OK))
+    ));
+    assert_eq!(
+        nyxid_client::Transport::send(&transport, request("redirect"), 0)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::FOUND
+    );
+    assert_eq!(
+        nyxid_client::Transport::send(&transport, request("denied"), 6)
+            .await
+            .unwrap()
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
+    assert!(matches!(
+        nyxid_client::Transport::send(&transport, request("slow"), 4).await,
+        Err(nyxid_client::NoAnswer::Lost)
+    ));
+}
+
+#[tokio::test]
+async fn typed_setup_waits_for_the_original_provisioning_response() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = Arc::new(AtomicUsize::new(0));
+    let count = calls.clone();
+    let provider = MockServer::start(Router::new().route(
+        "/api/v1/keys",
+        get(move || {
+            let first = count.fetch_add(1, Ordering::SeqCst) == 0;
+            async move {
+                if first {
+                    tokio::time::sleep(Duration::from_millis(4500)).await;
+                }
+                StatusCode::UNAUTHORIZED
+            }
+        }),
+    ))
+    .await;
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+    let service = catalog::AgentService {
+        id: "studio-id".into(),
+        catalog_slug: Some("studio".into()),
+    };
+    let result = service_setup::destination(
+        &app,
+        &grant("https://issuer.example", "caller"),
+        &service,
+        "studio",
+        ORIGIN,
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert_eq!(result.unwrap_err().0, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn typed_setup_does_not_retry_a_lost_link_response() {
+    let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let provider = MockServer::start(
+        Router::new()
+            .route("/api/v1/keys", get(|| async { Json(json!({"keys":[]})) }))
+            .route(
+                "/api/v1/catalog/studio",
+                get(|| async { Json(setup_catalog()) }),
+            )
+            .route(
+                "/api/v1/connect-links",
+                post({
+                    let posts = posts.clone();
+                    move || {
+                        posts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        async move {
+                            axum::response::Response::new(Body::from_stream(
+                                futures_util::stream::once(async {
+                                    Err::<axum::body::Bytes, _>(std::io::Error::other(
+                                        "fixture lost response",
+                                    ))
+                                }),
+                            ))
+                        }
+                    }
+                }),
+            ),
+    )
+    .await;
+    let mut app = Application::new(defaults(), &settings()).await.unwrap();
+    Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+    let service = catalog::AgentService {
+        id: "studio-id".into(),
+        catalog_slug: Some("studio".into()),
+    };
+    assert_eq!(
+        service_setup::destination(
+            &app,
+            &grant("https://issuer.example", "caller"),
+            &service,
+            "studio",
+            ORIGIN
+        )
+        .await
+        .unwrap_err()
+        .0,
+        StatusCode::SERVICE_UNAVAILABLE
+    );
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 1);
+}
+
+#[tokio::test]
+async fn typed_setup_preserves_unauthorized_without_reading_refusal_bodies() {
+    use futures_util::StreamExt;
+    for mode in ["oversized", "interrupted", "stalled"] {
+        let provider = MockServer::start(Router::new().route(
+            "/api/v1/keys",
+            get(move || async move {
+                let body = if mode == "oversized" {
+                    Body::from(vec![b'x'; 20 * 1024 * 1024 + 1])
+                } else {
+                    let first = futures_util::stream::once(async {
+                        Ok::<_, std::io::Error>(axum::body::Bytes::from_static(b"{"))
+                    });
+                    let rest = futures_util::stream::once(async move {
+                        tokio::time::sleep(if mode == "stalled" {
+                            Duration::from_secs(2)
+                        } else {
+                            Duration::from_millis(10)
+                        })
+                        .await;
+                        Err::<axum::body::Bytes, _>(std::io::Error::other(
+                            "fixture interrupted refusal",
+                        ))
+                    });
+                    Body::from_stream(first.chain(rest))
+                };
+                axum::response::Response::builder()
+                    .status(StatusCode::UNAUTHORIZED)
+                    .body(body)
+                    .unwrap()
+            }),
+        ))
+        .await;
+        let mut app = Application::new(defaults(), &settings()).await.unwrap();
+        Arc::get_mut(&mut app).unwrap().org_base = provider.url.clone();
+        let service = catalog::AgentService {
+            id: "studio-id".into(),
+            catalog_slug: Some("studio".into()),
+        };
+        let result = tokio::time::timeout(
+            Duration::from_secs(1),
+            service_setup::destination(
+                &app,
+                &grant("https://issuer.example", "caller"),
+                &service,
+                "studio",
+                ORIGIN,
+            ),
+        )
+        .await;
+        assert!(
+            result.is_ok(),
+            "{mode}: refusal headers must finish the call"
+        );
+        assert_eq!(
+            result.unwrap().unwrap_err().0,
+            StatusCode::UNAUTHORIZED,
+            "{mode}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn library_sign_in_keeps_flow_cookies_locale_and_callback_rejections() {
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let browser = app.browser.as_ref().unwrap();
+    browser
+        .provider
+        .set(Provider {
+            issuer: "https://issuer.example".into(),
+            authorization_endpoint: Url::parse("https://signin.example/authorize").unwrap(),
+            token_endpoint: Url::parse("https://issuer.example/token").unwrap(),
+            jwks_uri: Url::parse("https://issuer.example/keys").unwrap(),
+            introspection_endpoint: Some("https://issuer.example/introspect".into()),
+        })
+        .ok()
+        .unwrap();
+    let (status, headers, _) = call(
+        &app,
+        M::GET,
+        "/api/auth/nyxid/authorize?lang=zh",
+        HeaderMap::new(),
+        Value::Null,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FOUND);
+    let address = Url::parse(headers[LOCATION].to_str().unwrap()).unwrap();
+    assert_eq!(
+        address.origin().ascii_serialization(),
+        "https://signin.example"
+    );
+    let query: HashMap<_, _> = address.query_pairs().into_owned().collect();
+    assert_eq!(query["scope"], "openid profile");
+    assert_eq!(
+        query["redirect_uri"],
+        format!("{ORIGIN}/api/auth/nyxid/callback")
+    );
+    assert_eq!(query["code_challenge_method"], "S256");
+    let cookie = headers[SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    let mut flow = HeaderMap::new();
+    flow.insert("cookie", cookie.parse().unwrap());
+    let purpose = format!("flow-{}", query["state"]);
+    let (memory, locale) = browser
+        .read::<(SignInMemory, Option<String>)>(&flow, &purpose)
+        .unwrap();
+    let stored = serde_json::to_value(&memory).unwrap();
+    assert_eq!(stored["state"], query["state"]);
+    assert_eq!(stored["nonce"], query["nonce"]);
+    let verifier = stored["verifier"].as_str().unwrap();
+    assert_eq!(locale.as_deref(), Some("zh"));
+    assert!(
+        B64.encode(digest::digest(&digest::SHA256, verifier.as_bytes())) == query["code_challenge"]
+    );
+    let callback = format!(
+        "/api/auth/nyxid/callback?state={}&error=access_denied",
+        query["state"]
+    );
+    let (_, cancelled, _) = call(&app, M::GET, &callback, flow.clone(), Value::Null).await;
+    assert_eq!(cancelled[LOCATION], "/zh/account?auth=cancelled");
+    assert!(cancelled[SET_COOKIE]
+        .to_str()
+        .unwrap()
+        .contains("Max-Age=0"));
+    let wrong_issuer = format!(
+        "/api/auth/nyxid/callback?state={}&code=unused&iss=https%3A%2F%2Fother.example",
+        query["state"]
+    );
+    let (_, failed, _) = call(&app, M::GET, &wrong_issuer, flow.clone(), Value::Null).await;
+    assert_eq!(failed[LOCATION], "/zh/account?auth=failed");
+    flow.append("cookie", cookie.parse().unwrap());
+    let (_, duplicate, _) = call(&app, M::GET, &callback, flow, Value::Null).await;
+    assert!(duplicate[LOCATION]
+        .to_str()
+        .unwrap()
+        .ends_with("auth=failed"));
+    let expired = browser.seal(&purpose, (memory, Some("zh")), now());
+    let mut old = HeaderMap::new();
+    old.insert(
+        "cookie",
+        format!("__Host-chrono-{purpose}={expired}")
+            .parse()
+            .unwrap(),
+    );
+    let (_, expired, _) = call(&app, M::GET, &callback, old, Value::Null).await;
+    assert!(expired[LOCATION].to_str().unwrap().ends_with("auth=failed"));
+}
+
+#[tokio::test]
+async fn id_token_library_binds_claims_without_signature_failure_fallback() {
+    let keys =
+        nyxid_client::Jwks::from_json(&serde_json::to_vec(&jwks().await.0).unwrap()).unwrap();
+    let access = grant("https://issuer.example", "alice");
+    let expected = nyxid_client::Expected {
+        client_id: "client",
+        issuers: &["https://issuer.example"],
+        nonce: Some("nonce"),
+        access_token: Some(&access),
+    };
+    let claims = json!({"sub":"alice", "iss":"https://issuer.example", "aud":"client", "iat":now(), "exp":now()+600, "nonce":"nonce", "name":"Alice"});
+    let verify = |token: &str| nyxid_client::verify_id_token(token, &keys, &expected);
+    let person = verify(&signed(&claims)).unwrap();
+    assert_eq!(person.subject, "alice");
+    assert_eq!(person.name.as_deref(), Some("Alice"));
+    assert_eq!(person.issuer, claims["iss"]);
+    assert_eq!(person.expires, claims["exp"].as_i64().unwrap());
+    for (field, value) in [
+        ("nonce", json!("other")),
+        ("aud", json!("other")),
+        ("iss", json!("https://other.example")),
+        ("exp", json!(now() - 1)),
+        ("iat", json!(now() + 60)),
+        ("nbf", json!(now() + 60)),
+        ("sub", json!("")),
+        ("at_hash", json!("wrong")),
+        ("iat", Value::Null),
+    ] {
+        let mut invalid = claims.clone();
+        invalid[field] = value;
+        assert!(verify(&signed(&invalid)).is_err(), "{field}");
+    }
+    let mut hashed = claims.clone();
+    hashed["azp"] = json!("client");
+    hashed["at_hash"] =
+        json!(B64.encode(&digest::digest(&digest::SHA256, access.as_bytes()).as_ref()[..16]));
+    assert!(verify(&signed(&hashed)).is_ok());
+    let mut damaged = signed(&claims).into_bytes();
+    let signature = damaged.iter().rposition(|byte| *byte == b'.').unwrap() + 1;
+    damaged[signature] = if damaged[signature] == b'A' {
+        b'B'
+    } else {
+        b'A'
+    };
+    assert!(verify(&String::from_utf8(damaged).unwrap()).is_err());
+    let mut legacy = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::RS256);
+    let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
+    assert!(verify(&token).is_err());
+    legacy.kid = Some("test".into());
+    legacy.typ = Some("legacy-id-token".into());
+    let token = jsonwebtoken::encode(&legacy, &claims, &SIGNER).unwrap();
+    assert!(verify(&token).is_err());
+}
+
+#[tokio::test]
+async fn pre_migration_session_and_grant_envelopes_remain_readable() {
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let browser = app.browser.as_ref().unwrap();
+    let legacy = |purpose: &str, value: Value, nonce: [u8; 12]| {
+        let key =
+            aead::LessSafeKey::new(aead::UnboundKey::new(&aead::AES_256_GCM, &[7; 32]).unwrap());
+        let associated = serde_json::to_vec(&(ORIGIN, "client", DISCOVERY, purpose)).unwrap();
+        let mut bytes = serde_json::to_vec(&json!([now() + 600, value])).unwrap();
+        key.seal_in_place_append_tag(
+            aead::Nonce::assume_unique_for_key(nonce),
+            aead::Aad::from(associated),
+            &mut bytes,
+        )
+        .unwrap();
+        B64.encode([nonce.as_slice(), &bytes].concat())
+    };
+    let session = legacy(
+        "session",
+        json!({"user":{"subject":"legacy-user","name":"Legacy"},"grant":"legacy-grant"}),
+        [1; 12],
+    );
+    let restored = browser.open::<Session>("session", &session).unwrap();
+    assert_eq!(restored.user.subject, "legacy-user");
+    assert_eq!(restored.grant.as_deref(), Some("legacy-grant"));
+    let purpose = "grant:legacy-user:legacy-grant";
+    let access = grant("https://issuer.example", "legacy-user");
+    let grant = legacy(purpose, json!(access), [2; 12]);
+    assert!(browser.open::<String>(purpose, &grant).unwrap() == access);
+    assert!(browser
+        .open::<String>("grant:other:legacy-grant", &grant)
+        .is_none());
+    assert_eq!(
+        access_policy::session_end(now() + 7200, now()),
+        now() + 3600
+    );
+}
+
+async fn slow_keys() -> Body {
+    let document = serde_json::to_vec(&jwks().await.0).unwrap();
+    Body::from_stream(futures_util::stream::once(async move {
+        tokio::time::sleep(Duration::from_secs(6)).await;
+        Ok::<_, std::io::Error>(document)
+    }))
+}
+
+#[tokio::test]
+async fn proxy_library_deadline_cannot_replace_the_existing_body_read_contract() {
+    let provider = MockServer::start(Router::new().route("/keys", get(slow_keys))).await;
+    let http = reqwest::Client::builder()
+        .timeout(Duration::from_secs(8))
+        .build()
+        .unwrap();
+    let uri = provider.url.join("keys").unwrap();
+    let client = nyxid_client::NyxId::builder("https://issuer.example")
+        .endpoint(nyxid_client::Endpoint::PublicKeys, uri.as_str())
+        .transport(identity::Transport(http.clone()))
+        .build()
+        .unwrap();
+    let services = [nyxid_client::Service {
+        id: "service".into(),
+        audience: "audience".into(),
+    }];
+    let token = signed(
+        &json!({"sub":"alice","iss":"https://issuer.example","aud":"audience","iat":now(),"exp":now()+60,"jti":"assertion","nyx_service_id":"service"}),
+    );
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let configured = identity::client(&app, "https://issuer.example", &uri)
+        .unwrap()
+        .build()
+        .unwrap();
+    let (original, library) = tokio::join!(
+        configured.identity(&services, &token),
+        client.identity(&services, &token)
+    );
+    assert!(original.is_ok());
+    assert!(matches!(
+        library,
+        Err(nyxid_client::Error::Unavailable(
+            nyxid_client::NoAnswer::TooSlow
+        ))
+    ));
+}
 pub(crate) async fn jwks() -> Json<Value> {
     let mut key =
         jsonwebtoken::jwk::Jwk::from_encoding_key(&SIGNER, jsonwebtoken::Algorithm::RS256).unwrap();
     key.common.key_id = Some("test".into());
     Json(json!({"keys":[key]}))
+}
+
+#[tokio::test]
+async fn public_nyxid_issuer_aliases_allow_mixed_identity_and_delegation() {
+    const CUSTOM: &str = "https://third.example";
+    const NEW: &str = "https://auth.nyxid.ai";
+    const OLD: &str = "https://nyx-api.chrono-ai.fun";
+    let keys = MockServer::start(Router::new().route("/keys", get(jwks))).await;
+    let app = Application::new(defaults(), &settings()).await.unwrap();
+    let make_client = |issuer: &str| {
+        identity::client(&app, issuer, &keys.url.join("keys").unwrap())
+            .unwrap()
+            .build()
+            .unwrap()
+    };
+    let assertion = |issuer: &str, id: &str| {
+        signed(&json!({"iss":issuer,"aud":"audience","sub":"alice",
+            "iat":now(),"exp":now()+60,"jti":id,"nyx_service_id":"service"}))
+    };
+    let delegated = |issuer: &str, audience: &str| {
+        signed(&json!({"iss":issuer,"aud":audience,"sub":"alice",
+            "iat":now(),"exp":now()+300,"jti":"delegation","token_type":"access",
+            "scope":"account:read","act":{"sub":"studio"},"delegated":true,
+            "delegation_origin":"service"}))
+    };
+    let services = [nyxid_client::Service {
+        id: "service".into(),
+        audience: "audience".into(),
+    }];
+    for (configured, asserted, token_issuer) in [
+        (NEW, NEW, OLD),
+        (NEW, OLD, NEW),
+        (OLD, OLD, NEW),
+        (OLD, NEW, OLD),
+        (CUSTOM, CUSTOM, CUSTOM),
+    ] {
+        let client = make_client(configured);
+        let identity = client
+            .identity(&services, &assertion(asserted, "identity"))
+            .await
+            .unwrap()
+            .repeatable();
+        let token = delegated(token_issuer, token_issuer);
+        assert_eq!(
+            client.delegation(&token).await.unwrap().subject,
+            identity.subject
+        );
+        let bearer = access(token_issuer, "alice", "forwarded", Some("other-app"));
+        client.forwarded_token(&identity, &bearer).await.unwrap();
+        assert!(policy::same_issuer(configured, token_issuer));
+        assert!(!policy::grant_provider(
+            false,
+            policy::same_issuer(configured, token_issuer)
+        ));
+    }
+    for (configured, foreign) in [(NEW, CUSTOM), (CUSTOM, OLD)] {
+        let client = make_client(configured);
+        assert!(client
+            .identity(&services, &assertion(foreign, "foreign"))
+            .await
+            .is_err());
+        assert!(client
+            .delegation(&delegated(foreign, configured))
+            .await
+            .is_err());
+        assert!(client
+            .delegation(&delegated(configured, foreign))
+            .await
+            .is_err());
+        assert!(!policy::same_issuer(configured, foreign));
+    }
 }
 
 #[tokio::test]
@@ -598,8 +1361,10 @@ async fn default_proxy_validates_signature_claims_and_single_use() {
 
 async fn proxy_contract(redis_url: Option<String>) {
     use std::sync::atomic::{AtomicUsize, Ordering};
+    const ISSUER: &str = "https://id.example";
     let calls = Arc::new(AtomicUsize::new(0));
     let identity_calls = Arc::new(AtomicUsize::new(0));
+    let userinfo_calls = Arc::new(AtomicUsize::new(0));
     let identity_data = Arc::new(Mutex::new(json!({
         "active":true,"sub":"alice","iss":"https://id.example","exp":now()+600,
         "token_type":"access","roles":["editor","admin","editor"],"groups":[],
@@ -619,7 +1384,7 @@ async fn proxy_contract(redis_url: Option<String>) {
                         async move {
                             assert_eq!(
                                 form.get("token").map(String::as_str),
-                                Some("delegated-admin")
+                                Some(grant(ISSUER, "alice").as_str())
                             );
                             assert_eq!(form["client_id"], "client");
                             assert_eq!(form["client_secret"], "test-client-secret");
@@ -631,7 +1396,8 @@ async fn proxy_contract(redis_url: Option<String>) {
             .route(
                 "/oauth/userinfo",
                 get(|h: HeaderMap| async move {
-                    let sub = if h["authorization"] == "Bearer bob-member" {
+                    let sub = if h["authorization"] == forwarded(ISSUER,"bob","bob-member")
+                        || h["authorization"] == forwarded(ISSUER,"alice","wrong-profile") {
                         "bob"
                     } else {
                         "alice"
@@ -642,25 +1408,63 @@ async fn proxy_contract(redis_url: Option<String>) {
             .route(
                 "/api/v1/users/me/authorization",
                 get(|h: HeaderMap| async move {
-                    let active = h["authorization"] != "Bearer disabled";
-                    Json(json!({"id":"alice","is_active":active}))
+                    let active = h["authorization"] != format!("Bearer {}", delegation("disabled"));
+                    Json(json!({"id":"alice","is_active":active,"mfa_enabled":true,"display_name_length":null,"avatar_url_length":null,"updated_at":"now"}))
+                }),
+            )
+            .route(
+                "/api/v1/users/me",
+                get(|h: HeaderMap, Query(query): Query<HashMap<String, String>>| async move {
+                    assert_eq!(query.get("view").map(String::as_str), Some("identity"));
+                    assert!(!h.contains_key("authorization"));
+                    let (id, status) = match h["x-api-key"].to_str().unwrap() {
+                        "nyxid_ag_alice" => ("alice", "active"),
+                        "nyxid_ag_bob" => ("bob", "active"),
+                        "nyxid_ag_disabled" => ("alice", "inactive"),
+                        _ => panic!("unexpected key"),
+                    };
+                    Json(json!({"id":id,"credential_type":"agent_key","agent_key_id":"parent",
+                        "scopes":["proxy"],"allow_all_services":true,"allowed_service_ids":[],"status":status}))
+                }),
+            )
+            .route(
+                "/api/v1/orgs",
+                get(|h: HeaderMap| async move {
+                    assert!(!h.contains_key("authorization"));
+                    assert!(h["x-api-key"] == "nyxid_ag_alice");
+                    Json(json!({"orgs":[{"id":"org","slug":"org","your_role":"member",
+                        "created_at":"then","display_name":"Organization","avatar_url":null,
+                        "contact_email":null}]}))
                 }),
             )
             .route(
                 "/api/v1/orgs/org/authorization",
                 get(|h: HeaderMap| async move {
-                    let role = match h["authorization"].to_str().unwrap() {
-                        "Bearer delegated-admin" => "admin",
-                        "Bearer member-token" | "Bearer bob-member" => "member",
-                        "Bearer viewer-token" => "viewer",
-                        _ => panic!("unexpected role credential"),
+                    if h.contains_key("x-api-key") {
+                        assert!(h["x-api-key"] == "nyxid_ag_alice");
+                        assert!(!h.contains_key("authorization"));
+                        return org_authorization("org", "member");
+                    }
+                    let auth = &h["authorization"];
+                    let role = if *auth == format!("Bearer {}", grant(ISSUER,"alice")) || *auth == format!("Bearer {}",delegation("delegated-admin")) {
+                        "admin"
+                    } else if *auth == format!("Bearer {}", delegation("member-token")) || *auth == forwarded(ISSUER,"alice","member-token") || *auth == forwarded(ISSUER,"bob","bob-member") {
+                        "member"
+                    } else if *auth == forwarded(ISSUER,"alice","viewer-token") {
+                        "viewer"
+                    } else {
+                        panic!("unexpected role credential");
                     };
-                    Json(json!({"id":"org","your_role":role}))
+                    org_authorization("org",role)
                 }),
             )
             .layer(axum::middleware::from_fn({
                 let calls = calls.clone();
-                move |req, next: axum::middleware::Next| {
+                let userinfo = userinfo_calls.clone();
+                move |req: Request<Body>, next: axum::middleware::Next| {
+                    if req.uri().path() == "/oauth/userinfo" {
+                        userinfo.fetch_add(1, Ordering::SeqCst);
+                    }
                     calls.fetch_add(1, Ordering::SeqCst);
                     async move { next.run(req).await }
                 }
@@ -787,6 +1591,87 @@ async fn proxy_contract(redis_url: Option<String>) {
     };
     let fresh = |subject: &str| make(&fresh_claims(subject));
     let create = json!({"title":"Agent topic","body":"first","ownerType":"personal"});
+    // With forward_access_token, NyxID forwards the original bearer with a new assertion on every call.
+    let forwarded_request = |token: &str| {
+        let mut c = fresh_claims("alice");
+        c["principal_kind"] = json!("agent");
+        if nyxid_client::is_agent_key(token) {
+            c["owner_sub"] = json!("alice");
+            c["api_key_id"] = json!("parent");
+        }
+        let mut h = make(&c);
+        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        h
+    };
+    let refused = delegation("delegated-admin");
+    let before = calls.load(Ordering::SeqCst);
+    for token in ["nyxid_ag_alice", &refused] {
+        let private = expect(
+            &a,
+            M::POST,
+            "/api/v1/threads",
+            &forwarded_request(token),
+            create.clone(),
+            201,
+        )
+        .await;
+        assert_eq!(private["thread"]["ownerId"], "alice");
+        assert_eq!(private["thread"]["visibility"], "private");
+        expect(
+            &a,
+            M::GET,
+            "/api/v1/threads",
+            &forwarded_request(token),
+            Value::Null,
+            200,
+        )
+        .await;
+    }
+    assert_eq!(calls.load(Ordering::SeqCst), before);
+    let context = expect(
+        &a,
+        M::GET,
+        "/api/v1/discussions/context",
+        &forwarded_request("nyxid_ag_alice"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(
+        context["organizations"],
+        json!([{"id":"org","name":"Organization","role":"member"}])
+    );
+    assert!(!context.to_string().contains("nyxid_ag_"));
+    assert_eq!(calls.load(Ordering::SeqCst), before + 2);
+    let org_threads = "/api/v1/threads?space=organization&orgId=org";
+    expect(
+        &a,
+        M::GET,
+        org_threads,
+        &forwarded_request("nyxid_ag_alice"),
+        Value::Null,
+        200,
+    )
+    .await;
+    assert_eq!(calls.load(Ordering::SeqCst), before + 4);
+    for (token, error, reads) in [
+        ("nyxid_ag_bob", "invalid_identity", 1),
+        ("nyxid_ag_disabled", "invalid_identity", 1),
+        (refused.as_str(), "organization_sign_in_required", 0),
+    ] {
+        let before = calls.load(Ordering::SeqCst);
+        let denied = expect(
+            &a,
+            M::GET,
+            org_threads,
+            &forwarded_request(token),
+            Value::Null,
+            401,
+        )
+        .await;
+        assert_eq!(denied["error"], error);
+        assert_eq!(calls.load(Ordering::SeqCst) - before, reads);
+    }
     let first_call = fresh("alice");
     let row = expect(
         &a,
@@ -855,21 +1740,43 @@ async fn proxy_contract(redis_url: Option<String>) {
         ("alice", "disabled", 401),
     ] {
         let mut h = fresh(subject);
-        h.insert("x-nyxid-delegation-token", token.parse().unwrap());
+        h.insert(
+            "x-nyxid-delegation-token",
+            delegation(token).parse().unwrap(),
+        );
         expect(&a, M::POST, "/api/v1/threads", &h, publish.clone(), status).await;
     }
-    let forwarded = |subject, token| {
+    let with_bearer = |subject, token| {
         let mut h = fresh(subject);
-        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        h.insert(
+            "authorization",
+            forwarded(
+                ISSUER,
+                if token == "bob-member" {
+                    "bob"
+                } else {
+                    "alice"
+                },
+                token,
+            )
+            .parse()
+            .unwrap(),
+        );
         h
     };
     let internal =
         json!({"ownerType":"organization","orgId":"org","title":"internal","body":"text"});
+    let mut both = with_bearer("alice", "viewer-token");
+    both.insert(
+        "x-nyxid-delegation-token",
+        delegation("delegated-admin").parse().unwrap(),
+    );
+    expect(&a, M::POST, "/api/v1/threads", &both, publish, 201).await;
     expect(
         &a,
         M::POST,
         "/api/v1/threads",
-        &forwarded("alice", "member-token"),
+        &with_bearer("alice", "member-token"),
         internal.clone(),
         201,
     )
@@ -878,38 +1785,46 @@ async fn proxy_contract(redis_url: Option<String>) {
         &a,
         M::POST,
         "/api/v1/threads",
-        &forwarded("alice", "viewer-token"),
+        &with_bearer("alice", "viewer-token"),
         internal.clone(),
         403,
     )
     .await;
-    expect(
-        &a,
-        M::POST,
-        "/api/v1/threads",
-        &forwarded("bob", "member-token"),
-        internal,
-        401,
-    )
-    .await;
+    for (subject, token, reads) in [("bob", "member-token", 0), ("alice", "wrong-profile", 1)] {
+        let before = calls.load(Ordering::SeqCst);
+        let error = expect(
+            &a,
+            M::POST,
+            "/api/v1/threads",
+            &with_bearer(subject, token),
+            internal.clone(),
+            401,
+        )
+        .await;
+        assert_eq!(error["error"], "invalid_identity");
+        assert_eq!(calls.load(Ordering::SeqCst) - before, reads);
+    }
     // Drive the policy through its browser editor and send signed requests to the actual create route.
     let exp = now() + 600;
-    let browser_grant =
-        a.browser
+    let session = async |id: &str, token: String| {
+        let cipher = a
+            .browser
             .as_ref()
             .unwrap()
-            .seal("grant:alice:operator", "delegated-admin", exp);
-    a.store
-        .grants()
-        .await
-        .unwrap()
-        .insert_one(doc! {
-            "_id":"operator", "subject":"alice", "ciphertext":browser_grant,
-            "expiresAt": DateTime::from_millis((exp * 1000) as i64)
-        })
-        .await
-        .unwrap();
-    let administrator = browser(&a, "alice", Some("operator".into()));
+            .seal(&format!("grant:alice:{id}"), token, exp);
+        a.store
+            .grants()
+            .await
+            .unwrap()
+            .insert_one(doc! {
+                "_id":id, "subject":"alice", "ciphertext":cipher,
+                "expiresAt": DateTime::from_millis((exp * 1000) as i64)
+            })
+            .await
+            .unwrap();
+        browser(&a, "alice", Some(id.into()))
+    };
+    let administrator = session("operator", grant(ISSUER, "alice")).await;
     let body =
         json!({"ownerType":"organization","orgId":"org","title":"Claim-gated post","body":"post"});
     let signed_fields = |fields: Value, token: &str| {
@@ -922,7 +1837,20 @@ async fn proxy_contract(redis_url: Option<String>) {
             .unwrap()
             .extend(fields.as_object().unwrap().clone());
         let mut h = make(&c);
-        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        h.insert(
+            "authorization",
+            forwarded(
+                ISSUER,
+                if token == "bob-member" {
+                    "bob"
+                } else {
+                    "alice"
+                },
+                token,
+            )
+            .parse()
+            .unwrap(),
+        );
         h
     };
     let make_proxy =
@@ -931,6 +1859,21 @@ async fn proxy_contract(redis_url: Option<String>) {
     expect(&a, M::GET, options, &HeaderMap::new(), Value::Null, 401).await;
     expect(&a, M::GET, options, &fresh("alice"), Value::Null, 403).await;
     assert_eq!(identity_calls.load(Ordering::SeqCst), 0);
+    for (id, token, expected) in [
+        ("other-subject", grant(ISSUER, "bob"), "invalid_identity"),
+        (
+            "other-client",
+            access(ISSUER, "alice", "other", Some("another-app")),
+            "organization_sign_in_required",
+        ),
+    ] {
+        let before = userinfo_calls.load(Ordering::SeqCst);
+        let session = session(id, token).await;
+        let error = expect(&a, M::GET, options, &session, Value::Null, 401).await;
+        assert_eq!(userinfo_calls.load(Ordering::SeqCst), before);
+        assert_eq!(error["error"], expected);
+        assert_eq!(identity_calls.load(Ordering::SeqCst), 0);
+    }
     let (_, headers, selected) =
         call(&a, M::GET, options, administrator.clone(), Value::Null).await;
     assert_eq!(headers["cache-control"], "no-store");
@@ -967,7 +1910,7 @@ async fn proxy_contract(redis_url: Option<String>) {
         }
     };
     let start = calls.load(Ordering::SeqCst);
-    assert_eq!(send(forwarded("alice", "member-token")).await, 201);
+    assert_eq!(send(with_bearer("alice", "member-token")).await, 201);
     assert_eq!(identity_calls.load(Ordering::SeqCst), option_requests);
     let baseline = calls.load(Ordering::SeqCst) - start;
     assert_eq!(
@@ -984,19 +1927,22 @@ async fn proxy_contract(redis_url: Option<String>) {
         for (items, status) in [
             (json!(["reviewers"]), 201),
             (json!(["Reviewers"]), 403),
-            (json!("reviewers"), 403),
-            (json!(["reviewers", 1]), 403),
-            (Value::Null, 403),
+            (json!("reviewers"), 401),
+            (json!(["reviewers", 1]), 401),
+            (Value::Null, 401),
         ] {
             let before = calls.load(Ordering::SeqCst);
             assert_eq!(send(make_proxy(field, items, "member-token")).await, status);
-            assert_eq!(calls.load(Ordering::SeqCst) - before, baseline);
+            assert_eq!(
+                calls.load(Ordering::SeqCst) - before,
+                if status == 401 { 0 } else { baseline }
+            );
         }
         assert_eq!(
             send(make_proxy(field, json!(["reviewers"]), "viewer-token")).await,
             403
         );
-        assert_eq!(send(forwarded("alice", "member-token")).await, 403);
+        assert_eq!(send(with_bearer("alice", "member-token")).await, 403);
         // Independent subjects share the same membership role. Their signed attributes decide the result.
         assert_eq!(
             send(make_proxy(field, json!(["guests"]), "bob-member")).await,
@@ -1006,7 +1952,7 @@ async fn proxy_contract(redis_url: Option<String>) {
             send(make_proxy(field, json!(["reviewers"]), "bob-member")).await,
             201
         );
-        // The issuer does not transmit a Key ID. Fresh assertions with identical evidence agree.
+        // Fresh assertions with identical evidence agree.
         assert_eq!(
             send(make_proxy(field, json!(["reviewers"]), "member-token")).await,
             201
@@ -1046,12 +1992,15 @@ async fn proxy_contract(redis_url: Option<String>) {
         (json!({"groups":["reviewers"]}), 403),
         (
             json!({"groups":["reviewers"],"permissions":["draft:read",0]}),
-            403,
+            401,
         ),
     ] {
         let before = calls.load(Ordering::SeqCst);
         assert_eq!(send(signed_fields(fields, "member-token")).await, status);
-        assert_eq!(calls.load(Ordering::SeqCst) - before, baseline);
+        assert_eq!(
+            calls.load(Ordering::SeqCst) - before,
+            if status == 401 { 0 } else { baseline }
+        );
     }
     let sufficient_claims = json!({"groups":["publishers"],"permissions":["draft:read"]});
     assert_eq!(
@@ -1131,7 +2080,7 @@ async fn proxy_contract(redis_url: Option<String>) {
     }
     edit["proxyCondition"] = Value::Null;
     expect(&a, M::PUT, path, &administrator, edit, 200).await;
-    assert_eq!(send(forwarded("alice", "member-token")).await, 201);
+    assert_eq!(send(with_bearer("alice", "member-token")).await, 201);
     a.store.db.drop().await.unwrap();
 }
 
@@ -1141,15 +2090,72 @@ async fn oidc_login_pkce_org_roles_and_logout() {
     let mut a = mongo_app().await;
     let params = Arc::new(Mutex::new(HashMap::<String, String>::new()));
     let role = Arc::new(Mutex::new("admin".to_owned()));
-    let routes=Router::new().route("/keys",get(jwks)).route("/token",post({
-   let params=params.clone();move|Form(form):Form<HashMap<String,String>>|{let params=params.clone();async move{
-       let p=params.lock().unwrap();assert_eq!(form["client_secret"],"test-client-secret");assert_eq!(form["code"],"fixture");
-       assert_eq!(B64.encode(digest::digest(&digest::SHA256,form["code_verifier"].as_bytes())),p["code_challenge"]);
-       let claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
-       Json(json!({"token_type":"Bearer","access_token":"test-access","id_token":signed(&claims),"expires_in":300}))
-   }}})).route("/oauth/userinfo",get(|h:HeaderMap|async move{assert_eq!(h["authorization"],"Bearer test-access");Json(json!({"sub":"alice"}))}))
-   .route("/api/v1/orgs",get(||async{Json(json!({"orgs":[{"id":"org","slug":"Team","your_role":"admin"}]}))}))
-   .route("/api/v1/orgs/org/authorization",get({let role=role.clone();move||{let r=role.lock().unwrap().clone();async move{if r=="revoked"{return StatusCode::FORBIDDEN.into_response()}Json(json!({"id":"org","your_role":r})).into_response()}}}));
+    let overrides = Arc::new(Mutex::new(json!({})));
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let reads = Arc::new(AtomicUsize::new(0));
+    let posts = Arc::new(AtomicUsize::new(0));
+    let routes = Router::new()
+        .route("/keys", get({
+            let reads = reads.clone();
+            move || {
+                let attempt = reads.fetch_add(1, Ordering::SeqCst);
+                async move {
+                    match attempt {
+                        0 => {
+                            use futures_util::StreamExt;
+                            let partial = futures_util::stream::once(async { Ok::<_, std::io::Error>("{") });
+                            let cut = futures_util::stream::once(async {
+                                tokio::time::sleep(Duration::from_millis(20)).await;
+                                Err::<&str, _>(std::io::Error::other("interrupted key body"))
+                            });
+                            Body::from_stream(partial.chain(cut)).into_response()
+                        }
+                        1 => jwks().await.into_response(),
+                        _ => slow_keys().await.into_response(),
+                    }
+                }
+            }
+        }))
+        .route("/token", post({
+            let params = params.clone();
+            let overrides = overrides.clone();
+            let posts = posts.clone();
+            move |Form(form):Form<HashMap<String,String>>| {
+                posts.fetch_add(1, Ordering::SeqCst);
+                let params = params.clone();
+                let overrides = overrides.clone();
+                async move {
+                    let p = params.lock().unwrap();
+                    assert_eq!(form["client_secret"], "test-client-secret");
+                    assert_eq!(form["code"], "fixture");
+                    assert_eq!(B64.encode(digest::digest(&digest::SHA256,form["code_verifier"].as_bytes())),p["code_challenge"]);
+                    let mut claims=json!({"iss":"https://identity.example","aud":"client","sub":"alice","exp":now()+600,"iat":now(),"nonce":p["nonce"]});
+                    for (field,value) in overrides.lock().unwrap().as_object().unwrap() {
+                        claims[field]=value.clone();
+                    }
+                    Json(json!({"token_type":"Bearer","access_token":grant("https://identity.example","alice"),"id_token":signed(&claims),"expires_in":300}))
+                }
+            }
+        }))
+        .route("/oauth/userinfo",get(|h:HeaderMap|async move {
+            assert_eq!(h["authorization"], format!("Bearer {}",grant("https://identity.example","alice")));
+            Json(json!({"sub":"alice"}))
+        }))
+        .route("/api/v1/orgs",get(||async {
+            Json(json!({"orgs":[{"id":"org","slug":"Team","your_role":"admin","created_at":"then","display_name":null,"avatar_url":null,"contact_email":null}]}))
+        }))
+        .route("/api/v1/orgs/org/authorization",get({
+            let role=role.clone();
+            move || {
+                let r=role.lock().unwrap().clone();
+                async move {
+                    if r=="revoked" {
+                        return StatusCode::FORBIDDEN.into_response()
+                    }
+                    org_authorization("org",&r).into_response()
+                }
+            }
+        }));
     let srv = MockServer::start(routes).await;
     Arc::get_mut(&mut a).unwrap().org_base = srv.url.clone();
     let b = a.browser.as_ref().unwrap();
@@ -1198,8 +2204,41 @@ async fn oidc_login_pkce_org_roles_and_logout() {
         .unwrap();
     h.insert("cookie", flow.parse().unwrap());
     let path = format!("/api/auth/nyxid/callback?code=fixture&state={}", q["state"]);
+    let (_, cut, _) = call(&a, M::GET, &path, h.clone(), Value::Null).await;
+    assert_eq!(cut[LOCATION], "/zh/account?auth=failed");
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
+    assert_eq!(posts.load(Ordering::SeqCst), 0);
+    tokio::time::sleep(Duration::from_millis(1050)).await;
+    for invalid in [
+        json!({"azp":"another-client"}),
+        json!({"aud":["client","another-client"]}),
+        json!({"aud":["client","another-client"],"azp":"another-client"}),
+    ] {
+        *overrides.lock().unwrap() = invalid;
+        let (_, refused, _) = call(&a, M::GET, &path, h.clone(), Value::Null).await;
+        assert_eq!(refused[LOCATION], "/zh/account?auth=failed");
+        assert!(!refused.get_all(SET_COOKIE).iter().any(|cookie| cookie
+            .to_str()
+            .unwrap()
+            .starts_with("__Host-chrono-session=")));
+        assert_eq!(
+            a.store
+                .grants()
+                .await
+                .unwrap()
+                .count_documents(doc! {})
+                .await
+                .unwrap(),
+            0
+        );
+    }
+    *overrides.lock().unwrap() = json!({});
+    assert_eq!(posts.load(Ordering::SeqCst), 3);
+    b.nyxid(&a).await.unwrap().forget_keys();
     let (_, reply, _) = call(&a, M::GET, &path, h, Value::Null).await;
     assert_eq!(reply["location"], "/zh/account");
+    assert_eq!(reads.load(Ordering::SeqCst), 3);
+    assert_eq!(posts.load(Ordering::SeqCst), 4);
     let session = reply
         .get_all(SET_COOKIE)
         .iter()
@@ -1224,7 +2263,9 @@ async fn oidc_login_pkce_org_roles_and_logout() {
         .await
         .unwrap()
         .unwrap();
-    assert!(!rec.to_string().contains("test-access"));
+    assert!(!rec
+        .to_string()
+        .contains(&grant("https://identity.example", "alice")));
     assert_eq!(
         expect(
             &a,
@@ -1266,16 +2307,17 @@ async fn oidc_login_pkce_org_roles_and_logout() {
 async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff() {
     let mut app = mongo_app().await;
     let keys = Arc::new(Mutex::new(json!([])));
+    let read_status = Arc::new(Mutex::new((StatusCode::OK, StatusCode::OK)));
     let connect_response = Arc::new(Mutex::new((
         StatusCode::OK,
         "https://nyxid.ai/connect/nyx_clk_fixture",
     )));
     let posts = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let routes = Router::new()
+    let routes = Router::new().route("/keys",get(jwks))
         .route(
             "/oauth/userinfo",
             get(|h: HeaderMap| async move {
-                assert_eq!(h["authorization"], "Bearer person-token");
+                assert_eq!(h["authorization"], format!("Bearer {}",grant("https://issuer.example","alice")));
                 Json(json!({"sub":"alice"}))
             }),
         )
@@ -1283,18 +2325,26 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
             "/api/v1/keys",
             get({
                 let keys = keys.clone();
+                let read_status = read_status.clone();
                 move |h: HeaderMap| {
                     let rows = keys.lock().unwrap().clone();
+                    let status = read_status.lock().unwrap().0;
                     async move {
-                        assert_eq!(h["authorization"], "Bearer person-token");
-                        Json(json!({"keys":rows}))
+                        assert_eq!(h["authorization"], format!("Bearer {}",grant("https://issuer.example","alice")));
+                        (status, Json(json!({"keys":rows})))
                     }
                 }
             }),
         )
         .route(
             "/api/v1/catalog/studio",
-            get(|| async { Json(json!({"slug":"studio","base_url":ORIGIN})) }),
+            get({
+                let read_status = read_status.clone();
+                move || {
+                    let status = read_status.lock().unwrap().1;
+                    async move { (status, Json(setup_catalog())) }
+                }
+            }),
         )
         .route(
             "/api/v1/connect-links",
@@ -1305,9 +2355,9 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
                     posts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                     let (status, url) = *response.lock().unwrap();
                     async move {
-                        assert_eq!(h["authorization"], "Bearer person-token");
+                        assert_eq!(h["authorization"], format!("Bearer {}",grant("https://issuer.example","alice")));
                         assert_eq!(input, json!({"service_slug":"studio"}));
-                        (status, Json(json!({"connect_url":url})))
+                        (status, Json(json!({"id":"link","expires_at":"2026-12-28T12:00:00Z","connect_url":url})))
                     }
                 }
             }),
@@ -1315,16 +2365,16 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
     let upstream = MockServer::start(routes).await;
     let state = Arc::get_mut(&mut app).unwrap();
     state.org_base = upstream.url.clone();
+    use_provider(state, &upstream.url);
     state.config.agent_service = Some(catalog::AgentService {
         id: "studio-id".into(),
         catalog_slug: Some("studio".into()),
     });
-    let cipher =
-        state
-            .browser
-            .as_ref()
-            .unwrap()
-            .seal("grant:alice:grant-id", "person-token", now() + 600);
+    let cipher = state.browser.as_ref().unwrap().seal(
+        "grant:alice:grant-id",
+        grant("https://issuer.example", "alice"),
+        now() + 600,
+    );
     state.store.grants().await.unwrap().insert_one(doc!{"_id":"grant-id","subject":"alice","ciphertext":cipher,"expiresAt":DateTime::from_millis((now()+600) as i64*1000)}).await.unwrap();
     let setup = || async {
         let mut req = Request::post("/api/auth/nyxid/service")
@@ -1342,7 +2392,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
         assert_eq!(response.status(), StatusCode::SEE_OTHER);
         response.headers()["location"].to_str().unwrap().to_owned()
     };
-    let mut connection = json!({"id":"mine","catalog_service_id":"studio-id","catalog_service_slug":"studio","is_active":true,"credential_source":{"type":"personal"}});
+    let mut connection = setup_connection();
     *keys.lock().unwrap() = json!([connection]);
     assert_eq!(
         setup().await,
@@ -1360,7 +2410,7 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
     assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 0);
     connection["catalog_service_id"] = json!("studio-id");
     connection["is_active"] = json!(true);
-    connection["credential_source"] = json!({"type":"org"});
+    connection["credential_source"] = organization_source();
     *keys.lock().unwrap() = json!([connection]);
     assert_eq!(setup().await, "https://nyxid.ai/connect/nyx_clk_fixture");
     *connect_response.lock().unwrap() = (StatusCode::FORBIDDEN, "");
@@ -1371,6 +2421,21 @@ async fn hosted_setup_uses_personal_connections_and_checks_the_provider_handoff(
     );
     assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
     assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 3);
+    // Only 200 may be read. A complete answer with another success status changes nothing.
+    *connect_response.lock().unwrap() = (
+        StatusCode::CREATED,
+        "https://nyxid.ai/connect/nyx_clk_fixture",
+    );
+    assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
+    assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 4);
+    for status in [
+        (StatusCode::PARTIAL_CONTENT, StatusCode::OK),
+        (StatusCode::OK, StatusCode::CREATED),
+    ] {
+        *read_status.lock().unwrap() = status;
+        assert_eq!(setup().await, "/zh/account?auth=serviceUnavailable");
+        assert_eq!(posts.load(std::sync::atomic::Ordering::Relaxed), 4);
+    }
     app.store.db.drop().await.unwrap();
 }
 
@@ -1559,23 +2624,25 @@ async fn discussions_persist_and_guard_visibility_and_pagination() {
 #[ignore = "requires TEST_MONGODB_URI"]
 async fn organization_admin_edits_the_policy_used_for_comment_moderation() {
     let mut app = mongo_app().await;
-    let routes = Router::new()
+    const ISSUER: &str = "https://issuer.example";
+    let routes = Router::new().route("/keys",get(jwks))
         .route("/oauth/userinfo", get(|h: HeaderMap| async move {
-            Json(json!({"sub":h["authorization"].to_str().unwrap().strip_prefix("Bearer ").unwrap()}))
+            Json(json!({"sub":if h["authorization"] == format!("Bearer {}", grant(ISSUER,"alice")) {"alice"} else {"bob"}}))
         }))
         .route("/api/v1/orgs/{id}/authorization", get(|axum::extract::Path(id): axum::extract::Path<String>, h: HeaderMap| async move {
-            let role = if h["authorization"] == "Bearer alice" { "admin" } else { "member" };
-            Json(json!({"id":id,"your_role":role}))
+            let role = if h["authorization"] == format!("Bearer {}", grant(ISSUER,"alice")) { "admin" } else { "member" };
+            org_authorization(&id, role)
         }));
     let server = MockServer::start(routes).await;
     let state = Arc::get_mut(&mut app).unwrap();
     state.org_base = server.url.clone();
+    use_provider(state, &server.url);
     state.organization_id = Some("team".into());
     for subject in ["alice", "bob"] {
         let exp = now() + 600;
         let ciphertext = state.browser.as_ref().unwrap().seal(
             &format!("grant:{subject}:{subject}"),
-            subject,
+            grant(ISSUER, subject),
             exp,
         );
         state
@@ -1708,13 +2775,19 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
     const FOREIGN: &str = "0705a6af-3cc5-44c4-8f39-3b334e590c1f";
     const PATH: &str = "/api/v1/admin/permissions";
     const ISSUER: &str = "https://issuer.example";
+    fn admin_credential(h: &HeaderMap) -> bool {
+        let auth = &h["authorization"];
+        *auth == format!("Bearer {}", grant(ISSUER, "administrator"))
+            || *auth == forwarded(ISSUER, "administrator", "agent-token")
+            || *auth == forwarded(ISSUER, "administrator", "viewer-token")
+    }
     let profile = Arc::new(Mutex::new(json!({"sub": SUBJECT})));
     let upstream = MockServer::start(Router::new()
         .route("/keys", get(jwks))
         .route("/oauth/userinfo", get({
             let profile = profile.clone();
             move |h: HeaderMap| {
-                let value = if matches!(h["authorization"].to_str().unwrap(), "Bearer browser-token" | "Bearer agent-token" | "Bearer viewer-token") {
+                let value = if admin_credential(&h) {
                     json!({"sub": "administrator"})
                 } else {
                     profile.lock().unwrap().clone()
@@ -1723,13 +2796,13 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
             }
         }))
         .route("/api/v1/orgs/{org}/authorization", get(|axum::extract::Path(org): axum::extract::Path<String>, h: HeaderMap| async move {
-            assert!(matches!(h["authorization"].to_str().unwrap(), "Bearer browser-token" | "Bearer agent-token" | "Bearer viewer-token"));
-            let role = if h["authorization"] == "Bearer viewer-token" { "viewer" } else { "admin" };
-            Json(json!({"id": org, "your_role": role}))
+            assert!(admin_credential(&h));
+            let role = if h["authorization"] == forwarded(ISSUER,"administrator","viewer-token") { "viewer" } else { "admin" };
+            org_authorization(&org,role)
         }))
         .route("/api/v1/admin/service-accounts/{id}", get(|axum::extract::Path(id): axum::extract::Path<String>, h: HeaderMap| async move {
-            assert_eq!(h["authorization"], "Bearer browser-token");
-            Json(json!({"id": id, "owner_id": if id == SUBJECT {"local"} else {"other"}, "purpose": "general", "is_active": true}))
+            assert_eq!(h["authorization"], format!("Bearer {}",grant(ISSUER, "administrator")));
+            service_account(&id, if id == SUBJECT {"local"} else {"other"})
         }))
     ).await;
     let mut env = settings();
@@ -1789,7 +2862,7 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
         .unwrap()
         .insert_one(doc! {
             "_id": "grant", "subject": "administrator",
-            "ciphertext": config.seal("grant:administrator:grant", "browser-token", expires),
+            "ciphertext": config.seal("grant:administrator:grant", grant(ISSUER,"administrator"), expires),
             "expiresAt": DateTime::from_millis(expires as i64 * 1000),
         })
         .await
@@ -1858,8 +2931,8 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
     )
     .await;
     let mut token_claims = json!({"iss": ISSUER,"aud": ISSUER,"sub": SUBJECT,
-        "scope": "fixture:read fixture:write", "exp": expires, "token_type": "access", "sa":true,
-        "permissions":["workflow.approved"]});
+        "scope": "fixture:read fixture:write proxy", "exp": expires, "token_type": "access", "sa":true,
+        "iat":now(), "jti":"service", "sgen":1});
     let bearer = |claims: &Value| {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -1868,6 +2941,23 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
         );
         headers
     };
+    let mut proxy_account = bearer(&token_claims);
+    proxy_account.insert(
+        "x-nyxid-identity-token",
+        signed(&json!({
+            "iss":ISSUER, "aud":ORIGIN, "sub":SUBJECT, "exp":now()+60, "iat":now(),
+            "jti":"proxy-service", "nyx_service_id":SERVICE, "principal_kind":"service_account",
+        }))
+        .parse()
+        .unwrap(),
+    );
+    let account = action_actor(&app, &proxy_account, &M::POST, Some(&WRITE))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(account.kind, "proxy");
+    assert!(account.verified_token(&app).await.unwrap().expose() == signed(&token_claims));
+    token_claims["permissions"] = json!(["workflow.approved"]);
     let headers = bearer(&token_claims);
     async fn check(app: &App, headers: &HeaderMap, action: &Action) -> Result<bool> {
         let actor = action_actor(app, headers, &M::POST, Some(action))
@@ -1920,7 +3010,10 @@ async fn organization_service_accounts_are_granted_per_registered_action() {
     let thread_path = "/api/v1/threads";
     let proxy_for = |token: &str| {
         let mut headers = HeaderMap::new();
-        headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
+        headers.insert(
+            "authorization",
+            forwarded(ISSUER, "administrator", token).parse().unwrap(),
+        );
         headers.insert(
             "x-nyxid-identity-token",
             signed(&json!({
@@ -2068,20 +3161,21 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     const TARGET: &str = "2e8fd33f-d76d-46ef-86bb-fe79b7b598c5";
     const EXISTING: &str = "0705a6af-3cc5-44c4-8f39-3b334e590c1f";
     const FOREIGN: &str = "ad429e7a-8477-49ca-8505-5b90b9ed4256";
-    const ISSUER: &str = "https://issuer.example";
+    const ISSUER: &str = "https://nyx-api.chrono-ai.fun";
+    const IDENTITY_ISSUER: &str = "https://auth.nyxid.ai";
     let profile = Arc::new(Mutex::new(("person", true)));
     let membership = Arc::new(Mutex::new(("admin", Value::Null)));
     let upstream = MockServer::start(
         Router::new()
             .route("/keys", get(jwks))
             .route("/oauth/userinfo", get(|headers: HeaderMap| async move {
-                assert_eq!(headers["authorization"], "Bearer browser-token");
+                assert_eq!(headers["authorization"], format!("Bearer {}", grant(ISSUER,PERSON)));
                 Json(json!({"sub":PERSON}))
             }))
             .route("/api/v1/orgs/{org}/authorization", get(|Path(org): Path<String>, headers: HeaderMap| async move {
                 assert_eq!(org, ORG);
-                assert_eq!(headers["authorization"], "Bearer browser-token");
-                Json(json!({"id":ORG,"your_role":"admin"}))
+                assert_eq!(headers["authorization"], format!("Bearer {}", grant(ISSUER,PERSON)));
+                org_authorization(ORG, "admin")
             }))
             .route("/api/v1/users/me", get({
                 let profile = profile.clone();
@@ -2089,7 +3183,14 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
                     let (kind, active) = *profile.lock().unwrap();
                     async move {
                         assert!(headers["authorization"].to_str().unwrap().starts_with("Bearer ey"));
-                        Json(json!({"id":PERSON,"user_type":kind,"is_active":active}))
+                        Json(json!({"id":PERSON,"user_type":kind,"is_active":active,
+                            "email":"person@example.test","email_verified":true,"mfa_enabled":true,"has_password":false,
+                            "is_admin":false,"is_operator":false,"role":"user","created_at":"then","updated_at":"now",
+                            "capabilities":{"billing_available":false,"create_feature_flags":false,"enabled_features":[],
+                                "manage_all_feature_flags":false,"manage_catalog":false,"manage_credit_grants":false,
+                                "manage_tools":false,"read_admin_usage":false,"read_feature_flags":false},
+                            "profile_config":{"analytics":{"prompt_seen":false},"onboarding":{},
+                                "security":{"skip_mfa_for_approved_sign_ins":false}}}))
                     }
                 }
             }))
@@ -2103,14 +3204,15 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
                         if subject != PERSON {
                             return StatusCode::NOT_FOUND.into_response();
                         }
-                        Json(json!({"user_id":PERSON,"role":role,"revoked_at":revoked_at})).into_response()
+                        Json(json!({"membership_id":"m","user_id":PERSON,"role":role,"revoked_at":revoked_at,
+                            "scope_source":"role","allowed_service_ids":null,"effective_allowed_service_ids":[],"created_at":"then"})).into_response()
                     }
                 }
             }))
             .route("/api/v1/admin/service-accounts/{subject}", get(|Path(subject): Path<String>, headers: HeaderMap| async move {
-                assert_eq!(headers["authorization"], "Bearer browser-token");
+                assert_eq!(headers["authorization"], format!("Bearer {}", grant(ISSUER,PERSON)));
                 let owner = if subject == TARGET { ORG } else { FOREIGN };
-                Json(json!({"id":subject,"owner_id":owner,"purpose":"general","is_active":true}))
+                service_account(&subject,owner)
             })),
     ).await;
     let mut env = settings();
@@ -2143,7 +3245,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
     .await;
 
     env.insert("NYXID_SERVICE_ID".into(), CUSTOM.into());
-    env.insert("NYXID_JWT_ISSUER".into(), ISSUER.into());
+    env.insert("NYXID_JWT_ISSUER".into(), IDENTITY_ISSUER.into());
     env.insert("NYXID_JWT_AUDIENCE".into(), ORIGIN.into());
     env.insert(
         "NYXID_JWKS_URL".into(),
@@ -2174,7 +3276,7 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
         .unwrap()
         .insert_one(doc! {
             "_id":"grant", "subject":PERSON,
-            "ciphertext":config.seal(&format!("grant:{PERSON}:grant"), "browser-token", expires),
+            "ciphertext":config.seal(&format!("grant:{PERSON}:grant"), grant(ISSUER,PERSON), expires),
             "expiresAt":DateTime::from_millis(expires as i64 * 1000),
         })
         .await
@@ -2192,24 +3294,23 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
         .await
         .unwrap();
 
-    let proof =
-        |service: &str, subject: &str, delegated: &str, scope: &str| {
-            let mut headers = HeaderMap::new();
-            headers.insert(
-                "x-nyxid-identity-token",
-                signed(&json!({
-                    "iss":ISSUER,"aud":ORIGIN,"sub":subject,"exp":now()+60,"iat":now(),
-                    "jti":ObjectId::new().to_string(),"nyx_service_id":service,
-                }))
-                .parse()
-                .unwrap(),
-            );
-            headers.insert("x-nyxid-delegation-token",signed(&json!({
+    let proof = |service: &str, subject: &str, delegated: &str, scope: &str| {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            "x-nyxid-identity-token",
+            signed(&json!({
+                "iss":IDENTITY_ISSUER,"aud":ORIGIN,"sub":subject,"exp":now()+60,"iat":now(),
+                "jti":ObjectId::new().to_string(),"nyx_service_id":service,
+            }))
+            .parse()
+            .unwrap(),
+        );
+        headers.insert("x-nyxid-delegation-token",signed(&json!({
             "iss":ISSUER,"aud":ISSUER,"sub":delegated,"exp":now()+60,"iat":now(),
-            "token_type":"access","delegated":true,"delegation_origin":"service","scope":scope,
+            "token_type":"access","delegated":true,"delegation_origin":"service","act":{"sub":"studio"},"scope":scope,
         })).parse().unwrap());
-            headers
-        };
+        headers
+    };
     let proxy = || proof(CUSTOM, PERSON, PERSON, "account:read");
     let mut bearer = HeaderMap::new();
     for token in [
@@ -2298,6 +3399,33 @@ async fn organization_proxy_admin_changes_only_one_verified_service_account_gran
         json!([TARGET])
     );
 
+    // A candidate registered before a change of discovery address keeps the previous issuer.
+    let registrations = app
+        .store
+        .db
+        .collection::<mongodb::bson::Document>("organizationPermissions");
+    let registered = async |issuer: &str| {
+        registrations
+            .update_one(
+                doc! {"_id": ORG},
+                doc! {"$set": {
+                    "verified_service_accounts":{(ACTION.id):{(TARGET):issuer}}
+                }},
+            )
+            .await
+            .unwrap();
+    };
+    registered("https://third.example").await;
+    expect(
+        &app,
+        M::PUT,
+        &path,
+        &proxy(),
+        json!({"revision":2,"allowed":true}),
+        403,
+    )
+    .await;
+    registered(IDENTITY_ISSUER).await;
     for (previous, allowed, revision) in [(2, true, 3), (3, false, 4), (4, true, 5), (5, true, 5)] {
         assert_eq!(
             expect(

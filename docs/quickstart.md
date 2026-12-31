@@ -22,4 +22,24 @@ The template includes both `web/` and [`mobile/`](../mobile/README.md). The Dock
 2. Use **Undo** or **Reset** to revise the draft. Inspect the JSON, select **Export config** and replace the root `app.config.json` with the download. [Agent tasks](reports.md) also requires an organization and explicit grants.
 3. Run `mise run app-dev` again so the API reads the new file. Reload the home page and `/api/app` to verify the saved `name`, `layout`, `theme` and any `modules` flags. Commit `app.config.json` when they match.
 
-Publish the branch containing that commit. The API image includes the saved defaults. [Deploy your app](deployment.md)
+## Check and stop your local app
+
+You can finish locally without deployment access. Run `mise run app-dev check` from the repository root. Both local accounts should start authorization on replica A, complete the callback on B and read the session on C. Signing out of one should leave the other signed in. Check that `requests` and `success` both equal 120 and `p95_ms` is below 1000. The final message should confirm HTTP and WebSocket checks before, during and after replica B’s outage.
+
+Run `mise run app-dev down` to stop the containers. The databases and keys are kept for your next `mise run app-dev`.
+
+For an existing app, use its lockfiles to find the [Assistant SDK and tool permissions](identity.md) or the [event library and recovery example](architecture.md). If you have deployment access, publish the branch containing your saved defaults. The API image includes that configuration. Use the [deployment guide](deployment.md) to find the app URL, check readiness and roll back if needed.
+
+## Develop with AI agents
+
+Run `mise run harness-setup` at the repository root to bind the Chrono Harness tools. Install the [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) plugin in your coding agent to use its engineering guides and workflows.
+
+| Agent harness | Install command |
+| --- | --- |
+| Codex | `codex plugin marketplace add ChronoAIProject/OpenChrono` then `codex plugin add openchrono@openchrono` |
+| Claude Code | `/plugin install openchrono --marketplace ChronoAIProject/OpenChrono` |
+| Antigravity (`agy`) | `agy plugin install https://github.com/ChronoAIProject/OpenChrono` |
+
+For workflows that call `openchrono`, [install the CLI separately](https://github.com/ChronoAIProject/OpenChrono/blob/06d2d91a342a1421549fe01bf308ee3a5a49ea5a/README.md#install-the-plugin-and-released-cli) and check `mise exec -- openchrono --version`. The repository's [registered checks](../.chrono-harness/projects.json) determine which backend gates run in CI.
+
+Pair OpenChrono with this repository's root [working rules](../CLAUDE.en.md) and local [application frameworks skill](../.agents/skills/app-frameworks/SKILL.md) when choosing runtime contracts and verifying changes.

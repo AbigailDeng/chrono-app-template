@@ -27,7 +27,7 @@ description: 分析应用需求、比较架构模式、审查反模式或接入�
 
 | 站点行为 | 调用与验收 |
 | --- | --- |
-| 登录与代理验签 | [Keys](../../../api/src/identity.rs) 使用 `OnDemandRefresh` 的 `RejectExpired`。[已知密钥缓存满 300 秒](../../../api/src/auth_policy.rs)就必须刷新。复验过期时拒绝旧值、慢刷新时仍能用有效值。 |
+| 登录与代理验签 | [身份客户端](../../../api/src/identity.rs) 使用 `nyxid-client` 的共享公钥缓存，已知密钥最多使用 300 秒。[复验](../../../api/tests/keys.rs)过期时拒绝旧值、慢刷新时仍能用有效值。 |
 | 在线人数 | [WebSocket](../../../web/src/connectionStream.ts) 请求 `/api/v1/live/connections`。[Presence](../../../api/src/presence.rs) 按副本返回当前连接数，重连取新快照。 |
 | 编辑权限与讨论 | [Policy::save](../../../api/src/permissions.rs) 按组织和预期版本更新，并发编辑同一版本只能成功一次。[讨论](../../../api/src/discussions.rs) 按可见性保护写入，同一可见性下的编辑仍可能都成功。 |
 

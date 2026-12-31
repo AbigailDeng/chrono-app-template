@@ -36,7 +36,7 @@ struct Access<'a> {
     costs: bool,
 }
 
-// verus-boundary ea8622530b5d14f8392012a70e150a57e0db7a3a62a835d02d03eddd0ede4a42 Verifies channel credentials, tenant membership and registered action grants via action_actor, task_identity, allowed and task_reviewer.
+// verus-boundary 496cb2b0d028b86891cdf412eb26fbb581ff0b1147962a9294da7cf6a4f323f8 Verifies channel credentials, tenant membership and registered action grants via action_actor, task_identity, allowed and task_reviewer.
 async fn authorize<'a>(app: &'a App, headers: &HeaderMap, method: &Method) -> Result<Access<'a>> {
     let settings = app.config.modules.as_ref().ok_or(MISSING)?;
     let org = app.organization_id.as_deref().ok_or(DENIED)?;
@@ -50,7 +50,7 @@ async fn authorize<'a>(app: &'a App, headers: &HeaderMap, method: &Method) -> Re
         headers.contains_key("authorization") || headers.contains_key("x-nyxid-delegation-token"),
         who.permission_claims
             .as_ref()
-            .is_some_and(|claims| claims["sa"] == true),
+            .is_some_and(|claims| claims.service_account),
         who.user.subject == org,
     ) {
         return Err(DENIED);

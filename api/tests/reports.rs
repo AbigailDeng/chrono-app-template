@@ -46,7 +46,43 @@ async fn workspace_task_discovery_requires_opt_in_and_consistent_flags() {
 }
 
 const SERVICE_SUBJECT: &str = "2e8fd33f-d76d-46ef-86bb-fe79b7b598c5";
+const SERVICE_SCOPE: &str = "fixture:agent.discussion-report";
 const ISSUER: &str = "https://id.example";
+
+// The same subject may own a browser grant and a forwarded credential. Keep
+// their signed values distinct so the mock can identify either at UserInfo.
+static PEOPLE: LazyLock<HashMap<String, &'static str>> = LazyLock::new(|| {
+    ["alice", "bob", "carol", "dave", "org", SERVICE_SUBJECT]
+        .into_iter()
+        .flat_map(|subject| {
+            [
+                (format!("Bearer {}", super::grant(ISSUER, subject)), subject),
+                (forwarded(ISSUER, subject, "reports"), subject),
+            ]
+        })
+        .collect()
+});
+
+fn bob_delegation(id: &str) -> String {
+    static ISSUED: LazyLock<u64> = LazyLock::new(now);
+    signed(&json!({"iss":ISSUER,"aud":ISSUER,"sub":"bob","iat":*ISSUED,
+        "exp":*ISSUED+300,"jti":id,"token_type":"access","scope":"account:read",
+        "act":{"sub":"studio"},"delegated":true,"delegation_origin":"service"}))
+}
+
+fn service(scope: &str, exp: u64) -> HeaderMap {
+    let claims = json!({"iss": ISSUER, "aud": ISSUER, "sub": SERVICE_SUBJECT,
+        "scope": scope, "exp": exp, "iat": exp-600, "jti":"service",
+        "sa": true, "sgen":1, "token_type":"access"});
+    let mut h = HeaderMap::new();
+    h.insert(
+        "authorization",
+        format!("Bearer {}", signed(&claims)).parse().unwrap(),
+    );
+    h
+}
+
+static MACHINE: LazyLock<HeaderMap> = LazyLock::new(|| service(SERVICE_SCOPE, now() + 600));
 
 struct Fixture {
     env: Settings,
@@ -58,29 +94,54 @@ impl Fixture {
         let provider = MockServer::start(
             Router::new()
                 .route("/keys", get(jwks))
-                .route("/oauth/userinfo", get(|h: HeaderMap| async move {
-                    let token = h["authorization"].to_str().unwrap().strip_prefix("Bearer ").unwrap();
-                    if token.contains('.') {
-                        Json(json!({"sub":SERVICE_SUBJECT, "permissions":["reports.read"]}))
-                    } else {
-                        Json(json!({"sub":token}))
-                    }
-                }))
-                .route("/api/v1/users/me/authorization", get(|h: HeaderMap| async move {
-                    Json(json!({"id":"bob", "is_active": h["authorization"] == "Bearer delegated-bob"}))
-                }))
-                .route("/api/v1/orgs/org/authorization", get(|h: HeaderMap| async move {
-                    let role = match h["authorization"].to_str().unwrap() {
-                        "Bearer alice" | "Bearer dave" | "Bearer org" => "admin",
-                        "Bearer bob" | "Bearer carol" | "Bearer delegated-bob" => "member",
-                        _ => "viewer",
-                    };
-                    Json(json!({"id":"org","your_role":role}))
-                }))
-                .route("/api/v1/admin/service-accounts/{id}", get(|axum::extract::Path(id): axum::extract::Path<String>| async move {
-                    Json(json!({"id":id,"owner_id":"org","purpose":"general","is_active":true}))
-                }))
-        ).await;
+                .route(
+                    "/oauth/userinfo",
+                    get(|h: HeaderMap| async move {
+                        if h["authorization"] == MACHINE["authorization"] {
+                            Json(json!({"sub":SERVICE_SUBJECT, "permissions":["reports.read"]}))
+                        } else {
+                            let subject = PEOPLE[h["authorization"].to_str().unwrap()];
+                            Json(json!({"sub":subject}))
+                        }
+                    }),
+                )
+                .route(
+                    "/api/v1/users/me/authorization",
+                    get(|h: HeaderMap| async move {
+                        let active = h["authorization"]
+                            == format!("Bearer {}", bob_delegation("delegated-bob"));
+                        Json(json!({"id":"bob","is_active":active,"mfa_enabled":true,
+                        "display_name_length":null,"avatar_url_length":null,"updated_at":"now"}))
+                    }),
+                )
+                .route(
+                    "/api/v1/orgs/org/authorization",
+                    get(|h: HeaderMap| async move {
+                        let token = h["authorization"].to_str().unwrap();
+                        let role = match PEOPLE.get(token).copied() {
+                            Some("alice" | "dave" | "org") => "admin",
+                            Some("bob" | "carol") => "member",
+                            Some(SERVICE_SUBJECT) => "viewer",
+                            None if token
+                                == format!("Bearer {}", bob_delegation("delegated-bob")) =>
+                            {
+                                "member"
+                            }
+                            _ => panic!("unexpected organization credential"),
+                        };
+                        org_authorization("org", role)
+                    }),
+                )
+                .route(
+                    "/api/v1/admin/service-accounts/{id}",
+                    get(
+                        |axum::extract::Path(id): axum::extract::Path<String>| async move {
+                            service_account(&id, "org")
+                        },
+                    ),
+                ),
+        )
+        .await;
         let mut env = settings();
         for (k, v) in [
             ("NYXID_SERVICE_ID", "service"),
@@ -131,11 +192,11 @@ impl Fixture {
 async fn web(app: &App, subject: &str) -> HeaderMap {
     let exp = now() + 3600;
     let grant = ObjectId::new().to_hex();
-    let encrypted =
-        app.browser
-            .as_ref()
-            .unwrap()
-            .seal(&format!("grant:{subject}:{grant}"), subject, exp);
+    let encrypted = app.browser.as_ref().unwrap().seal(
+        &format!("grant:{subject}:{grant}"),
+        super::grant(ISSUER, subject),
+        exp,
+    );
     app.store.grants().await.unwrap().insert_one(doc!{
         "_id":&grant,"subject":subject,"ciphertext":encrypted,"expiresAt":DateTime::from_millis((exp*1000) as i64)
     }).await.unwrap();
@@ -145,13 +206,17 @@ async fn web(app: &App, subject: &str) -> HeaderMap {
 }
 
 fn proxy(subject: &str) -> HeaderMap {
-    let claims = json!({"iss":"https://id.example","aud":"portal","sub":subject,"nyx_service_id":"service",
+    proxy_as(subject, "person")
+}
+
+fn proxy_as(subject: &str, kind: &str) -> HeaderMap {
+    let claims = json!({"iss":ISSUER,"aud":"portal","sub":subject,"nyx_service_id":"service","principal_kind":kind,
         "iat":now(),"exp":now()+60,"jti":ObjectId::new().to_hex()});
     let mut h = HeaderMap::new();
     h.insert("x-nyxid-identity-token", signed(&claims).parse().unwrap());
     h.insert(
         "authorization",
-        format!("Bearer {subject}").parse().unwrap(),
+        forwarded(ISSUER, subject, "reports").parse().unwrap(),
     );
     h
 }
@@ -212,7 +277,10 @@ async fn workspace_browser_and_proxy_share_denials_approval_and_scoped_results()
     }
     let request = submit("week");
     let mut wrong = proxy("bob");
-    wrong.insert("authorization", "Bearer alice".parse().unwrap());
+    wrong.insert(
+        "authorization",
+        forwarded(ISSUER, "alice", "reports").parse().unwrap(),
+    );
     let mut expired = bob.clone();
     expired.insert("cookie", "__Host-chrono-session=expired".parse().unwrap());
     expect(&app, M::POST, REPORTS, &expired, request.clone(), 409).await;
@@ -256,10 +324,23 @@ async fn workspace_browser_and_proxy_share_denials_approval_and_scoped_results()
     // A forwarded organization identity can project an administrator role.
     // It cannot stand in for a second person.
     expect(&app, M::GET, REPORTS, &proxy("org"), Value::Null, 403).await;
+    // A service principal cannot use an administrator's forwarded role.
+    expect(
+        &app,
+        M::GET,
+        REPORTS,
+        &proxy_as("alice", "service_account"),
+        Value::Null,
+        403,
+    )
+    .await;
     let delegated = |principal: &str, token: &str| {
         let mut headers = proxy(principal);
         headers.remove("authorization");
-        headers.insert("x-nyxid-delegation-token", token.parse().unwrap());
+        headers.insert(
+            "x-nyxid-delegation-token",
+            bob_delegation(token).parse().unwrap(),
+        );
         headers
     };
     expect(
@@ -669,16 +750,6 @@ async fn workspace_service_account_needs_exact_scope_and_grant_and_cannot_review
     let fixture = Fixture::new().await;
     let app = fixture.replica(true, true).await;
     let admin = web(&app, "alice").await;
-    let service = |scope: &str, exp: u64| {
-        let claims = json!({"iss": ISSUER, "aud": ISSUER, "sub": SERVICE_SUBJECT,
-            "scope": scope, "exp": exp, "sa": true, "token_type":"access"});
-        let mut h = HeaderMap::new();
-        h.insert(
-            "authorization",
-            format!("Bearer {}", signed(&claims)).parse().unwrap(),
-        );
-        h
-    };
     let edit = |revision: i64, accounts: Value| {
         json!({
             "subject":"alice","organizationId":"org","revision":revision,"action":ACTION,
@@ -686,8 +757,7 @@ async fn workspace_service_account_needs_exact_scope_and_grant_and_cannot_review
             "proxyCondition":{"permissions":["reports.read"]},
         })
     };
-    let scope = "fixture:agent.discussion-report";
-    let machine = service(scope, now() + 600);
+    let machine = MACHINE.clone();
     let input = submit("week");
     expect(&app, M::POST, REPORTS, &machine, input.clone(), 403).await;
     expect(
@@ -703,7 +773,7 @@ async fn workspace_service_account_needs_exact_scope_and_grant_and_cannot_review
         &app,
         M::GET,
         REPORTS,
-        &service(scope, now() - 3600),
+        &service(SERVICE_SCOPE, now() - 3600),
         Value::Null,
         401,
     )

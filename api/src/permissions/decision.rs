@@ -138,13 +138,6 @@ pub fn valid_claim_value(len: usize, trimmed: bool, has_control: bool) -> bool {
     len > 0 && len <= 256 && trimmed && !has_control
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(matched => ensures
-    matched == (all_strings && any_selected),
-))]
-pub fn signed_claim_matches(all_strings: bool, any_selected: bool) -> bool {
-    all_strings && any_selected
-}
-
 #[cfg_attr(verus_keep_ghost, verus_spec(valid => ensures
     valid == (count > 0 && all_valid),
 ))]

@@ -12,9 +12,9 @@
 
 ### 登录时怎样取得验签公钥
 
-[浏览器登录](../api/src/auth.rs#L355-L365)和 [NyxID 代理请求](../api/src/identity.rs#L296-L315)各自维护公钥缓存，都调用 [`Keys::claims`](../api/src/identity.rs#L140-L192) 验签。`key_set` 把[刷新条件](../api/src/auth_policy.rs#L131-L152)交给 `OnDemandRefresh`。每个缓存同时只发起一次回源。刷新进行时，其他请求仍能用有效密钥。
+[浏览器登录](../api/src/auth.rs)和 [NyxID 代理请求](../api/src/identity.rs)各自使用一个共享的 `nyxid-client` 客户端和公钥缓存。每个缓存同时只发起一次刷新。发起请求的调用者离开时，其他调用者仍可等待刷新结果，也可以继续使用有效的缓存密钥。
 
-陌生的密钥编号会在缓存满 5 秒时触发刷新。已知密钥的缓存满 300 秒也要刷新。如果公钥服务不可用，代理请求会收到 503，[登录回调](../api/src/auth.rs#L425-L448)会重定向到登录失败页。两条路径都拒绝过期公钥。[边界测试](../api/src/identity.rs#L415-L470)验证第 299.999 秒还能读取，过 1 毫秒就必须刷新，失败或取消后需等 5 秒才能重试。
+缓存满 5 秒后，陌生的密钥编号可触发刷新。已知密钥最多使用 300 秒，登录前会提前刷新。刷新失败后等待一秒再试。[公钥测试](../api/tests/keys.rs)核对并发读取、轮换、过期和重试。没有可用公钥时，代理请求返回 503，[登录回调](../api/src/auth.rs)重定向到登录失败页。
 
 这个页面的在线人数来自 [WebSocket 客户端](../web/src/connectionStream.ts)访问 `/api/v1/live/connections`，由 [Presence](../api/src/presence.rs) 维护同一个副本内的连接数。本站没有启动演示看板或发货程序。
 
@@ -94,6 +94,14 @@ API 读取 `APP_CONFIG_PATH`（默认 `../app.config.json`）和部署环境，�
 
 各 API 进程使用签发方公钥的缓存快照验签。刷新公钥期间，其他请求仍可用有效的缓存公钥验签。所有副本共用同一 Redis 或 MongoDB 存储，按签发方、受众、服务和断言编号分别领取。只有存储确认写入后，副本才接受断言。重启的进程直接使用同一批记录。[断言存储与升级](../api/README.zh.md#断言状态恢复) · [身份指南](identity.zh.md)
 
+### 查找同版 chrono-kameo-es 恢复示例
+
+在本地 [`api/Cargo.lock`](../api/Cargo.lock) 中找到 `name` 为 `chrono-kameo-es` 的包，读取 `version` 和 `source` 里 `#` 后的提交号。本例是 0.7.0（`9102cd1`）。如果本地记录不同，用锁文件中的完整提交号替换下面两个示例链接中 `/blob/` 后的提交号。
+
+[`api/src/replay_bridge.rs`](../api/src/replay_bridge.rs) 导入 `chrono_kameo_es`。API 默认按上文的键领取断言。只有在滚动升级时启用 `NYXID_REPLAY_BRIDGE=true`，才会同时在原事件流中领取断言。
+
+要核对事件恢复，请用专用 MongoDB 数据库运行[三节点订单示例](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md#三节点订单集群)。停止订单宿主并更新成员名单后，幸存节点应仍能读到唯一一次发货，版本保持 `revision=1`。模板的 `mise run app-dev check` 检查单副本停机期间的 API 可用性，不会重放订单事件。[恢复步骤与保证](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/storage-contracts.md#三节点订单示例)
+
 ## 业务选型与自动扩容
 
 先选**哪一步完成后可以向调用方返回成功**，再选事件存放位置和读侧索引。每行是一套可直接采用的组合。
@@ -145,7 +153,7 @@ Entity.execute
 
 ### 游标分页与索引
 
-模板用 summer 0.7.2 和 summer-web 0.7.3 装配 Axum API，由 MongoDB Rust 驱动 3.10.2 执行讨论查询并创建索引。使用 MySQL、PostgreSQL 或 SQLite 的 SQL 应用可采用 Summer SeaORM 插件的 `PaginationExt::page`。它接收页码和页长，先统计符合条件的总行数，再用 SQL `LIMIT` 和 `OFFSET` 读取指定页。MongoDB 讨论列表用本页最后一个可见话题的 ID 响应网页的“加载更多”。[模板依赖](../api/Cargo.lock) · [Summer WebPlugin](https://docs.rs/summer-web/0.7.3/summer_web/struct.WebPlugin.html) · [Summer SQL 分页](https://github.com/summer-rs/summer-rs/blob/018aeee8c9b483a0f4851f14e9761c876cb544cc/summer-sea-orm/src/pagination.rs#L254) · [SeaORM 查询](https://github.com/SeaQL/sea-orm/blob/2.0.0-rc.38/src/executor/paginator.rs#L45)
+模板用 summer 0.7.2 和 summer-web 0.7.3 装配 Axum API，由 MongoDB Rust 驱动 3.11.0 执行讨论查询并创建索引。使用 MySQL、PostgreSQL 或 SQLite 的 SQL 应用可采用 Summer SeaORM 插件的 `PaginationExt::page`。它接收页码和页长，先统计符合条件的总行数，再用 SQL `LIMIT` 和 `OFFSET` 读取指定页。MongoDB 讨论列表用本页最后一个可见话题的 ID 响应网页的“加载更多”。[模板依赖](../api/Cargo.lock) · [Summer WebPlugin](https://docs.rs/summer-web/0.7.3/summer_web/struct.WebPlugin.html) · [Summer SQL 分页](https://github.com/summer-rs/summer-rs/blob/018aeee8c9b483a0f4851f14e9761c876cb544cc/summer-sea-orm/src/pagination.rs#L254) · [SeaORM 查询](https://github.com/SeaQL/sea-orm/blob/2.0.0-rc.38/src/executor/paginator.rs#L45)
 
 公开话题按 `visibility: "public"` 筛选，以唯一且不可变的 `_id` 降序排列，最多读取 21 条。每页展示 20 条，读到第 21 条时，API 将第 20 条的 ID 作为 `nextCursor` 返回。下一次请求将它作为 `before`，沿用同一空间和筛选条件，增加 `_id < ObjectId(before)`。符合条件的记录不超过 20 条时，游标为 null。如果派生应用按可能有重复值的字段排序，再加一个稳定且唯一的字段区分同值记录，把两者都写入游标、范围条件和索引。[话题查询](../api/src/discussions.rs) · [分页边界](../api/src/pagination.rs) · [MongoDB 范围分页](https://github.com/mongodb/docs/blob/8240438911cf7b2a75f7609fb9a9f21c0034b05d/source/reference/method/cursor.skip.txt#L113)
 

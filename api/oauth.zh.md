@@ -58,3 +58,13 @@ API 将 OAuth 访问令牌加密存入 MongoDB 的 `discussionOAuthGrants` 集�
 你在账户页点击「添加到我的 NyxID」时，API 也使用这份授权核对个人连接，并按需申请托管确认链接。[服务目录登记](README.zh.md#为个人用户开放添加入口)
 
 在账户页选择**退出登录**，会删除服务端授权记录并清除本站浏览器会话。若删除授权时 MongoDB 临时不可用，退出操作会返回 503，待数据库恢复后可重新退出。
+
+## Rust 库接入
+
+[API 清单](Cargo.toml)将 `nyxid-client` 和 `nyxid-api` 固定到同一个 NyxID 提交。升级时，把两个 `rev` 改为同一已发布提交的完整哈希。在仓库根目录运行 `cargo update --manifest-path api/Cargo.toml -p nyxid-client -p nyxid-api`，核对 [Cargo.lock](Cargo.lock) 中两个包的来源和版本，运行 `cargo test --locked --manifest-path api/Cargo.toml`，一起提交清单和锁文件。
+
+`nyxid-client` 分别为浏览器登录和代理请求维护一个共享客户端，各用自己的签发方和密钥地址。应用从配置的发现文档读取并检查登录端点。登录时把 `start_sign_in` 返回的完整 `SignInMemory` 和语言加密存入十分钟有效的 Cookie。`finish_sign_in` 核对回调、交换授权码并验证 ID token。没有 `kid` 或带自定义类型的 ID token 会被拒绝。更新期间正在登录的用户可能需要重新开始。原有会话和已保存授权继续有效，期限不变。
+
+读取已保存授权时，API 用 `access_token` 限定本站的客户端并核对会话主体。需要当前资料时，`profile` 向 UserInfo 核对主体。权限编辑器用 `confirm` 读取当前声明，客户端秘密只发送到与令牌端点同源的内省端点。`nyxid-api` 按调用者凭据读取账户、组织、成员、服务账号和个人连接，并按需创建目录确认链接。
+
+两个库共用应用的 HTTP 客户端、TLS 设置和禁止重定向的策略。每个请求的八秒时限包含响应体。公钥或组织资料等只读 GET 等待响应头满四秒时，可在剩余时间内重试一次。`GET /api/v1/keys` 可能开通服务，因此只发送一次，可使用完整的八秒时限。POST 也只发送一次。管理接口响应上限为 20 MiB。

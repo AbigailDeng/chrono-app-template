@@ -39,6 +39,8 @@ Build a Nyx app from this GitHub template. The developer center shows how to con
 
 [Quick start](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/quickstart) · [API, identity and Assistant](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/identity) · [Architecture and data](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/architecture) · [Deploy and verify](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/deployment)
 
+To develop an app from this template with a coding agent in Codex, Claude Code or Antigravity, install the [OpenChrono](https://github.com/ChronoAIProject/OpenChrono) plugin alongside this repository's Chrono Harness checks and local [application frameworks skill](.agents/skills/app-frameworks/SKILL.md). [Install OpenChrono](docs/quickstart.md#develop-with-ai-agents)
+
 To use a deployed site with a terminal agent, give the agent the site's HTTPS origin and the participation skill. It covers official CLI installation, headless sign-in, personal connections and verifying a requested action. [Read the participation skill](https://raw.githubusercontent.com/ChronoAIProject/chrono-app-template/8cc780bee962072e7c8d3827a27403e6eceb53f0/.agents/skills/chrono-app-participate/SKILL.md)
 
 New apps use Summer, MongoDB and Redis. Follow [sign-in and proxy verification](docs/architecture.md#how-sign-in-obtains-a-verification-key) to see how this site refreshes signing keys. Cargo fetches the library pinned in the [API lockfile](api/Cargo.lock). Try other features in the [matching library checkout](https://github.com/ChronoAIProject/chrono-app-runtime/blob/52d947849e89f43cd702556e1184dd4afe92a28c/README.md). [Incremental adoption and rollback](docs/architecture.md#upgrades-and-rollback) · [Local reliability lab](docs/reliability-lab.md)
@@ -135,6 +137,6 @@ The assistant reads the document language. The bundled SDK supplies English and 
 
 Keep the English edition at each unsuffixed Markdown path. For each new language add a sibling such as `api/oauth.fr.md` and `docs/identity.fr.md`, translate the text and point its links to the corresponding editions. Include the new language in the selectors of related documents. Open the localized portal, switch languages within a page, follow its setup links and check both sign-in and return navigation. Run the registered web checks after editing the catalogs. [Web checks](.github/workflows/web.yml)
 
-For work on this repository, run `mise run harness-setup` to bind the installed development tools to the current origin and default branch. [Engineering tools](.chrono-harness/USAGE.md) · [Working rules in English](CLAUDE.en.md) · [Product requirements](spec/catalog.json)
+For work on this repository, run `mise run harness-setup` to bind the installed development tools to the current origin and default branch. [Engineering tools](.chrono-harness/USAGE.md) · [Working rules in English](CLAUDE.en.md) · [OpenChrono plugin](https://github.com/ChronoAIProject/OpenChrono) · [Product requirements](spec/catalog.json)
 
 The [machine file registry](.chrono-harness/FILEMAP.json) records the files in this host.

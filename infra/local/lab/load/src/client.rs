@@ -87,7 +87,7 @@ impl Lab {
         Ok(())
     }
 
-    // verus-boundary fb7d72763444b6403a52151b98e71d72631560dffb8deff3bfa0dad75208e674 Installs the dedicated lab CA and loopback address, disables retries and redirects, and reads the browser session file.
+    // verus-boundary 6653f1bee821850bd1647c38850ba501b09e544282d56ab47b757b83ab75d37b Installs the dedicated lab CA and loopback address, disables retries and redirects, and reads the browser session file.
     pub fn open(ca: &str, session: Option<&str>) -> Result<Self> {
         let pem = fs::read(ca).context("read lab CA")?;
         let root = CertificateDer::from_pem_slice(&pem)?;
@@ -105,7 +105,7 @@ impl Lab {
             .redirect(reqwest::redirect::Policy::none())
             .retry(reqwest::retry::never())
             .resolve(HOST, LOCAL)
-            .use_preconfigured_tls(config.clone())
+            .tls_backend_preconfigured(config.clone())
             .timeout(TIMEOUT)
             .build()?;
 
