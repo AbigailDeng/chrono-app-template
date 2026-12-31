@@ -6,8 +6,16 @@ plugins {
 group = 'expo.modules.singlepost'
 version = '1.0.0'
 
+expoModule {
+  canBePublished false
+}
+
 android {
   namespace 'expo.modules.singlepost'
+  defaultConfig {
+    versionCode 1
+    versionName project.version.toString()
+  }
 }
 
 dependencies {
