@@ -144,3 +144,73 @@ test('a module visit requires a successful HTTP response and an explicit capture
     await assert.rejects(visit(response), /Capture unavailable/)
   }
 })
+
+test('Inbox and Activity share one in-flight request and fresh page, with isolated scope keys', async t => {
+  const { QueryClient } = await import('@tanstack/react-query')
+  const { feedOptions, workspaceKey } = await import('./modules/workspaceQueries.ts')
+  const client = new QueryClient()
+  t.after(() => client.clear())
+  let reads = 0
+  const personal = feedOptions('demo', 'a:b', '', async () => {
+    reads++
+    return Response.json({ threads: [row], nextCursor: null })
+  })
+  await Promise.all([client.fetchInfiniteQuery(personal), client.fetchInfiniteQuery(personal)])
+  await client.fetchInfiniteQuery(personal)
+  assert.equal(reads, 1)
+  assert.equal(client.getQueryData(personal.queryKey)?.pages[0].threads[0].id, row.id)
+  for (const other of [feedOptions('demo', 'b'), feedOptions('other', 'a:b'), feedOptions('demo', 'a:b', 'org')]) {
+    assert.equal(client.getQueryData(other.queryKey), undefined)
+  }
+  await client.resetQueries({ queryKey: [...workspaceKey('demo', 'a:b'), 'feed'] })
+  await client.fetchInfiniteQuery(personal)
+  assert.equal(reads, 2)
+  client.removeQueries({ queryKey: workspaceKey('demo', 'a:b') })
+  assert.equal(client.getQueryData(personal.queryKey), undefined)
+})
+
+test('workspace queries page with the server cursor and stop on a denied read without retry', async t => {
+  const { InfiniteQueryObserver, QueryClient } = await import('@tanstack/react-query')
+  const { feedOptions } = await import('./modules/workspaceQueries.ts')
+  const client = new QueryClient()
+  const urls: string[] = []
+  const query = new InfiniteQueryObserver(client, feedOptions('demo', 'a:b', '', async url => {
+    urls.push(String(url))
+    if (urls.length > 1) return Response.json({}, { status: 403 })
+    return Response.json({ threads: [row], nextCursor: 'older' })
+  }))
+  t.after(() => { query.destroy(); client.clear() })
+  assert.equal((await query.refetch()).hasNextPage, true)
+  assert.equal((await query.fetchNextPage()).isError, true)
+  assert.deepEqual(urls, ['/api/v1/threads?space=personal', '/api/v1/threads?space=personal&before=older'])
+})
+
+test('inbox preferences share read state, isolate users and persist only revision markers', async () => {
+  const { createInboxStore } = await import('./modules/inboxStore.ts')
+  const saved = new Map<string, string>()
+  const storage = { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) }
+  const store = createInboxStore('demo', 'a', storage)
+  const changes: number[] = []
+  const unsubscribe = store.subscribe(state => changes.push(state.keys.length))
+  store.getState().setOnlyUnread(true)
+  store.getState().mark([row], true)
+  assert.deepEqual(changes, [0, 1])
+  assert.equal(store.getState().onlyUnread, true)
+  assert.deepEqual([...saved.values()], [JSON.stringify([revision(row)])])
+  assert.deepEqual(createInboxStore('demo', 'b', storage).getState().keys, [])
+  assert.deepEqual(createInboxStore('other', 'a', storage).getState().keys, [])
+  const restored = createInboxStore('demo', 'a', storage).getState()
+  assert.deepEqual(restored.keys, [revision(row)])
+  assert.equal(restored.onlyUnread, false)
+  store.getState().mark([row], false)
+  assert.deepEqual(store.getState().keys, [])
+  unsubscribe()
+})
+
+test('disabled storage leaves read markers usable in memory', async () => {
+  const { createInboxStore } = await import('./modules/inboxStore.ts')
+  const denied = () => { throw Error('unavailable') }
+  const store = createInboxStore('demo', 'a', { getItem: denied, setItem: denied })
+  store.getState().mark([row], true)
+  assert.deepEqual(store.getState().keys, [revision(row)])
+})

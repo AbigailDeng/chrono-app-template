@@ -94,6 +94,7 @@
       "title": "Enable optional workspace tools",
       "behavior": "The published configuration independently enables personal reply notifications, connection checks, scoped activity and privacy controls. Each starts disabled.",
       "acceptance": [
+        "Inbox and Activity share fresh personal pages for the same account and namespace. Marking a thread read updates the navigation badge without fetching. Switching users resets the unread filter and clears the old workspace cache.",
         "New reply versions become unread. Loaded notifications support individual and bulk read controls, with up to 200 markers in the tab.",
         "The table filters, sorts and pages authorized rows. A scope change or permission failure hides previous data. Connections distinguish API health, session, configuration and key instructions.",
         "An exact deployment origin and session consent are required before posting anonymous visits to a dedicated QA or production project. Revocation stops collection.",

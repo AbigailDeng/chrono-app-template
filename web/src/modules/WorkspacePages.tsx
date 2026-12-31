@@ -158,6 +158,6 @@ export function WorkspacePage({ page, locale, account, config, inbox, metrics }:
       : !subject ? <Feedback kind="info">{t.signIn} <a href={pageHref(locale, 'account')}>{t.account}</a></Feedback>
       : page === 'notifications' ? <Notifications locale={locale} feed={inbox} />
       : page === 'tasks' ? <Tasks key={subject} locale={locale} subject={subject} />
-      : <Activity key={subject} locale={locale} subject={subject} personal={config.modules?.notifications ? inbox.personal : undefined} />}
+      : <Activity key={subject} locale={locale} subject={subject} namespace={config.permissionNamespace} />}
   </main>
 }

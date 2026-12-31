@@ -76,6 +76,8 @@ Collapse the sidebar on desktop or open the navigation drawer on a small screen.
 
 Discussion and permission drafts live in memory on the current page. Switching languages keeps edits intact. Leaving the editor prompts you to confirm. If a policy save fails, check the current version first. Applying your edits updates the editor. Review the differences and save again to publish. A change of account, organization or administrator access clears the old permission draft.
 
+[Frontend state guide](docs/workspace.md#choosing-where-state-lives) explains when to use TanStack Query, Zustand or local React state, with examples from Inbox and Activity.
+
 [Optional workspace modules](docs/workspace.md) covers the inbox, connection checks, scoped activity table and session-only consent for analytics. All four start disabled. See [Web Vitals in PostHog](docs/workspace.md#web-vitals-in-posthog) to compare iOS and Android performance in the main app. [Agent tasks](docs/reports.md) adds optional organization reports with independent approvals and usage receipts. It starts disabled with no grants.
 
 ## Try the discussion spaces

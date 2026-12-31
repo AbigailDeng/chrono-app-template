@@ -33,6 +33,21 @@ Inbox markers contain only thread ID, reply time and count. They are scoped to t
 
 Reuse [DataTable](../web/src/modules/DataTable.tsx) by supplying authorized rows, a stable row key, translated labels, a search projection and column renderers with text or numeric sort values. It filters before sorting and paging, defaults to eight rows, and renders a focusable scroll region on small screens. Keep server cursors separate from local pages. Pass only fields the user may see.
 
+## Choosing where state lives
+
+| Example | Owner | What happens |
+| --- | --- | --- |
+| Inbox and Activity show the same personal discussions | [TanStack Query](../web/src/modules/workspaceQueries.ts) | Both screens subscribe to one paginated feed. Opening Activity while the feed is fresh reuses the loaded pages and any in-flight request. |
+| Mark a reply as read or switch to Unread | [Zustand](../web/src/modules/inboxStore.ts) | The list and sidebar badge reflect the change immediately without an API call. The filter survives navigation in this session. Only read markers persist across reloads. |
+| Type a search term, sort a table or open a dialog | Local React state | The component owns the interaction and resets it when it unmounts. |
+| Sign in or check permissions | Browser session and API | The server decides access. Keep tokens, session objects and grants out of the workspace stores. |
+
+Use Zustand when multiple parts of the UI must agree on a local choice or when that choice needs to survive a route change. For example, a bulk selection can drive a table, a separate toolbar and a confirmation dialog. Store the selected IDs and derive the selected rows from the current authorized query. Clear the selection when the account or scope changes. A dialog that only needs an open flag can use `useState`.
+
+Use TanStack Query for remote reads that benefit from deduplication, pagination or freshness rules. The [feed hook](../web/src/modules/useUpdates.ts) passes the query cancellation signal to the shared HTTP client. The key includes the permission namespace, subject and organization. Personal feeds stay fresh for 30 seconds and are eligible for removal 30 seconds after the last observer leaves. This is an in-memory cache. The browser HTTP cache stays disabled.
+
+Organization lists and feeds recheck access on mount and have zero inactive retention time. A failed read hides previous rows. Changing accounts removes the old workspace queries and creates a new preferences store. Refresh, reconnect, tab return and confirmed changes reset active feeds to page one. Failed writes are never replayed by the query cache.
+
 ## Requests and recovery
 
 Use [apiJson](../web/src/data/api.ts) for same-origin JSON calls to the app API. Pass the caller's abort signal and validate the result in the feature. The default 15-second deadline includes reading the body. Health checks use eight seconds. The client bypasses the browser cache and never retries automatically.

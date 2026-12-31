@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderFailure } from './modules/diagnostics'
 import { apiJson, ApiFailure } from './data/api'
 import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -8,7 +9,7 @@ import '@fontsource-variable/mona-sans/wght.css'
 import '@fontsource-variable/geist/wght.css'
 import { AppPage } from './AppPage'
 import { WorkspacePage, isModule, useAnalytics } from './modules/WorkspacePages'
-import { useInbox } from './modules/useUpdates'
+import { useInbox, useWorkspaceSync } from './modules/useUpdates'
 import { WorkspaceNavigation } from './WorkspaceNavigation'
 import { LanguageSwitcher } from './LanguageSwitcher'
 import { Studio } from './Studio'
@@ -57,7 +58,9 @@ function Application() {
   const shell = useAccountShell(page, locale, base, true, error === null ? undefined : retryConfig)
   const { account, subject, serviceChat } = shell
   const actor = account.leaving || account.error ? null : subject
-  const inbox = useInbox(base?.modules?.notifications ? actor : null, base?.permissionNamespace ?? '')
+  const namespace = base?.permissionNamespace ?? ''
+  useWorkspaceSync(namespace, base?.modules?.notifications || base?.modules?.activity ? actor : null)
+  const inbox = useInbox(base?.modules?.notifications ? actor : null, namespace)
   const metrics = useAnalytics(page, Boolean(base?.modules?.analytics), actor)
   const topic = isDeveloperTopic(page) ? page : undefined
   const section = topic ? 'developers' : page
@@ -242,4 +245,7 @@ class AppBoundary extends Component<{ children: ReactNode }> {
   }
 }
 
-createRoot(document.getElementById('root')!).render(<AppBoundary><Application /></AppBoundary>)
+const queryClient = new QueryClient()
+createRoot(document.getElementById('root')!).render(
+  <AppBoundary><QueryClientProvider client={queryClient}><Application /></QueryClientProvider></AppBoundary>,
+)
