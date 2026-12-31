@@ -6,7 +6,7 @@ trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin"
 export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 export QA_IOS_ID=com.example.waypointreview.qa QA_ANDROID_ID=com.example.waypointreview.qa
-export JAVA_HOME_17_X64="$tmp/jdk" ANDROID_HOME="$tmp/sdk" NODE_ENV=production
+export JAVA_HOME_17_X64="$tmp/jdk" NODE_ENV=production
 export REPO=example/test RUN_ID=42 ATTEMPT=2 EXPECTED_SHA=abcdef ANDROID_ID=emulator IOS_ID=simulator
 
 # Keep builds, signing, network and device commands offline. Use real plutil, ditto and ZIPs.
@@ -22,18 +22,26 @@ case ${0##*/} in
         test "$*" = "-arch arm64 -show-build $APP/QA App"
         if [ "$fault" = device-binary ]; then echo ' platform IOS'; else echo ' platform IOSSIMULATOR'; fi ;;
     codesign) test "$*" = "--verify --strict $APP" && test "$fault" != bad-signature ;;
-    gradlew) test "$*" = '--no-daemon :app:assembleRelease' ;;
+    gradlew) test "$*" = '--no-daemon :app:assembleRelease'; touch "$RUNNER_TEMP/built" ;;
     keytool)
         test "$*" = '-exportcert -keystore app/debug.keystore -alias androiddebugkey -storepass android'
         printf test-cert ;;
     apksigner)
-        test "$*" = "verify --print-certs $APK"
-        test "$fault" != invalid-apk
         cert=$(printf test-cert | shasum -a 256 | cut -d ' ' -f 1)
+        case "$0" in
+            */37.0.0/apksigner) echo "V3.0 Signer: certificate SHA-256 digest: $cert"; exit 0 ;;
+        esac
+        test "$*" = "verify --verbose --print-certs $APK"
+        if [ "$fault" = multi-signer ]; then echo 'Number of signers: 2'; else echo 'Number of signers: 1'; fi
         if [ "$fault" = wrong-key ]; then cert=other; fi
         echo "Signer #1 certificate SHA-256 digest: $cert"
-        if [ "$fault" = extra-key ]; then echo 'Signer #2 certificate SHA-256 digest: other'; fi ;;
+        echo "Source Stamp Signer certificate SHA-256 digest: other"
+        if [ "$fault" = extra-key ]; then echo 'Signer #2 certificate SHA-256 digest: other'; fi
+        if [ "$fault" = mixed ]; then echo "V2 Signer: certificate SHA-256 digest: $cert"; fi
+        # Even plausible certificate output cannot override a failed verification.
+        test "$fault" != invalid-apk ;;
     aapt)
+        test "$0" = "$ANDROID_HOME/build-tools/36.0.0/aapt"
         test "$*" = "dump badging $APK"
         id=$QA_ANDROID_ID
         if [ "$fault" = wrong-id ]; then id=com.example.waypointreview; fi
@@ -64,10 +72,7 @@ case ${0##*/} in
 esac
 MOCK
 chmod +x "$tmp/mock"
-tools="$ANDROID_HOME/build-tools/36.0.0"
-mkdir -p "$tools" "$ANDROID_HOME/build-tools/9.0.0"
 for cmd in pod xcodebuild vtool codesign keytool gh adb xcrun; do ln -s "$tmp/mock" "$tmp/bin/$cmd"; done
-for cmd in aapt apksigner; do ln -s "$tmp/mock" "$tools/$cmd"; done
 
 workflow=.github/workflows/native-test-builds.yml
 export platform fault RUNNER_TEMP ARTIFACT APP APK package
@@ -86,7 +91,8 @@ for platform in ios android; do
     else
         section=Android
         package=mobile-qa.apk
-        faults='invalid-apk wrong-key extra-key wrong-id no-js empty-js'
+        faults='only-36 only-37 no-apksigner no-aapt non-executable invalid-apk wrong-key multi-signer
+            extra-key mixed wrong-id no-js empty-js'
     fi
     for fault in good $faults; do
         RUNNER_TEMP="$tmp/$platform $fault"
@@ -124,6 +130,22 @@ for platform in ios android; do
                 empty-js) : > "$APP/main.jsbundle" ;;
             esac
         else
+            export ANDROID_HOME="$RUNNER_TEMP/sdk"
+            tools="$ANDROID_HOME/build-tools"
+            if [ "$fault" != only-36 ]; then
+                mkdir -p "$tools/37.0.0"
+                for cmd in aapt apksigner; do ln -s "$tmp/mock" "$tools/37.0.0/$cmd"; done
+            fi
+            if [ "$fault" != only-37 ]; then
+                mkdir -p "$tools/36.0.0"
+                for cmd in aapt apksigner; do
+                    if [ "$fault" = non-executable ]; then
+                        touch "$tools/36.0.0/$cmd"
+                    elif [ "$fault" != "no-$cmd" ]; then
+                        ln -s "$tmp/mock" "$tools/36.0.0/$cmd"
+                    fi
+                done
+            fi
             (
                 cd "$RUNNER_TEMP/android"
                 ln -s "$tmp/mock" gradlew
@@ -139,12 +161,16 @@ for platform in ios android; do
         rc=0
         (cd "$RUNNER_TEMP" && /bin/bash --noprofile --norc -e -o pipefail "$tmp/build") > "$tmp/log" 2>&1 || rc=$?
         echo "$platform $fault exit=$rc"
-        if [ "$fault" = good ]; then
+        if [ "$fault" = good ] || [ "$fault" = only-36 ]; then
             [ "$rc" = 0 ] && [ -s "$out/$package" ] || { cat "$tmp/log"; exit 1; }
             ARTIFACT=$out
         else
             [ "$rc" != 0 ] && [ ! -e "$out/$package" ] || { cat "$tmp/log"; exit 1; }
             case $fault in *workspace*|*scheme*) test ! -e "$RUNNER_TEMP/built" ;; esac
+            case $fault in only-37|no-apksigner|no-aapt|non-executable)
+                test ! -e "$RUNNER_TEMP/built"
+                grep -q 'build-tools/36.0.0/' "$tmp/log" ;;
+            esac
         fi
     done
 

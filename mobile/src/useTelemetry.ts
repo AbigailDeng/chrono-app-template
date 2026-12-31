@@ -95,8 +95,10 @@ export function useTelemetry(state: ReviewState, dispatch: (action: Action) => v
     pending.current = null
     if (!change || change.session !== active.current.session) return
     const { before, since, session } = change
-    const decision = state.items[before.index].decision
-    if (decision === before.items[before.index].decision) return
+    const current = state.items[before.index]
+    const previous = before.items[before.index]
+    if (!current || !previous || current.decision === previous.decision) return
+    const decision = current.decision
     nextFrame(session, 'action_to_frame_ms', since)
     void session.track(decision === 'approved' ? 'native_review_approved'
       : decision === 'returned' ? 'native_review_returned' : 'native_review_undone')

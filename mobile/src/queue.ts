@@ -7,7 +7,8 @@ export function queueRows(state: ReviewState, query: string) {
   const term = query.trim().toLowerCase()
   return state.items.map((item, index) => ({
     index,
-    subject: t.subjects[index],
+    subject: item.subject[state.locale],
+    artwork: item.artwork,
     title: item.title.trim(),
     status: t[item.decision ?? 'waiting'],
   })).filter(row =>
