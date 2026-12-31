@@ -1,3 +1,5 @@
+import { requireCaptureReceipt } from '../posthog.ts'
+
 export type DemoEvent = 'demo_review_approved' | 'demo_review_returned' | '$exception'
 export type Destination = { region: 'us' | 'eu'; token: string }
 
@@ -37,6 +39,6 @@ export async function capture(target: Destination | null, anonymousId: string | 
       },
     }),
   })
-  if (!response.ok || (await response.json().catch(() => null))?.status !== 1) throw new Error('Capture unavailable')
+  await requireCaptureReceipt(response)
   return 'accepted'
 }

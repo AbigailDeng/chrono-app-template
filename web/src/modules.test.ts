@@ -130,3 +130,17 @@ test('capture requires consent and builds a fixed, credential-free envelope for 
   assert.equal(sent, 1)
   await assert.rejects(recordVisit(target, 'anon', 'connections', signal, async () => Response.json({}, { status: 400 })))
 })
+
+test('a module visit requires a successful HTTP response and an explicit capture receipt', async () => {
+  const target = destination(settings, qa)
+  const visit = (response: Response) => recordVisit(target, 'anon', 'connections', signal, async () => response)
+  await visit(Response.json({ status: 'Ok' }, { status: 202 }))
+  await visit(Response.json({ status: 1 }))
+  for (const status of [0, false, true, null, '1', 'ok', 'OK', 'Ok ', ['Ok']]) {
+    await assert.rejects(visit(Response.json({ status })), /Capture unavailable/)
+  }
+  for (const response of [Response.json({ status: 'Ok' }, { status: 503 }), new Response(null, { status: 204 }),
+    new Response('invalid'), Response.json(null), Response.json({}), Response.json('Ok')]) {
+    await assert.rejects(visit(response), /Capture unavailable/)
+  }
+})
