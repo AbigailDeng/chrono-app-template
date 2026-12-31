@@ -22,13 +22,13 @@
     },
     {
       "id": "app/react-native",
-      "title": "Start a native review app on iOS and Android",
-      "behavior": "A developer can copy mobile/ on its own and run a localized, in-memory review queue on both platforms.",
+      "title": "Start a branded native app on iOS and Android",
+      "behavior": "A developer can generate a standalone project from mobile/ with a custom name, brand color, package IDs and link scheme.",
       "acceptance": [
         "A fresh installation opens directly in the native client without a browser, backend or account.",
-        "Switching languages preserves drafts. An empty title blocks decisions. Approved and returned items stay locked until undo.",
-        "The same native automation verifies editing, validation, both decisions and undo on each OS.",
-        "Only configured QA development sessions with consent send anonymous committed actions, a controlled exception and JS timings. Withdrawing stops new and pending requests."
+        "The home screen reflects the chosen brand. Changing language preserves the active screen. Dismissing Settings retains the language. Links cannot change consent.",
+        "The same native automation verifies startup, settings navigation and language switching on each OS.",
+        "Only configured QA development sessions with consent send anonymous settings and language changes, a controlled exception and JS timings. Withdrawing stops new and pending requests."
       ],
       "evidence": [
         "https://github.com/AbigailDeng/chrono-app-template/issues/26",
@@ -82,10 +82,9 @@
         "Observatory places resource navigation and app defaults beside a panoramic scene. Holo renders an orbital station and stars, Matrix renders binary rain and a radar grid, and Light renders an astrolabe and frosted geometry.",
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
         "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
-        "Demo approvals, returns and controlled errors appear locally. Only an explicitly opted-in, matching QA origin may send fixed anonymous PostHog payloads. Revocation aborts pending requests and clears receipts. Collector acceptance is separate from project verification.",
-        "The iOS Simulator check opens the review in Safari and records both languages, keyboard visibility, rotation, approval and local error capture for visual inspection.",
-        "The opt-in EgoLite test checks bilingual review and error capture with a desktop mouse and emulated Chromium touch. Rotation preserves drafts and decisions without horizontal overflow. Only reproducible failures become drafts. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
-        "A standalone bilingual campaign review lets developers edit, validate, approve, return and undo sample posters without a session or app API. Switching languages preserves edits. Production exposure requires an explicit build setting.",
+        "The iOS Simulator check opens the Developer Center in Safari and records both languages, keyboard visibility, rotation, validation and reset for visual inspection.",
+        "The opt-in EgoLite test checks the bilingual component preview and quickstart with a desktop mouse and emulated Chromium touch. Rotation preserves input and feedback without horizontal overflow. Only reproducible failures become drafts. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
+        "The configured home opens the localized portal. Developers can reach Studio and the quickstart without selecting a sample business.",
         "The Developer Center previews open-source controls in all six palettes without changing the deployed theme, Studio draft or export. Derived applications can disable the preview at build time."
       ]
     },
@@ -97,7 +96,7 @@
         "New reply versions become unread. Loaded notifications support individual and bulk read controls, with up to 200 markers in the tab.",
         "The table filters, sorts and pages authorized rows. A scope change or permission failure hides previous data. Connections distinguish API health, session, configuration and key instructions.",
         "An exact deployment origin and session consent are required before posting anonymous visits to a dedicated QA or production project. Revocation stops collection.",
-        "With the same consent and deployment checks, the main app reports available Web Vitals to PostHog as web_vital events by OS family and revision. After withdrawal or an account change, sharing performance again requires a reload and fresh consent. The standalone demo neither collects nor displays performance metrics.",
+        "With the same consent and deployment checks, the main app reports available Web Vitals to PostHog as web_vital events by OS family and revision. After withdrawal or an account change, sharing performance again requires a reload and fresh consent.",
         "Both languages support narrow screens, keyboard operation, empty states and retry after failure."
       ],
       "evidence": ["https://github.com/AbigailDeng/chrono-app-template/issues/4", "https://github.com/AbigailDeng/chrono-app-template/issues/18"]

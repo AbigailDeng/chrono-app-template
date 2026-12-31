@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { qaTarget, startSession, type Metric, type ReviewEvent } from './telemetry.ts'
+import { qaTarget, startSession, type Metric, type AppEvent } from './telemetry.ts'
 
 const token = 'phc_test_qa'
 const target = qaTarget(token, 'us')
@@ -31,14 +31,14 @@ test('only anonymous QA fields and a sanitized, handled exception leave the devi
     })
     assert.ok(session)
     const properties = { environment: 'qa', platform, $process_person_profile: false, $geoip_disable: true }
-    for (const event of ['native_review_approved', 'native_review_returned', 'native_review_undone', '$exception'] as const) {
+    for (const event of ['settings_opened', 'settings_closed', 'language_changed', '$exception'] as const) {
       assert.equal(await session.track(event), 'accepted')
       assert.deepEqual(calls.shift(), {
         url: 'https://' + region + '.i.posthog.com/i/v0/e/', method: 'POST', credentials: 'omit',
         payload: {
           api_key: token, distinct_id: id, event,
           properties: event === '$exception' ? { ...properties, $exception_list: [{
-            type: 'Error', value: 'Demo preview failed', mechanism: { handled: true, synthetic: false },
+            type: 'Error', value: 'Sample error', mechanism: { handled: true, synthetic: false },
           }] } : properties,
         },
       })
@@ -73,8 +73,8 @@ test('unexpected inputs stay local even when called from untyped JavaScript', as
     return accepted()
   })
   assert.ok(session)
-  for (const event of ['review title', 'native_performance', new Error('private detail'), ['native_review_approved']]) {
-    assert.equal(await session.track(event as ReviewEvent), 'skipped')
+  for (const event of ['project name', 'native_performance', new Error('private detail'), ['settings_opened']]) {
+    assert.equal(await session.track(event as AppEvent), 'skipped')
   }
   assert.equal(await session.measure('email' as Metric, 42), 'skipped')
   for (const value of [NaN, Infinity, -1, '24', { email: 'user@example.org' }]) {
@@ -90,10 +90,10 @@ test('withdrawal aborts in-flight requests, discards late receipts and prevents 
     return accepted()
   })
   assert.ok(session)
-  const review = session.track('native_review_approved')
+  const action = session.track('settings_opened')
   const metric = session.measure('action_to_frame_ms', 20)
   session.stop()
-  assert.equal(await review, 'skipped')
+  assert.equal(await action, 'skipped')
   assert.equal(await metric, 'skipped')
   assert.equal(await session.track('$exception'), 'skipped')
   assert.equal(await session.measure('resume_to_frame_ms', 40), 'skipped')
@@ -112,7 +112,7 @@ test('a late receipt and frame stay with the revoked session after a new opt-in'
   }
   const previous = startSession(target, 'ios', id, request)
   assert.ok(previous)
-  const receipt = previous.track('native_review_approved')
+  const receipt = previous.track('settings_opened')
   const lateFrame = () => previous.measure('action_to_frame_ms', 50)
   previous.stop()
   previous.stop()
@@ -141,9 +141,9 @@ test('network failures and invalid receipts never reject or claim acceptance', a
 test('the capture endpoint also acknowledges actions, errors and measurements with Ok', async () => {
   const session = startSession(target, 'ios', id, async () => Response.json({ status: 'Ok' }))
   assert.ok(session)
-  assert.equal(await session.track('native_review_approved'), 'accepted')
+  assert.equal(await session.track('settings_opened'), 'accepted')
   assert.equal(await session.track('$exception'), 'accepted')
   assert.equal(await session.measure('action_to_frame_ms', 24), 'accepted')
   session.stop()
-  assert.equal(await session.track('native_review_undone'), 'skipped')
+  assert.equal(await session.track('language_changed'), 'skipped')
 })

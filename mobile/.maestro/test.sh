@@ -1,9 +1,9 @@
 #!/bin/sh
-# Run one flow on an already opened, fresh Chinese review screen.
+# Run one flow on an already opened, fresh Chinese home screen.
 set -eu
 
 if [ "$#" -ne 4 ] || [ -z "$1" ] || [ -z "$3" ]; then
-  echo 'Usage: sh .maestro/test.sh DEVICE_ID APP_ID OUTPUT_DIR review|navigation|queue' >&2
+  echo 'Usage: sh .maestro/test.sh DEVICE_ID APP_ID OUTPUT_DIR starter|navigation|language' >&2
   exit 2
 fi
 device=$1
@@ -16,7 +16,7 @@ case "$app" in
   *) echo 'Choose the QA package or Expo Go.' >&2; exit 2 ;;
 esac
 case "$flow" in
-  review|navigation|queue) ;;
+  starter|navigation|language) ;;
   *) echo "Unsupported flow: $flow" >&2; exit 2 ;;
 esac
 

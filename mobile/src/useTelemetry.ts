@@ -3,7 +3,7 @@ import { AppState, Platform } from 'react-native'
 import { randomUUID } from 'expo-crypto'
 import Constants from 'expo-constants'
 import { canPost } from './http'
-import type { Action, ReviewState } from './review'
+import { eventForChange, type Action, type StarterState } from './starter'
 import { qaTarget, startSession, type Session } from './telemetry'
 
 const extra = Constants.expoConfig?.extra
@@ -14,7 +14,7 @@ const target = __DEV__ && canPost && extra?.appVariant === 'qa'
 // These are JS milestones. A frame callback cannot tell us when pixels reached the display.
 const moduleStarted = performance.now()
 
-export function useTelemetry(state: ReviewState, dispatch: (action: Action) => void) {
+export function useTelemetry(state: StarterState, dispatch: (action: Action) => void) {
   // Each button belongs to one consent snapshot, including when sharing is off.
   const [consent, setConsent] = useState<{ session: Session | null }>({ session: null })
   const active = useRef(consent)
@@ -22,7 +22,7 @@ export function useTelemetry(state: ReviewState, dispatch: (action: Action) => v
   const foreground = useRef(0)
   // undefined before layout, null once shared. Rotation must not create another sample.
   const firstLayout = useRef<number | null | undefined>(undefined)
-  const pending = useRef<{ since: number; session: Session; before: ReviewState } | null>(null)
+  const pending = useRef<{ since: number; session: Session; before: StarterState } | null>(null)
 
   function onLayout() {
     if (target && firstLayout.current === undefined) firstLayout.current = performance.now() - moduleStarted
@@ -83,32 +83,28 @@ export function useTelemetry(state: ReviewState, dispatch: (action: Action) => v
   }, [])
 
   function onAction(action: Action) {
-    if (consent === active.current && consent.session &&
-        (action.type === 'approve' || action.type === 'return' || action.type === 'undo')) {
+    if (consent === active.current && consent.session) {
       pending.current = { session: consent.session, since: performance.now(), before: state }
     }
     dispatch(action)
   }
 
-  // Only count committed decisions. Rejected actions and repeated taps must not emit events.
+  // Count only changes that reached the UI, never the URL or selected language.
   useLayoutEffect(() => {
     const change = pending.current
     pending.current = null
     if (!change || change.session !== active.current.session) return
     const { before, since, session } = change
-    const current = state.items[before.index]
-    const previous = before.items[before.index]
-    if (!current || !previous || current.decision === previous.decision) return
-    const decision = current.decision
+    const event = eventForChange(before, state)
+    if (!event) return
     nextFrame(session, 'action_to_frame_ms', since)
-    void session.track(decision === 'approved' ? 'native_review_approved'
-      : decision === 'returned' ? 'native_review_returned' : 'native_review_undone')
+    void session.track(event)
   }, [state])
 
   function testException() {
     if (!consent.session || consent !== active.current) return
     try {
-      throw new Error('Demo preview failed')
+      throw new Error('Sample error')
     } catch {
       // Never serialize arbitrary error messages or stacks.
       setCaught(true)

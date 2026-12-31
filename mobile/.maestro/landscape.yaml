@@ -1,62 +1,24 @@
 appId: ${APP_ID}
 ---
-# Start in portrait on a fresh Chinese queue with the software keyboard enabled.
-- assertVisible: "素材审核"
-# Start with a short draft so a center tap in landscape lands after its last character.
-- tapOn:
-    id: headline
-- eraseText: 40
-- inputText: "Lake"
-- hideKeyboard
+- assertVisible: "欢迎使用"
 - setOrientation: LANDSCAPE_LEFT
-- tapOn:
-    id: headline
-- eraseText: 40
-- takeScreenshot: zh-empty
-# Android keyboards can present their own full-screen editor until Done.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - assertVisible:
-          id: headline
-      - assertVisible: "请输入标题，不能只填写空格。"
-- inputText: "Dawn"
-- setOrientation: PORTRAIT
-- hideKeyboard
-- assertVisible: "Dawn"
-- tapOn:
-    id: language
-- setOrientation: LANDSCAPE_LEFT
-- tapOn:
-    id: headline
-- eraseText: 40
-- inputText: "   "
-- takeScreenshot: en-spaces
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - assertVisible:
-          id: headline
-      - assertVisible: "Enter a headline with more than just spaces."
-- setOrientation: PORTRAIT
-- hideKeyboard
 - assertVisible:
-    id: approve
-    enabled: false
-- assertVisible:
-    id: return
-    enabled: false
+    id: app-name
+- takeScreenshot: home-landscape
 - tapOn:
-    id: headline
-- eraseText: 40
-- inputText: "Morning"
-- setOrientation: LANDSCAPE_LEFT
-- takeScreenshot: en-edited
+    id: settings
+- assertVisible: "完成"
+- tapOn:
+    id: settings-language
+- assertVisible: "Done"
+- takeScreenshot: settings-landscape
 - setOrientation: PORTRAIT
-- hideKeyboard
-- assertVisible: "Morning"
+- assertVisible: "Done"
 - tapOn:
-    id: approve
-- assertVisible: "Approved"
+    id: done
+- assertVisible: "Welcome"
+- setOrientation: LANDSCAPE_LEFT
+- assertVisible: "Settings"
+- takeScreenshot: english-landscape
+- setOrientation: PORTRAIT
+- assertVisible: "Welcome"

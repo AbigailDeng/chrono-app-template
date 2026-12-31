@@ -24,7 +24,7 @@
       productType = "com.apple.product-type.bundle.ui-testing";
     };
     A00000000000000000000005 = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; SDKROOT = iphonesimulator; SWIFT_VERSION = 5.0; IPHONEOS_DEPLOYMENT_TARGET = 17.0; }; name = Debug; };
-    A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewTests.swift; sourceTree = "<group>"; };
+    A00000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StarterTests.swift; sourceTree = "<group>"; };
     A00000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = SafariTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
     A00000000000000000000008 = {isa = XCConfigurationList; buildConfigurations = (A0000000000000000000000A); defaultConfigurationName = Debug; };
     A00000000000000000000009 = {isa = PBXSourcesBuildPhase; files = (A0000000000000000000000B); };

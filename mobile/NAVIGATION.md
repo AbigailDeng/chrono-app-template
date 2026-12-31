@@ -1,24 +1,24 @@
-# 审核和历史 · Review and history
+# 导航 · Navigation
 
-底部标签可切换审核与本次会话的记录。点记录可回到对应海报，撤销后该记录消失。Android 系统返回键从记录回到审核，再按一次交给系统。设置弹窗打开时忽略外部跳转。草稿与审核结果由同一份内存状态管理，重载后清空。
+首页可以切换语言或打开设置。点完成、按 Android 返回键或使用 iOS 辅助功能返回，可关闭设置并保留语言。重新加载后恢复中文。弹窗打开时忽略外部跳转。
 
-The tabs share in-memory drafts, decisions and language. Select a history row to reopen the poster. Undo removes it from history. Android Back returns to review before deferring to the OS. External links are ignored while settings are open. Reloading clears the session.
+Change language on Home or in Settings. Done, Android Back and iOS accessibility escape close Settings without changing the selected language. Reloading restores Chinese. Open dialogs ignore incoming links.
 
-| Route | Destination |
+| 路径 · Route | 目标 · Destination |
 | --- | --- |
-| `history` | 本次已审列表 · Current decisions |
-| `review` | 当前海报 · Current poster |
-| `review/2` | 第 2 张海报 · Second poster, numbered from 1 |
+| `home` | 首页 · Home |
+| `settings` | 设置弹窗 · Settings dialog |
 
-独立应用使用当前 Expo 配置的 scheme，例如 `waypoint-review://history`。更换 scheme 需要重新构建。只允许上表路径和有效编号，不解析额外参数或片段。链接不能操作审核或修改授权。
+原生安装包使用当前环境的 scheme，例如 QA 包的 `chrono-mobile-qa://settings`。修改 scheme 后重新构建。只接受完整路径，不接受附加参数和片段。链接不能改变语言或授权。
 
-A standalone app uses the configured scheme, e.g. `waypoint-review://history`. Rebuild when changing schemes. Only the routes above with valid poster numbers are accepted. Links cannot change decisions or consent. Expo Go uses the Metro URL with a /--/ separator, as below.
+Use the installed build’s scheme, for example `chrono-mobile-qa://settings` for QA. Rebuild after changing schemes. [Route validation](src/routes.ts) accepts only the exact paths above. Links cannot change the language or consent. Expo Go uses the Metro URL with a /--/ separator.
 
-Follow [setup](README.md) first. Start the flow from a fresh Chinese session. Run only the command for your device. Replace the port and IDs as needed. For Android localhost, set up adb reverse as described in the README.
+按[启动说明](README.zh.md)打开应用。每次从中文首页开始，选择对应设备的命令。Follow [setup](README.md) first. Run the commands for your device from a fresh Chinese session. On Android, keep the adb reverse mapping active until the last command.
 
 ```sh
 maestro test --device "$ANDROID_ID" -e APP_ID=host.exp.exponent .maestro/navigation.yaml
-adb -s "$ANDROID_ID" shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8096/--/history -p host.exp.exponent
+adb -s "$ANDROID_ID" shell am start -W -a android.intent.action.VIEW -d exp://127.0.0.1:8096/--/settings -p host.exp.exponent
+
 maestro test --device "$IOS_ID" -e APP_ID=host.exp.Exponent .maestro/navigation.yaml
-xcrun simctl openurl "$IOS_ID" exp://127.0.0.1:8096/--/review/2
+xcrun simctl openurl "$IOS_ID" exp://127.0.0.1:8096/--/settings
 ```
