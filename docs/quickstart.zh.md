@@ -4,7 +4,9 @@
 
 ## 创建并运行应用
 
-1. 在 GitHub 选择 **Use this template → Create a new repository**，然后克隆自己创建的仓库。[使用此模板](https://github.com/ChronoAIProject/chrono-app-template/generate)
+模板包含 `web/` 和 [`mobile/`](../mobile/README.zh.md)。下面的 Docker 步骤仅用于网页项目。要改用自己的模板，先在目标仓库开启 **Template repository**，再启动 Vite 时设置 `TEMPLATE_REPOSITORY=组织名/仓库名`，或作为网页 Docker 构建参数传入。该设置只影响开发者中心的创建入口，源码链接仍由 `SOURCE_REPOSITORY` 决定。
+
+1. 在 GitHub 选择 **Use this template → Create a new repository**，然后克隆自己创建的仓库。[使用此模板](https://github.com/AbigailDeng/chrono-app-template/generate)
 2. 按本地启动说明安装工具并启动本机 Docker。在新仓库根目录运行已登记的开发命令。[本地启动与数据库选项](../README.zh.md#本地启动)
 
    ```sh
