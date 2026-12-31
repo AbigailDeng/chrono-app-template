@@ -37,8 +37,8 @@ export function startSession(target: Target | null, platform: string, id: string
     if (signal.aborted) return 'skipped'
     const response = await requestJson(endpoint, {
       method: 'POST', signal,
-      validate: (data): data is { status: 1 } =>
-        typeof data === 'object' && data !== null && 'status' in data && data.status === 1,
+      validate: (data): data is { status: 1 | 'Ok' } =>
+        typeof data === 'object' && data !== null && 'status' in data && (data.status === 1 || data.status === 'Ok'),
       body: {
         api_key: token, distinct_id: id, event,
         properties: {
