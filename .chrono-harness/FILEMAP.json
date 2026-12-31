@@ -223,7 +223,6 @@
     {"path": "mobile/tsconfig.json", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/README.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": ".github/workflows/native-test-builds.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
-    {"path": ".github/workflows/pr37-android-debug.yml", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
     {"path": "mobile/BUILDS.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "mobile/README.zh.md", "owner": "host", "surface": "documentation", "cost": "unmeasured", "edges": []},
     {"path": "mobile/.env.example", "owner": "host", "surface": "product", "cost": "unmeasured", "edges": [{"kind": "runtime-input", "to": "project:mobile"}, {"kind": "test-execution", "to": "test:mobile-tests"}]},
