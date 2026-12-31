@@ -77,6 +77,8 @@ adb -s "$ANDROID_ID" reverse --remove tcp:8096
 
 ## 在 PostHog QA 验收原生事件
 
+Android Expo Go 仅支持离线审核。Android 分享需要使用独立的 QA 配置和本地单次提交模块[构建调试 APK](NETWORK.md)，配置变化后重新构建。Maestro 使用实际 QA 包名。手动 Release 测试包仍关闭分享。iOS 可继续使用 Expo Go。
+
 默认关闭。只有 QA 环境的调试模式且配置有效时，设置里才有本次分享选项。将 `.env.example` 复制为 `.env.local`，将 `APP_VARIANT` 和 `EXPO_PUBLIC_ANALYTICS_ENV` 都设为 `qa`、`EXPO_PUBLIC_POSTHOG_REGION` 设为 `us` 或 `eu`，把独立 QA 项目的公开采集键填入 `EXPO_PUBLIC_POSTHOG_QA_KEY`，重新启动 Metro。公开变量会打入客户端，不能填个人密钥。仅凭 phc_ 前缀无法区分项目用途，先在 PostHog 确认项目名称和区域。
 
 1. 从中文初始页开始，把上面 Maestro 命令的文件换成 `.maestro/qa.yaml`。流程会在同意前通过、撤销，然后开启分享、触发受控异常、通过、切后台再恢复、退回、撤销，最后停止分享并再次通过。Android 通过打开系统设置再返回来恢复审核任务，不修改系统选项。仅在专用模拟器和隔离的 QA 项目运行。

@@ -3,6 +3,13 @@ import { basename, dirname, join, resolve, sep } from 'node:path'
 import { parseArgs } from 'node:util'
 
 const usage = 'node mobile/init.ts <new-directory> --name "North Star" --slug north-star --id org.example.northstar [--scheme northstar] [--color "#315B8A"]'
+const singlePostFiles = new Set([
+  'modules/single-post/expo-module.config.json',
+  'modules/single-post/bridge/build.gradle',
+  'modules/single-post/bridge/src/main/AndroidManifest.xml',
+  'modules/single-post/bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt',
+  'modules/single-post/bridge/src/test/java/expo/modules/singlepost/SinglePostTest.kt',
+])
 const reserved = new Set(`abstract assert boolean break byte case catch char class const continue default do double
   else enum extends false final finally float for goto if implements import instanceof int interface long native new
   null package private protected public return short static strictfp super switch synchronized this throw throws
@@ -38,10 +45,14 @@ export function createProject(args: string[], source = import.meta.dirname) {
     if (!path.startsWith('mobile/')) continue
     const file = path.slice('mobile/'.length)
     if (file === 'init.ts' || file === 'src/init.test.ts') continue
-    if (!/^(?:[A-Za-z][\w.-]*\.(?:ts|tsx|md|json|yaml)|\.gitignore|src\/[\w.-]+\.tsx?|\.maestro\/(?:[\w-]+\.yaml|test\.sh))$/.test(file)) continue
+    if (!singlePostFiles.has(file) &&
+      !/^(?:[A-Za-z][\w.-]*\.(?:ts|tsx|md|json|yaml)|\.gitignore|src\/[\w.-]+\.tsx?|\.maestro\/(?:[\w-]+\.yaml|test\.sh))$/.test(file)) continue
     const input = join(root, file)
     if (realpathSync(input) !== input || !lstatSync(input).isFile()) throw new Error('Invalid template file: ' + file)
     files.set(file, readFileSync(input, 'utf8'))
+  }
+  for (const file of singlePostFiles) {
+    if (!files.has(file)) throw new Error('Missing template file: ' + file)
   }
 
   const app = JSON.parse(files.get('app.json')!)

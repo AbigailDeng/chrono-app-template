@@ -83,7 +83,6 @@
         "Replace app.config.json with the exported file and restart the API. A new visitor sees the selected appearance.",
         "New pages inherit the active typography and palette. A downstream stylesheet can override shared colors or fonts for the portal, studio preview and its own components.",
         "Demo approvals, returns and controlled errors appear locally. Only an explicitly opted-in, matching QA origin may send fixed anonymous PostHog payloads. Revocation aborts pending requests and clears receipts. Collector acceptance is separate from project verification.",
-        "The Android emulator check verifies keyboard, Back, rotation, bilingual review and error capture in the selected browser. Missing Chrome fails explicitly and WebView results are reported separately.",
         "The iOS Simulator check opens the review in Safari and records both languages, keyboard visibility, rotation, approval and local error capture for visual inspection.",
         "The opt-in EgoLite test checks bilingual review and error capture with a desktop mouse and emulated Chromium touch. Rotation preserves drafts and decisions without horizontal overflow. Only reproducible failures become drafts. Publishing requires an explicit matching GitHub origin and deduplicates open issues.",
         "A standalone bilingual campaign review lets developers edit, validate, approve, return and undo sample posters without a session or app API. Switching languages preserves edits. Production exposure requires an explicit build setting.",

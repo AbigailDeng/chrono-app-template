@@ -127,6 +127,7 @@ test('a late receipt and frame stay with the revoked session after a new opt-in'
 
 test('network failures and invalid receipts never reject or claim acceptance', async () => {
   for (const reply of [Response.json({ status: 1 }, { status: 404 }), new Response('invalid'),
+    Response.json({ status: 'Ok' }, { status: 500 }), Response.json({ status: 'ok' }),
     Response.json({ status: 0 }), Response.json({ status: '1' }), Response.json(null), undefined]) {
     const session = startSession(target, 'android', id, async () => {
       if (!reply) throw new Error('offline')
@@ -135,4 +136,14 @@ test('network failures and invalid receipts never reject or claim acceptance', a
     assert.ok(session)
     assert.equal(await session.track('$exception'), 'failed')
   }
+})
+
+test('the capture endpoint also acknowledges actions, errors and measurements with Ok', async () => {
+  const session = startSession(target, 'ios', id, async () => Response.json({ status: 'Ok' }))
+  assert.ok(session)
+  assert.equal(await session.track('native_review_approved'), 'accepted')
+  assert.equal(await session.track('$exception'), 'accepted')
+  assert.equal(await session.measure('action_to_frame_ms', 24), 'accepted')
+  session.stop()
+  assert.equal(await session.track('native_review_undone'), 'skipped')
 })

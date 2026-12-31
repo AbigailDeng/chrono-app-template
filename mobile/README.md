@@ -77,6 +77,8 @@ Run `node --test src/review.test.ts` for the state rules. This repository regist
 
 ## Verify native events in PostHog QA
 
+Android Expo Go supports offline review only. For Android sharing, [build the QA debug APK](NETWORK.md) with the local single-post module and your isolated QA configuration. Rebuild when the configuration changes. Use its application ID with Maestro. The manual Release package keeps sharing off. iOS can continue using Expo Go.
+
 Sharing is off by default. The session control only appears in a debug session of the QA variant. Copy `.env.example` to `.env.local`, set both `APP_VARIANT=qa` and `EXPO_PUBLIC_ANALYTICS_ENV=qa`, set `EXPO_PUBLIC_POSTHOG_REGION` to `us` or `eu`, and use an isolated QA project's public ingestion token for `EXPO_PUBLIC_POSTHOG_QA_KEY`. Restart Metro. Check the project and region in PostHog first. Public variables are included in the client and the phc_ prefix cannot distinguish projects. Never supply personal credentials.
 
 Run the device command above with `.maestro/qa.yaml` on a fresh Chinese queue. Only use dedicated simulators. The flow approves and undoes before opting in, triggers a handled sample error, approves, backgrounds and resumes, returns and undoes, then opts out and approves again. Android opens Settings and immediately goes back to resume the review task.
