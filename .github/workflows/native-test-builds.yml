@@ -9,6 +9,10 @@ on:
         type: choice
         default: android
         options: [android, ios, both]
+      run_maestro:
+        description: Install each package on a fresh simulator and run the offline UI flows
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +25,7 @@ jobs:
       matrix:
         platform: ${{ fromJSON(inputs.platform == 'both' && '["android","ios"]' || inputs.platform == 'ios' && '["ios"]' || '["android"]') }}
     runs-on: ${{ matrix.platform == 'ios' && 'macos-26' || 'ubuntu-24.04' }}
-    timeout-minutes: 60
+    timeout-minutes: ${{ inputs.run_maestro && 85 || 60 }}
     defaults:
       run:
         working-directory: mobile
@@ -148,3 +152,87 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           compression-level: 0
+
+      - name: Verify local inputs and prepare Maestro 2.14.0
+        id: regression
+        if: inputs.run_maestro
+        timeout-minutes: 5
+        run: |
+          set -eu
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cd "$RUNNER_TEMP/qa-packages"
+          test "$(cat REVISION)" = "$GITHUB_SHA"
+          package=mobile-qa.apk
+          if [[ "$TARGET" == ios ]]; then package=mobile-qa.app.zip; fi
+          shasum -a 256 "$package" REVISION | cmp - SHA256SUMS
+          mkdir "$RUNNER_TEMP/evidence"
+          cp REVISION SHA256SUMS "$RUNNER_TEMP/evidence/"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 2 -o maestro.zip \
+            https://github.com/mobile-dev-inc/Maestro/releases/download/cli-2.14.0/maestro.zip
+          echo '8ec4d45b57d8fe1cabac5063fba93fe8badd1b0768a01918be2c192b28b96500  maestro.zip' | shasum -a 256 -c -
+          unzip -q maestro.zip
+          chmod +x maestro/bin/maestro
+          echo "$RUNNER_TEMP/maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Install the uploaded package and run the three offline flows
+        if: inputs.run_maestro
+        timeout-minutes: 18
+        run: |
+          set -eu
+          packages="$RUNNER_TEMP/qa-packages"
+          if [[ "$TARGET" == android ]]; then
+            app="$QA_ANDROID_ID"
+            device=emulator-5554
+            export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+            sudo chgrp "$(id -gn)" /dev/kvm
+            sudo chmod g+rw /dev/kvm
+            image='system-images;android-36;default;x86_64'
+            sdkmanager "emulator" "$image"
+            avdmanager create avd -n review -k "$image" -d pixel_6 <<< no
+            emulator -avd review -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader &
+            deadline=$((SECONDS + 240))
+            until [[ $(adb -s "$device" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r') == 1 ]]; do
+              if (( SECONDS >= deadline )); then
+                echo 'Android did not finish booting within four minutes.' >&2
+                exit 1
+              fi
+              sleep 2
+            done
+            adb -s "$device" shell settings put secure show_ime_with_hard_keyboard 1
+            adb -s "$device" shell wm dismiss-keyguard
+            adb -s "$device" install "$packages/mobile-qa.apk"
+          else
+            app="$QA_IOS_ID"
+            defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
+            device=$(xcrun simctl create Review 'iPhone 16')
+            xcrun simctl bootstatus "$device" -b
+            ditto -x -k "$packages/mobile-qa.app.zip" "$RUNNER_TEMP/simulator"
+            set -- "$RUNNER_TEMP"/simulator/*.app
+            test "$#" -eq 1
+            test -d "$1"
+            xcrun simctl install "$device" "$1"
+          fi
+
+          failed=0
+          for flow in review navigation queue; do
+            if [[ "$TARGET" == android ]]; then
+              adb -s "$device" shell am start -S -W -n "$app/.MainActivity"
+            else
+              xcrun simctl launch --terminate-running-process "$device" "$app"
+            fi
+            sh .maestro/test.sh "$device" "$app" "$RUNNER_TEMP/evidence/$flow" "$flow" || failed=1
+          done
+          exit "$failed"
+
+      - name: Keep package identity, reports and screenshots even after a failed test
+        if: ${{ !cancelled() && inputs.run_maestro && steps.regression.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: native-ui-${{ matrix.platform }}-${{ github.sha }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/evidence/REVISION
+            ${{ runner.temp }}/evidence/SHA256SUMS
+            ${{ runner.temp }}/evidence/*/result.xml
+            ${{ runner.temp }}/evidence/**/*.png
+          retention-days: 3

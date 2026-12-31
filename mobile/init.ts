@@ -46,7 +46,7 @@ export function createProject(args: string[], source = import.meta.dirname) {
     const file = path.slice('mobile/'.length)
     if (file === 'init.ts' || file === 'src/init.test.ts') continue
     if (!singlePostFiles.has(file) &&
-      !/^(?:[A-Za-z][\w.-]*\.(?:ts|tsx|md|json|yaml)|\.gitignore|src\/[\w.-]+\.tsx?|\.maestro\/[\w-]+\.yaml)$/.test(file)) continue
+      !/^(?:[A-Za-z][\w.-]*\.(?:ts|tsx|md|json|yaml)|\.gitignore|src\/[\w.-]+\.tsx?|\.maestro\/(?:[\w-]+\.yaml|test\.sh))$/.test(file)) continue
     const input = join(root, file)
     if (realpathSync(input) !== input || !lstatSync(input).isFile()) throw new Error('Invalid template file: ' + file)
     files.set(file, readFileSync(input, 'utf8'))
