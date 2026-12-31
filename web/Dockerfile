@@ -6,6 +6,7 @@ COPY locales.json /app/locales.json
 COPY docs/quickstart*.md docs/identity*.md docs/architecture*.md docs/deployment*.md /app/docs/
 COPY web/ ./
 ARG SOURCE_REPOSITORY
+ARG TEMPLATE_REPOSITORY
 # Public ingestion keys only. Never pass a personal API token to Vite.
 ARG VITE_ANALYTICS_ENV
 ARG VITE_POSTHOG_REGION
