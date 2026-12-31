@@ -1,23 +1,34 @@
-# Waypoint · React Native 模板
+# React Native 模板
 
 [English](README.md) · **简体中文**
 
-从仓库根目录复制下面的目录即可单独开发。示例用 React Native 原生控件和本地矢量图展示三张旅行海报。审核结果只保留在内存中，重新加载后清空。无需网站、API、登录或云端项目。
+示例用 React Native 原生控件和本地矢量图展示三张旅行海报。审核结果只保留在内存中，重新加载后清空。无需网站、API、登录或云端项目。
 
+<!-- template -->
 ## 创建项目
 
-准备 Node.js 24、pnpm 10.2.1 和支持 SDK 55 的 Expo Go。iOS 模拟器需要 macOS 和 Xcode，Android 需要 SDK、adb 和已启动的模拟器。在干净检出中运行：
+在仓库根目录用 Node.js 24 运行以下命令，无需预装依赖。在 `mobile/` 外选择一个父目录已存在的新路径。命令拒绝覆盖任何已有目录，只复制登记过的模板文件，排除本地环境配置、Git 历史、依赖和构建产物。
 
 ```sh
-cp -R mobile ../my-mobile
+node mobile/init.ts ../my-mobile --name "North Star" --slug north-star --id com.example.northstar --scheme northstar --color '#315B8A'
 cd ../my-mobile
+```
+
+`--slug` 同时设置 Expo 项目标识和 npm 包名，以小写字母开头，限小写字母、数字和短横线。`--id` 为 iOS 和 Android 共用的唯一应用标识，按域名倒序填写。`--scheme` 默认与 slug 一致。`--color` 可选，格式为 `#RRGGBB`，建议选深色以衬托白色按钮文字。可在仓库根目录运行 `node --test mobile/src/init.test.ts` 验证初始化行为。
+
+<!-- /template -->
+## 启动应用
+
+在新项目目录准备 Node.js 24、pnpm 10.2.1 和支持 SDK 55 的 Expo Go。iOS 模拟器需要 macOS 和 Xcode，Android 需要 SDK、adb 和已启动的模拟器。
+
+```sh
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
 在 Metro 终端按 `i` 或 `a`。也可用 `pnpm ios`、`pnpm android` 直接启动。实体手机可在同一可信局域网内扫码。首次进入时关闭 Expo Go 的引导，若悬浮按键遮挡右上角，在开发菜单中关闭 Tools button。
 
-替换 `app.json` 的名称、slug、scheme、iOS bundleIdentifier、Android package，以及 `package.json` 的包名。把 `src/ReviewScreen.tsx` 里的品牌名和 `src/Artwork.tsx` 的插图换成自己的素材。`src/Controls.tsx` 提供按钮、文本框、禁用和错误状态。`src/messages.ts` 管理中英文，`src/review.ts` 管理审核规则。在自有项目运行 `pnpm exec expo prebuild` 可生成 iOS 和 Android 工程。生成目录默认忽略，原生定制需通过应用配置和配置插件保留，签名和商店分发由项目自行配置。
+修改 `app.json` 的 `expo.name` 和 `expo.extra.brandColor` 即可同步页面品牌名和主题色。在 `src/Artwork.tsx` 更换插图。`src/Controls.tsx` 提供按钮、文本框、禁用和错误状态。`src/messages.ts` 管理中英文，`src/review.ts` 管理审核规则。在自有项目运行 `pnpm exec expo prebuild` 可生成 iOS 和 Android 工程。生成目录默认忽略，原生定制需通过应用配置和配置插件保留，签名和商店分发由项目自行配置。
 
 ## 选择环境
 

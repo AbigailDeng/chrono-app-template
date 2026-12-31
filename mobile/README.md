@@ -1,23 +1,34 @@
-# Waypoint · React Native starter
+# React Native starter
 
 **English** · [简体中文](README.zh.md)
 
-Copy this directory from a clean checkout. The review queue uses native controls and bundled vector artwork. It holds drafts and decisions in memory until reload. It runs without a website, API, login or cloud project.
+The review queue uses native controls and bundled vector artwork. It holds drafts and decisions in memory until reload. It runs without a website, API, login or cloud project.
 
+<!-- template -->
 ## Start a new app
+
+From the repository root, use Node.js 24 without installing dependencies first. Choose a new directory outside `mobile/` under an existing parent. The command refuses existing destinations and copies only registered template files. Local environment settings, Git history, dependencies and build outputs stay behind.
+
+```sh
+node mobile/init.ts ../my-mobile --name "North Star" --slug north-star --id com.example.northstar --scheme northstar --color '#315B8A'
+cd ../my-mobile
+```
+
+`--slug` names the Expo project and npm package. Start with a lowercase letter and use lowercase letters, digits and hyphens. Supply a unique dotted iOS and Android identifier with `--id`. The scheme defaults to the slug. Optional `--color` accepts a dark `#RRGGBB` accent for white button labels. Run `node --test mobile/src/init.test.ts` from the repository root to check the initializer.
+
+<!-- /template -->
+## Run the app
 
 Use Node.js 24, pnpm 10.2.1 and Expo Go for SDK 55. Start an iOS simulator with Xcode on macOS or an Android emulator with the Android SDK and adb.
 
 ```sh
-cp -R mobile ../my-mobile
-cd ../my-mobile
 pnpm install --frozen-lockfile
 pnpm start
 ```
 
 Press `i` or `a` in Metro, or start with `pnpm ios` or `pnpm android`. A phone on the same trusted network can scan the QR code. Dismiss the Expo Go introduction and disable its floating Tools button if it covers Settings.
 
-Replace name, slug, scheme, ios.bundleIdentifier and android.package in `app.json`, then rename the package. Customize the wordmark in `src/ReviewScreen.tsx` and the illustrations in `src/Artwork.tsx`. Import buttons and fields from `src/Controls.tsx`, edit translations in `src/messages.ts` and replace the review rules in `src/review.ts`. Run `pnpm exec expo prebuild` in your copy to generate Xcode and Android projects. Generated directories are ignored. Keep native customizations in app config or config plugins. Configure signing and distribution in your own project.
+Change `expo.name` and `expo.extra.brandColor` in `app.json` to update the wordmark and accent. Customize the illustrations in `src/Artwork.tsx`. Import buttons and fields from `src/Controls.tsx`, edit translations in `src/messages.ts` and replace the review rules in `src/review.ts`. Run `pnpm exec expo prebuild` in your copy to generate Xcode and Android projects. Generated directories are ignored. Keep native customizations in app config or config plugins. Configure signing and distribution in your own project.
 
 ## Choose an environment
 

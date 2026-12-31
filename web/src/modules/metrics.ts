@@ -1,4 +1,5 @@
 import type { ModuleKey } from '../config.ts'
+import { requireCaptureReceipt } from '../posthog.ts'
 
 type Build = Record<string, string | boolean | undefined>
 export type Destination = { stage: 'qa' | 'production'; token: string; endpoint: string }
@@ -53,5 +54,5 @@ export async function recordVisit(target: Destination | null, anonymousId: strin
       properties: { module: page, environment: target.stage, $process_person_profile: false, $geoip_disable: true },
     }),
   })
-  if (!response.ok) throw new Error('Capture unavailable')
+  await requireCaptureReceipt(response)
 }
