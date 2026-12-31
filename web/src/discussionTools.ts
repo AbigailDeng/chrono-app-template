@@ -1,3 +1,4 @@
+import { UnconfirmedWrite } from './data/write.ts'
 import type { AssistantHost, Json, ToolResult, z as schema } from '@chronoai/nyx-assistant-sdk'
 import { destination, discussionRequest, discussionsChanged, DiscussionError, feedHref, feedPath, limits, overLimit, threadHref } from './discussions.ts'
 import { navigateTo } from './locale.ts'
@@ -95,6 +96,8 @@ export function registerDiscussionTools(
         signal.throwIfAborted()
         return await run(args, signal)
       } catch (error) {
+        if (error instanceof UnconfirmedWrite) return failure('write_unconfirmed',
+          'The change may have been saved. Check the discussion before making another change. Do not automatically retry.')
         if (signal.aborted) return failure('cancelled', 'The discussion tool was cancelled.')
         if (error instanceof DiscussionError) return failure(error.code, 'Discussion API returned HTTP ' + error.status + '.')
         return failure('request_failed', 'The discussion request could not be completed. Check the current thread before repeating a change.')

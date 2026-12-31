@@ -46,6 +46,7 @@ export async function recordVisit(target: Destination | null, anonymousId: strin
   signal: AbortSignal, request: typeof fetch = fetch) {
   if (!target || !anonymousId || signal.aborted || !events.some(key => page === key)) return
   // Never spread route, config, actor, query, task, title or error objects into an event.
+  if (navigator.doNotTrack === '1') return
   const response = await request(target.endpoint, {
     signal, method: 'POST', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store',
     headers: { 'Content-Type': 'application/json' },

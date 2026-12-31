@@ -1,3 +1,4 @@
+import { apiJson, ApiFailure } from '../data/api.ts'
 const path = '/api/v1/agent/tasks'
 export const ranges = ['week', 'month', 'all'] as const
 export type Range = typeof ranges[number]
@@ -94,16 +95,15 @@ export function newSubmission(range: Range): Submission {
   return { range, requestId: Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('') }
 }
 
-async function send(subject: string, url: string, body: unknown, signal: AbortSignal, request: typeof fetch) {
+async function send<T>(subject: string, url: string, body: unknown, signal: AbortSignal, request: typeof fetch) {
   if (!subject) throw new ReportError('signIn')
-  const response = await request(url, {
-    method: body ? 'POST' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error', signal,
-    headers: { 'X-Chrono-Expected-Subject': encodeURIComponent(subject), Accept: 'application/json',
-      ...(body ? { 'Content-Type': 'application/json' } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
+  const response = await apiJson<T & { error?: string }>('reports', url, {
+    method: body ? 'POST' : 'GET', subject, signal, body: body ?? undefined,
+  }, request).catch(error => {
+    if (error instanceof ApiFailure) throw new ReportError('unavailable', error.requestId)
+    throw error
   })
-  const data = await response.json().catch(() => null)
-  const trace = response.headers.get('x-request-id') ?? ''
+  const { data, requestId: trace } = response
   if (!response.ok) {
     const problem = data?.error === 'account_changed' ? 'accountChanged' : response.status === 401 ? 'signIn'
       : response.status === 403 || response.status === 404 ? 'denied'
@@ -111,13 +111,14 @@ async function send(subject: string, url: string, body: unknown, signal: AbortSi
       : response.status === 400 || response.status === 422 ? 'invalid' : 'unavailable'
     throw new ReportError(problem, trace)
   }
+  if (!data) throw new ReportError('unavailable', trace)
   return { data, trace }
 }
 
 export async function loadReports(subject: string, before: string, signal: AbortSignal,
   request: typeof fetch = fetch): Promise<Reports> {
   if (before && !validId(before)) throw new ReportError('invalid')
-  const { data, trace } = await send(subject, path + (before ? '?before=' + before : ''), null, signal, request)
+  const { data, trace } = await send<Reports>(subject, path + (before ? '?before=' + before : ''), null, signal, request)
   const page: Reports = data
   if (!text(page?.organizationId) || typeof page.approvals !== 'boolean' || typeof page.costs !== 'boolean'
       || !Array.isArray(page.items) || page.items.length > 20 ||
@@ -133,7 +134,7 @@ export async function changeReport(subject: string, change: Submission | Command
   const submit = 'requestId' in change
   if (submit ? !validId(change.requestId) || !ranges.includes(change.range)
     : !validId(change.id) || !['approve', 'reject', 'cancel', 'run'].includes(change.action)) throw new ReportError('invalid')
-  const { data, trace } = await send(subject, submit ? path : path + '/' + change.id + '/actions',
+  const { data, trace } = await send<Receipt>(subject, submit ? path : path + '/' + change.id + '/actions',
     submit ? { requestId: change.requestId, range: change.range } : { action: change.action }, signal, request)
   const receipt: Receipt = data
   if (!validReport(receipt?.task, subject) || typeof receipt.replayed !== 'boolean') throw new ReportError('unavailable', trace)

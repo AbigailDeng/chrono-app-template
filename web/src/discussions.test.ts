@@ -1,3 +1,4 @@
+import { UnconfirmedWrite } from './data/write.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { hasThreadDraft, destination, feedHref, feedPath, threadHref, canPost, canPublish, overLimit, limits, discussionRequest, DiscussionError, errorKey, appendPage } from './discussions.ts'
@@ -65,4 +66,55 @@ test('draft status follows actual title, message and audience changes, including
   assert.ok(hasThreadDraft(saved, 'private', { ...saved, title: 'Edited' }))
   assert.ok(hasThreadDraft(saved, 'private', { ...saved, body: '' }))
   assert.ok(hasThreadDraft(saved, 'private', { ...saved, visibility: 'public' }))
+})
+
+test('lost, timed out and malformed write responses stay unconfirmed without replaying the request', async () => {
+  const path = '/api/v1/threads'
+  const headers = { 'X-Request-Id': 'test-request-1' }
+  for (const [method, reply, expectedId] of [
+    ['POST', undefined, undefined],
+    ['PATCH', new Response(null, { status: 408, headers }), 'test-request-1'],
+    ['DELETE', Response.json({ error: 'database_unavailable' }, { status: 503, headers }), 'test-request-1'],
+    ['POST', new Response(null, { status: 204 }), undefined],
+    ['POST', Response.json({ thread: { id: 'pending' } }, { status: 202 }), undefined],
+    ['PATCH', Response.json({ thread: { id: 'different' } }), undefined],
+    ['POST', new Response('{', { status: 201, headers }), 'test-request-1'],
+    ['POST', Response.json({ comment: { id: 'wrong' } }), undefined],
+    ['PATCH', Response.json({ thread: { id: '' } }, { headers: { 'X-Request-Id': 'invalid value' } }), undefined],
+    ['DELETE', Response.json({}), undefined],
+  ] as const) {
+    let sent = 0
+    await assert.rejects(discussionRequest(path, method, undefined, undefined, async () => {
+      sent++
+      if (!reply) throw new TypeError('connection reset')
+      return reply
+    }), cause => cause instanceof UnconfirmedWrite && cause.requestId === (expectedId ?? ''))
+    assert.equal(sent, 1)
+  }
+})
+
+test('explicit rejection, failed read and pre-dispatch cancellation keep their original meaning', async () => {
+  const path = '/api/v1/threads'
+  await assert.rejects(discussionRequest(path, 'PATCH', {}, undefined, async () =>
+    Response.json({ error: 'visibility_conflict' }, { status: 409 })), cause => errorKey(cause) === 'visibilityConflict')
+  await assert.rejects(discussionRequest(path, 'GET', undefined, undefined, async () =>
+    new Response(null, { status: 503 })), cause => errorKey(cause) === 'unavailable')
+  let sent = false
+  await assert.rejects(discussionRequest(path, 'DELETE', undefined, AbortSignal.abort(), async () => {
+    sent = true
+    return new Response(null, { status: 204 })
+  }), { name: 'AbortError' })
+  assert.equal(sent, false)
+})
+
+test('cancelling a dispatched discussion write leaves the server outcome unknown', async () => {
+  const controller = new AbortController()
+  let sends = 0
+  await assert.rejects(discussionRequest('/api/v1/threads', 'POST', {}, controller.signal, async (_, init) => {
+    sends++
+    controller.abort()
+    init!.signal!.throwIfAborted()
+    throw new Error('expected caller cancellation')
+  }), UnconfirmedWrite)
+  assert.equal(sends, 1)
 })

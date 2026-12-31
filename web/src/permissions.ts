@@ -1,3 +1,4 @@
+import { apiJson } from './data/api.ts'
 export const claimFields = ['roles', 'groups', 'permissions'] as const
 export type ClaimField = typeof claimFields[number]
 export type FieldConditions = Partial<Record<ClaimField, string[]>>
@@ -103,23 +104,19 @@ function validServiceAccountPolicy(action: PermissionAction): boolean {
 export async function requestPermissions(
   subject: string, signal: AbortSignal, change?: PermissionChange, request: typeof fetch = fetch,
 ): Promise<PermissionPolicy> {
-  const response = await request('/api/v1/admin/permissions', {
-    signal, credentials: 'same-origin', cache: 'no-store',
-    method: change ? 'PUT' : 'GET',
-    headers: { Accept: 'application/json',
-      ...(change && { 'Content-Type': 'application/json' }) },
-    body: change && JSON.stringify({ ...change, subject }),
-  })
+  const response = await apiJson<PermissionPolicy & { error?: string }>('permissions', '/api/v1/admin/permissions', {
+    signal, method: change ? 'PUT' : 'GET', body: change && { ...change, subject },
+  }, request)
   if (!response.ok) {
     if (response.status === 409) {
-      const { error } = await response.json().catch(() => ({}))
+      const error = response.data?.error
       if (error === 'policy_conflict') throw new Error('conflict')
       if (error === 'account_changed') throw new Error('accountChanged')
     }
     const status: Record<number, string> = { 401: 'signInRequired', 403: 'denied', 404: 'unconfigured' }
     throw new Error(status[response.status] ?? (change ? 'saveFailed' : 'unavailable'))
   }
-  const data = await response.json()
+  const data = response.data
   if (data?.subject !== subject) throw new Error('accountChanged')
   if (typeof data.organizationId !== 'string' || !data.organizationId ||
       !roleList(data.roles) || !data.roles.includes(data.currentRole) ||
@@ -168,15 +165,13 @@ export type ClaimOptions = Record<ClaimField, string[]>
 export async function requestClaimOptions(
   subject: string, organizationId: string, signal: AbortSignal, request: typeof fetch = fetch,
 ): Promise<ClaimOptions> {
-  const response = await request('/api/v1/admin/permissions/claim-options', {
-    signal, credentials: 'same-origin', cache: 'no-store',
-    headers: { Accept: 'application/json' },
-  })
+  const response = await apiJson<ClaimOptions & { subject: string; organizationId: string }>(
+    'permissions', '/api/v1/admin/permissions/claim-options', { signal }, request)
   if (!response.ok) {
     const status: Record<number, string> = { 401: 'signInRequired', 403: 'denied', 404: 'unconfigured' }
     throw new Error(status[response.status] ?? 'optionsUnavailable')
   }
-  const data = await response.json()
+  const data = response.data
   if (data?.subject !== subject || data.organizationId !== organizationId) throw new Error('accountChanged')
   if (!claimFields.every(field => Array.isArray(data[field]) && data[field].every(validClaimValue))) {
     throw new Error('optionsUnavailable')

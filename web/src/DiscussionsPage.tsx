@@ -1,3 +1,4 @@
+import { UnconfirmedWrite } from './data/write'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import { ArrowLeft, ChevronRight, Globe2, LockKeyhole, MessageSquare, Plus, UsersRound } from 'lucide-react'
@@ -35,27 +36,44 @@ function useRead<T>(path: string, revision = 0, retainWhileChecking = false) {
 }
 
 function useWrite() {
+  const [unconfirmed, setUnconfirmed] = useState<UnconfirmedWrite | null>(null)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const controller = useRef<AbortController | null>(null)
   useEffect(() => () => controller.current?.abort(), [])
   async function write<T>(path: string, method: string, body: unknown, done: (data: T) => void) {
-    if (controller.current) return
+    if (controller.current || unconfirmed) return
     const request = new AbortController()
     controller.current = request
     setPending(true)
     setError('')
+    let result: T
     try {
-      const result = await discussionRequest<T>(path, method, body, request.signal)
-      if (!request.signal.aborted) done(result)
+      result = await discussionRequest<T>(path, method, body, request.signal)
     } catch (cause) {
-      if (!request.signal.aborted) setError(errorKey(cause))
+      if (request.signal.aborted) return
+      if (cause instanceof UnconfirmedWrite) setUnconfirmed(cause)
+      else setError(errorKey(cause))
+      return
     } finally {
       controller.current = null
       if (!request.signal.aborted) setPending(false)
     }
+    if (request.signal.aborted) return
+    window.dispatchEvent(new CustomEvent(discussionsChanged, { detail: 'form' }))
+    done(result)
   }
-  return { write, pending, error }
+  return { write, pending, error, unconfirmed, reviewed: () => setUnconfirmed(null) }
+}
+
+function ReviewWrite({ t, outcome, reviewed, href = location.pathname }: {
+  t: Copy; outcome: UnconfirmedWrite; reviewed: () => void; href?: string
+}) {
+  return <Notice kind="error" action={<Button color="secondary" onPress={reviewed}>{t.reviewed}</Button>}>
+    <p>{t.unconfirmed}</p>
+    {outcome.requestId && <p>{t.requestId} <code>{outcome.requestId}</code></p>}
+    <a href={href} target="_blank" rel="noopener noreferrer">{t.checkDiscussion}</a>
+  </Notice>
 }
 
 function Feedback({ t, locale, error, retry }: Props & { error: string; retry?: () => void }) {
@@ -78,19 +96,21 @@ function ThreadForm({ thread, feed, t, locale, allowPublic, back, saved, reloadT
   const ownerType = thread?.ownerType ?? (feed.space === 'organization' ? 'organization' : 'personal')
   const privateMode = ownerType === 'organization' ? 'internal' : 'private'
   const initialVisibility = thread?.visibility ?? (feed.space === 'public' ? 'public' : privateMode)
+  const [reviewFeed, setReviewFeed] = useState<Feed>()
   const [visibility, setVisibility] = useState<Visibility>(initialVisibility)
   const dirty = hasThreadDraft(thread, initialVisibility, { title, body, visibility })
-  const { write, pending, error } = useWrite()
+  const { write, pending, error, unconfirmed, reviewed } = useWrite()
   const tooLong = overLimit(title, limits.title) || overLimit(body, limits.body)
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || tooLong || error === 'visibilityConflict' || !title.trim() || !body.trim()) return
+    if (pending || unconfirmed || tooLong || error === 'visibilityConflict' || !title.trim() || !body.trim()) return
     const form = event.currentTarget
     const values: Record<string, string> = {}
     if (thread) values.expectedVisibility = thread.visibility
     if (!thread || thread.permissions.edit) { values.title = title.trim(); values.body = body.trim() }
     if (!thread || thread.permissions.changeVisibility) values.visibility = visibility
     if (!thread) {
+      setReviewFeed(visibility === 'private' ? { space: 'personal' } : feed)
       values.ownerType = ownerType
       if (feed.space === 'organization' && feed.orgId) values.orgId = feed.orgId
     }
@@ -117,12 +137,13 @@ function ThreadForm({ thread, feed, t, locale, allowPublic, back, saved, reloadT
       <Button color="secondary" onPress={() => { if (confirmDiscard()) reloadThread() }}>{t.reloadThread}</Button>
     }>{t.reloadThreadEdit}</Notice>
       : error && <Feedback locale={locale} t={t} error={error} />}
+    {unconfirmed && <ReviewWrite t={t} outcome={unconfirmed} reviewed={reviewed} href={reviewFeed && feedHref(locale, reviewFeed)} />}
     <div className="discussion-actions">
-      <Button type="submit" isLoading={pending} isDisabled={error === 'visibilityConflict' || tooLong || !title.trim() || !body.trim()}>
+      <Button type="submit" isLoading={pending} isDisabled={!!unconfirmed || error === 'visibilityConflict' || tooLong || !title.trim() || !body.trim()}>
         {pending ? t.saving : thread ? t.save : t.publish}
       </Button>
       <Button color="secondary" isDisabled={pending} onPress={() => { if (!dirty || window.confirm(t.discard)) back() }}>{t.cancel}</Button>
-      {dirty && !pending && <Badge tone="brand">{t.unsaved}</Badge>}
+      {dirty && !pending && !unconfirmed && <Badge tone="brand">{t.unsaved}</Badge>}
     </div>
   </form>
 }
@@ -131,14 +152,14 @@ function ReplyForm({ t, locale, id, visibility, reloadThread, comment, cancel, s
   id: string; visibility: Visibility; reloadThread: () => void; comment?: Reply; cancel?: () => void; saved: () => void
 }) {
   const [body, setBody] = useState(comment?.body ?? '')
-  const { write, pending, error } = useWrite()
+  const { write, pending, error, unconfirmed, reviewed } = useWrite()
   const dirty = body !== (comment?.body ?? '')
   const visibilityChanged = error === 'visibilityConflict'
   const path = threadsPath + '/' + encodeURIComponent(id) + '/comments' + (comment ? '/' + encodeURIComponent(comment.id) : '')
   const tooLong = overLimit(body, limits.comment)
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (pending || tooLong || visibilityChanged || !body.trim()) return
+    if (pending || unconfirmed || tooLong || visibilityChanged || !body.trim()) return
     void write(path, comment ? 'PATCH' : 'POST', { body: body.trim(), expectedVisibility: visibility }, () => { setBody(''); saved() })
   }
   return <form className="discussion-form reply-form" data-draft={dirty ? t.discard : undefined} onSubmit={submit}>
@@ -148,14 +169,15 @@ function ReplyForm({ t, locale, id, visibility, reloadThread, comment, cancel, s
       <Button color="secondary" onPress={() => { if (confirmDiscard()) reloadThread() }}>{t.reloadThread}</Button>
     }>{t.reloadVisibility}</Notice>
       : error && <Feedback locale={locale} t={t} error={error} />}
+    {unconfirmed && <ReviewWrite t={t} outcome={unconfirmed} reviewed={reviewed} />}
     <div className="discussion-actions">
-      <Button type="submit" isLoading={pending} isDisabled={tooLong || visibilityChanged || !body.trim()}>
+      <Button type="submit" isLoading={pending} isDisabled={!!unconfirmed || tooLong || visibilityChanged || !body.trim()}>
         {pending ? t.saving : comment ? t.save : t.postComment}
       </Button>
       {cancel && <Button color="secondary" isDisabled={pending} onPress={() => {
         if (!dirty || window.confirm(t.discard)) cancel()
       }}>{t.cancel}</Button>}
-      {dirty && !pending && <Badge tone="brand">{t.unsaved}</Badge>}
+      {dirty && !pending && !unconfirmed && <Badge tone="brand">{t.unsaved}</Badge>}
     </div>
   </form>
 }
@@ -164,7 +186,7 @@ function DeleteAction({ t, locale, path, kind, done, target, visibility }: Props
   path: string; kind: 'thread'|'comment'; done: () => void; target: string; visibility: Visibility
 }) {
   const [confirming, setConfirming] = useState(false)
-  const { write, pending, error } = useWrite()
+  const { write, pending, error, unconfirmed, reviewed } = useWrite()
   if (!confirming) return <button className="action-link danger" onClick={() => setConfirming(true)}>{kind === 'thread' ? t.deleteThread : t.deleteComment}</button>
   return <div className="delete-confirm" role="group" aria-label={t.remove}>
     <div role="alert">
@@ -173,7 +195,7 @@ function DeleteAction({ t, locale, path, kind, done, target, visibility }: Props
       <small>{t.confirmAudience} · {t[visibility]} · {t.deleteScope}</small>
     </div>
     <Button color="secondary" isDisabled={pending} onPress={() => setConfirming(false)}>{t.cancel}</Button>
-    <Button color="destructive" isLoading={pending} onPress={() => {
+    <Button color="destructive" isDisabled={!!unconfirmed} isLoading={pending} onPress={() => {
       const draft = kind === 'thread' ? document.querySelector('form[data-draft]') : null
       if (draft && !confirmDiscard()) return
       void write(path, 'DELETE', undefined, () => {
@@ -183,6 +205,7 @@ function DeleteAction({ t, locale, path, kind, done, target, visibility }: Props
       })
     }}>{pending ? t.saving : t.remove}</Button>
     {error && <Feedback locale={locale} t={t} error={error} />}
+    {unconfirmed && <ReviewWrite t={t} outcome={unconfirmed} reviewed={reviewed} />}
   </div>
 }
 
@@ -304,7 +327,9 @@ export function Discussions({ locale, pathname, sessionNotice }: { locale: Local
   useEffect(() => {
     const restore = (event: PageTransitionEvent) => { if (event.persisted) setRevision(n => n + 1) }
     const changed = () => { if (document.visibilityState === 'visible') setRevision(n => n + 1) }
-    const refresh = () => {
+    const refresh = (event: Event) => {
+      // Local forms already update their own view. Only the workspace feed needs to reload.
+      if (event instanceof CustomEvent && event.detail === 'form') return
       if (page.current?.querySelector('form[data-draft]')) setUpdatesWaiting(true)
       else { setUpdatesWaiting(false); setContentRevision(n => n + 1) }
     }

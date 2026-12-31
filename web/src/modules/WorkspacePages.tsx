@@ -1,3 +1,5 @@
+import { monitorReliability } from './diagnostics'
+import { apiJson } from '../data/api'
 import { useEffect, useRef, useState } from 'react'
 import { Cable, ChevronRight, CircleUserRound, Database, RefreshCw, ShieldCheck } from 'lucide-react'
 import type { AppConfig, ModuleKey } from '../config'
@@ -27,14 +29,12 @@ function Connections({ locale, account, config }: Props) {
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
-    const timeout = window.setTimeout(() => { controller.abort(); setHealth('offline') }, 8000)
     setHealth('checking')
-    fetch('/api/healthz', { signal: controller.signal, cache: 'no-store', credentials: 'omit' }).then(async response => {
-      const data = response.ok && await response.json()
-      if (!controller.signal.aborted) setHealth(data?.status === 'ok' ? 'healthy' : 'offline')
-    }).catch(() => { if (!controller.signal.aborted) setHealth('offline') })
-      .finally(() => window.clearTimeout(timeout))
-    return () => { window.clearTimeout(timeout); controller.abort() }
+    apiJson<{ status: string }>('health', '/api/healthz', { signal: controller.signal, timeoutMs: 8000 })
+      .then(({ ok, data }) => {
+        if (!controller.signal.aborted) setHealth(ok && data?.status === 'ok' ? 'healthy' : 'offline')
+      }).catch(() => { if (!controller.signal.aborted) setHealth('offline') })
+    return () => controller.abort()
   }, [attempt])
   const session = account.error ? 'sessionError' : !account.session || account.leaving ? 'checkingStatus'
     : account.session.user ? 'ready' : account.session.enabled ? 'needsLogin' : 'unconfigured'
@@ -98,6 +98,7 @@ export function useAnalytics(page: Page, enabled: boolean, subject: string | nul
       setFailed(false)
     }
     window.addEventListener('pageshow', restore, true)
+    monitorReliability({ token, stage, endpoint }, id, controller.signal, failed)
     void consent.startPerformance({ token, stage, endpoint }, controller.signal, failed).catch(failed)
     return () => {
       controller.abort()

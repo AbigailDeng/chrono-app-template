@@ -1,3 +1,5 @@
+import { apiJson, ApiFailure } from './data/api.ts'
+import { confirmWrite, UnconfirmedWrite } from './data/write.ts'
 import { pageHref } from './locale.ts'
 import type { Locale } from './locale.ts'
 
@@ -95,21 +97,28 @@ export async function discussionRequest<T>(
   path: string, method = 'GET', body?: unknown, signal?: AbortSignal, request: typeof fetch = fetch,
   expectedSubject?: string | null,
 ): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json' }
-  if (body !== undefined) headers['Content-Type'] = 'application/json'
-  if (expectedSubject !== undefined) headers['X-Chrono-Expected-Subject'] = encodeURIComponent(expectedSubject ?? '')
-  const response = await request(path, {
-    method, signal, credentials: expectedSubject === null ? 'omit' : 'same-origin', cache: 'no-store', headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
-  })
-  if (!response.ok) {
-    const parsed = await response.json().catch(() => ({}))
-    throw new DiscussionError(response.status, typeof parsed?.error === 'string' ? parsed.error : '')
+  type Payload = { error?: unknown; thread?: { id?: unknown }; comment?: { id?: unknown } }
+  const send = () => apiJson<Payload>('discussions', path, { method, signal, subject: expectedSubject, body }, request)
+  function rejection({ status, data }: Awaited<ReturnType<typeof send>>) {
+    return new DiscussionError(status, typeof data?.error === 'string' ? data.error : '')
   }
-  return response.status === 204 ? undefined as T : response.json()
+  if (method === 'GET') {
+    const response = await send()
+    if (!response.ok) throw rejection(response)
+    if (!response.data || typeof response.data !== 'object') throw new ApiFailure('invalid', response.requestId)
+    return response.data as T
+  }
+  return confirmWrite(send, rejection, ({ status, data, requestId }) => {
+    if (method === 'DELETE' && status === 204) return undefined as T
+    const id = path.includes('/comments') ? data?.comment?.id : data?.thread?.id
+    if (method === 'DELETE' || ![200, 201].includes(status) || typeof id !== 'string' || !id.trim()
+      || (method === 'PATCH' && !path.endsWith('/' + encodeURIComponent(id)))) throw new UnconfirmedWrite(requestId)
+    return data as T
+  }, signal)
 }
 
 export function errorKey(cause: unknown): string {
+  if (cause instanceof ApiFailure && cause.kind === 'timeout') return 'timeout'
   if (!(cause instanceof DiscussionError)) return 'requestError'
   if (cause.code === 'organization_sign_in_required') return 'orgLogin'
   if (cause.code === 'account_changed') return 'accountChanged'

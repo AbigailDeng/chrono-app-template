@@ -41,7 +41,7 @@
   "analyticsTitle": "Anonymous usage statistics",
   "enabled": "Sharing",
   "disabled": "Off",
-  "analyticsHint": "With your permission, PostHog receives page performance data for this load and its interactions, the OS family, environment and a random session ID. Visits to Notifications, Activity and Connections also share the module name. Reloading, switching accounts or withdrawing consent stops sharing.",
+  "analyticsHint": "With your permission, PostHog receives page performance data for this load and its interactions, the OS family, environment and a random session ID. Visits to Notifications, Activity and Connections also share the module name. Reloading, switching accounts or withdrawing consent stops sharing. Sharing includes the first occurrence of each error category and slow API requests, with approximate timing. No error messages, stacks or request IDs are sent.",
   "excluded": "Events exclude account details, URLs, titles, discussion content, tasks and credentials. PostHog receives standard network metadata, including your IP address. Withdrawal stops future events.",
   "environment": "Destination",
   "production": "Production",

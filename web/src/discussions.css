@@ -54,7 +54,7 @@
 .discussion-confirmation dt { margin-top: 12px; font-size: 13px; color: var(--muted); }
 .discussion-confirmation dd { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .discussion-confirmation form, .discussion-confirmation p { margin-top: 18px; }
-.discussion-page .ui-feedback { margin-block: 14px; }
+.discussion-page .ui-feedback { margin-block: 14px; overflow-wrap: anywhere; }
 .discussion-page .ui-feedback a { color: var(--text-accent); text-decoration: underline; }
 .discussion-form .ui-feedback { margin: 0; }
 .delete-confirm {

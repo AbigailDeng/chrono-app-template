@@ -1,4 +1,9 @@
 {
+  "unconfirmed": "Your change may have been saved. Check the discussion in a new tab before trying again.",
+  "requestId": "Request ID",
+  "checkDiscussion": "Open discussion in a new tab",
+  "reviewed": "Enable retry after checking",
+  "timeout": "Loading the discussion took too long. Please try again.",
   "heading": "Discussions",
   "intro": "Share updates with everyone, keep a personal thread, or discuss work with your organization.",
   "spaces": "Discussion spaces",

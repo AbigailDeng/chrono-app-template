@@ -7,7 +7,7 @@ const threadId = 'a'.repeat(24), commentId = 'b'.repeat(24), cursor = 'c'.repeat
 const base = '/api/v1/threads', session = '/api/auth/nyxid/session'
 const thread = base + '/' + threadId
 
-function harness() {
+function harness(writeResponse?: () => Promise<Response>) {
   const calls: { path: string; method: string; subject: string | null; credentials?: RequestCredentials; body?: unknown }[] = []
   const previews: { subject: string; action: string; visibility: string; locale: string }[] = []
   const navigations: string[] = []
@@ -20,6 +20,7 @@ function harness() {
         body: init?.body && JSON.parse(String(init.body)) })
       if (subject && decodeURIComponent(subject) !== settings.browser) return Response.json({ error: 'account_changed' }, { status: 409 })
       if (path === session) return Response.json({ enabled: true, user: { subject: settings.browser, name: 'User' } })
+      if (writeResponse && init?.method !== 'GET') return writeResponse()
       if (init?.method === 'DELETE') return new Response(null, { status: 204 })
       if (path === '/api/v1/discussions/context') return Response.json({ actor: { subject: settings.browser }, organizations: [{ id: 'org1', name: 'Team', role: 'admin' }] })
       if (init?.method === 'GET') settings.afterRead()
@@ -132,4 +133,12 @@ test('a switch before confirmation prevents writes and a sign-out during a prote
   remove()
   const revoked = await invoke('read_thread', { threadId })
   assert.equal(revoked.ok ? '' : revoked.code, 'tool_unavailable')
+})
+
+test('Assistant reports a lost write response without replaying or claiming success', async () => {
+  const { invoke, calls, settings } = harness(async () => { throw new TypeError('offline') })
+  const result = await invoke('create_comment', { threadId, expectedVisibility: 'internal', body: 'Reply' })
+  assert.equal(result.ok ? '' : result.code, 'write_unconfirmed')
+  assert.equal(calls.filter(call => call.method === 'POST').length, 1)
+  assert.equal(settings.updates, 0)
 })

@@ -1,4 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { renderFailure } from './modules/diagnostics'
+import { apiJson, ApiFailure } from './data/api'
+import { Component, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { ArrowUpRight, CircleAlert } from 'lucide-react'
@@ -42,7 +44,7 @@ function readRoute() {
   return route
 }
 
-type ConfigError = number | 'network' | 'invalid'
+type ConfigError = { reason: number | 'network' | 'invalid' | 'timeout'; requestId?: string }
 
 function Application() {
   const [{ page, locale }, setRoute] = useState(readRoute)
@@ -92,18 +94,18 @@ function Application() {
   useEffect(() => {
     const request = new AbortController()
     async function load() {
-      let response: Response
+      let response
       try {
-        response = await fetch('/api/app', { signal: request.signal, headers: { Accept: 'application/json' } })
-      } catch {
-        if (!request.signal.aborted) setError('network')
+        response = await apiJson('configuration', '/api/app', { signal: request.signal })
+      } catch (cause) {
+        if (!request.signal.aborted) setError(cause instanceof ApiFailure
+          ? { reason: cause.kind, requestId: cause.requestId } : { reason: 'network' })
         return
       }
       if (request.signal.aborted) return
-      if (!response.ok) { setError(response.status); return }
-      const config: unknown = await response.json().catch(() => null)
-      if (request.signal.aborted) return
-      if (!isAppConfig(config)) { setError('invalid'); return }
+      const { data: config, requestId } = response
+      if (!response.ok) { setError({ reason: response.status, requestId }); return }
+      if (!isAppConfig(config)) { setError({ reason: 'invalid', requestId }); return }
       let saved: string | null = null
       try { saved = localStorage.getItem(draftKey) } catch { /* Browser storage is optional. */ }
       setBase(config)
@@ -203,20 +205,41 @@ function Application() {
       <LanguageSwitcher locale={locale} label={t.language} onSelect={selectLanguage} />
       {shell.menu}
     </>} />
-    {shell.content ?? (page === 'discussions' ? <Discussions key={account.lastConfirmedSubject} locale={locale} pathname={location.pathname}
-      sessionNotice={account.leaving ? 'signingOut' : account.session ? '' : account.error || 'checking'} />
-      : section === 'developers' ? <DeveloperCenter locale={locale} theme={theme} topic={topic} onLanguage={selectLanguage} />
-      : error !== null ? <main className="shell state-panel" role="alert"><CircleAlert size={25} /><h1>{t.unavailable}</h1>
-        <p>{typeof error === 'number' ? t.http.replace('{status}', String(error)) : t[error]}</p>
-        <Button onPress={retryConfig}>{t.retry}</Button></main>
-      : !base || !draft ? <main className="shell state-panel" role="status">{t.loading}</main>
-      : isModule(page) ? <WorkspacePage locale={locale} config={base} account={account} page={page} inbox={inbox} metrics={metrics} />
-      : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} undo={undoStack.length ? undo : undefined} device={device} setDevice={setDevice} notice={notice} download={download} />
-      : <main className="shell overview"><div className="page-heading"><h2>{t.overview}</h2><span className="connected"><i />{t.connected}</span></div><AppPage config={base} locale={locale} /></main>)}
+    <AppBoundary key={page}>
+      {shell.content ?? (page === 'discussions' ? <Discussions key={account.lastConfirmedSubject} locale={locale} pathname={location.pathname}
+        sessionNotice={account.leaving ? 'signingOut' : account.session ? '' : account.error || 'checking'} />
+        : section === 'developers' ? <DeveloperCenter locale={locale} theme={theme} topic={topic} onLanguage={selectLanguage} />
+        : error !== null ? <main className="shell state-panel" role="alert"><CircleAlert size={25} /><h1>{t.unavailable}</h1>
+          <p>{typeof error.reason === 'number' ? t.http.replace('{status}', String(error.reason)) : t[error.reason]}</p>
+          {error.requestId && <p>{t.requestId} <code>{error.requestId}</code></p>}
+          <Button onPress={retryConfig}>{t.retry}</Button></main>
+        : !base || !draft ? <main className="shell state-panel" role="status">{t.loading}</main>
+        : isModule(page) ? <WorkspacePage locale={locale} config={base} account={account} page={page} inbox={inbox} metrics={metrics} />
+        : page === 'studio' ? <Studio locale={locale} draft={draft} update={select} reset={reset} undo={undoStack.length ? undo : undefined} device={device} setDevice={setDevice} notice={notice} download={download} />
+        : <main className="shell overview"><div className="page-heading"><h2>{t.overview}</h2><span className="connected"><i />{t.connected}</span></div><AppPage config={base} locale={locale} /></main>)}
+    </AppBoundary>
     <footer className="footer"><span>{t.template}</span><a href={links.source} target="_blank" rel="noreferrer">{t.source} <ArrowUpRight size={12} /></a></footer>
     {portal && (account.session || account.error) && <Assistant portal={portal}
       key={JSON.stringify([subject, serviceChat])} subject={subject} service={serviceChat ? base?.agentService : undefined} />}
   </div>
 }
 
-createRoot(document.getElementById('root')!).render(<Application />)
+// This fallback must work even when the account shell or UI library failed.
+class AppBoundary extends Component<{ children: ReactNode }> {
+  state = { failed: false }
+  componentDidCatch() { window.dispatchEvent(new Event(renderFailure)) }
+  static getDerivedStateFromError() { return { failed: true } }
+  render() {
+    if (!this.state.failed) return this.props.children
+    const locale = document.documentElement.lang
+    const t = messages(locale, 'shell')
+    return <main className="shell state-panel" role="alert">
+      <h1>{t.pageFailed}</h1>
+      <p>{t.recoveryHint}</p>
+      <button className="primary-button" onClick={() => location.reload()}>{t.reload}</button>
+      <a href={pageHref(locale, 'overview')}>{t.overview}</a>
+    </main>
+  }
+}
+
+createRoot(document.getElementById('root')!).render(<AppBoundary><Application /></AppBoundary>)

@@ -43,7 +43,7 @@ test('workspace requests pin identity, escape cursors, and reject mismatched or 
     assert.equal(url, '/api/v1/threads?space=personal&before=a%26b')
     assert.equal(new Headers(init?.headers).get('X-Chrono-Expected-Subject'), 'a%3Ab')
     assert.equal(init?.cache, 'no-store')
-    assert.equal(init?.signal, signal)
+    assert.equal(init?.signal?.aborted, false)
     return Response.json({ threads: [row], nextCursor: 'older' })
   })
   assert.equal(page.nextCursor, 'older')
