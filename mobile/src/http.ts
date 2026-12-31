@@ -12,28 +12,31 @@ type Options<T> = {
 const transient = new Set([408, 502, 503, 504])
 
 type Transport = (url: string, init: RequestInit, deadline: number) => Promise<Response>
-type AndroidPostModule = {
-  PendingPost: new (url: string, body: string, remainingMs: number) => {
-    send(): Promise<{ status: number; body: string | null }>
+type AndroidModule = {
+  PendingRequest: new (url: string, body: string | null, remainingMs: number) => {
+    send(): Promise<{ status: number; body: string | null; retryAfter?: string | null }>
     cancel(): void
     release(): void
   }
 }
 
-// Expo Go cannot mark an OkHttp request body as one-shot. Never fall back to fetch there.
-export function androidPostTransport(module: AndroidPostModule | null): Transport | null {
-  if (!module?.PendingPost) return null
+// Expo Go cannot disable OkHttp follow-ups. A missing native module must stay offline.
+export function androidTransport(module: AndroidModule | null): Transport | null {
+  if (!module?.PendingRequest) return null
   return async (url, init, deadline) => {
-    const { body, signal } = init
+    const { signal } = init
+    const body = init.method === 'GET' ? null : init.body
     const remaining = Math.ceil(deadline - performance.now())
-    if (typeof body !== 'string' || signal?.aborted || remaining <= 0) throw new Error('Invalid POST')
-    const call = new module.PendingPost(url, body, remaining)
+    if ((body !== null && typeof body !== 'string') || signal?.aborted || remaining <= 0) throw new Error('Invalid request')
+    const call = new module.PendingRequest(url, body, remaining)
     const cancel = () => call.cancel()
     signal?.addEventListener('abort', cancel)
     try {
-      if (signal?.aborted || performance.now() >= deadline) throw new Error('POST stopped')
+      if (signal?.aborted || performance.now() >= deadline) throw new Error('Request stopped')
       const reply = await call.send()
-      return new Response(reply.body, { status: reply.status })
+      const headers = new Headers()
+      if (reply.retryAfter != null) headers.set('Retry-After', reply.retryAfter)
+      return new Response(reply.body, { status: reply.status, headers })
     } finally {
       signal?.removeEventListener('abort', cancel)
       call.release()
@@ -43,18 +46,16 @@ export function androidPostTransport(module: AndroidPostModule | null): Transpor
 
 // RN's global fetch ignores redirect mode. Expo config and tests also load this module in Node.
 const native = typeof navigator !== 'undefined' && navigator.product === 'ReactNative'
-const defaultRequest: Transport = native
-  ? (require('expo/fetch') as typeof import('expo/fetch')).fetch
-  : fetch
-const post = native && require('react-native').Platform.OS === 'android'
-  ? androidPostTransport((require('expo') as typeof import('expo')).requireOptionalNativeModule<AndroidPostModule>('SinglePost'))
-  : defaultRequest
-export const canPost = post !== null
+const defaultRequest: Transport | null = !native ? fetch
+  : require('react-native').Platform.OS === 'android'
+    ? androidTransport((require('expo') as typeof import('expo')).requireOptionalNativeModule<AndroidModule>('SinglePost'))
+    : (require('expo/fetch') as typeof import('expo/fetch')).fetch
+export const canPost = defaultRequest !== null
 
 export async function requestJson<T>(
   url: string,
   options: Options<T>,
-  request: Transport | null = options.method === 'POST' ? post : defaultRequest,
+  request: Transport | null = defaultRequest,
 ): Promise<JsonResult<T>> {
   const start = performance.now()
   const { signal, timeoutMs = 10_000, method = 'GET' } = options

@@ -23,9 +23,11 @@ if (result.ok) {
 
 调用者可以显式开启 GET 重试，重试次数为 0、1 或 2，默认 0。仅在连接失败或状态码为 408、502、503、504 时按 200 毫秒、400 毫秒退避。收到 Retry-After 时立即把 HTTP 结果交给上层处理。每次尝试使用独立的取消信号，收到错误状态就中断未读的响应体，再决定是否等待重试。
 
-iOS 和 Android GET 使用 SDK 55 自带的 `expo/fetch`，Node 使用内置 `fetch`。这些请求用 `redirect: 'manual'`，将 3xx 作为 HTTP 错误返回，不跟随 Location。React Native 的全局 `fetch` 会忽略该选项。测试注入的传输也要遵守重定向、凭据和取消约定。
+iOS 使用 SDK 55 自带的 `expo/fetch`，Node 使用内置 `fetch`。这些请求用 `redirect: 'manual'`，将 3xx 作为 HTTP 错误返回，不跟随 Location。React Native 的全局 `fetch` 会忽略该选项。测试注入的传输也要遵守重定向、凭据和取消约定。
 
-Android POST 使用 [本地 Expo 模块](modules/single-post/bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt)。OkHttp 即使关闭连接重试也可能对带 `Retry-After: 0` 的 503 自动重发。模块将正文标为一次性，关闭连接重试、重定向和 Cookie，按剩余总期限和取消信号停止底层请求。Android Expo Go 没有该模块，只能离线审核，设置不显示分享，调用 POST 返回 invalid-request。iOS Expo Go 仍可使用 QA 分享。
+Android GET 和 POST 共用[本地 Expo 模块](modules/single-post/bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt)。模块将 POST 正文标为一次性，关闭连接重试、重定向和 Cookie，按剩余总期限和取消信号停止底层请求。OkHttp 即使关闭连接重试也可能自动重发带 `Retry-After: 0` 的 503。GET 没有正文，模块在 OkHttp 决定重发前截住带 Retry-After 的 503 和可能触发换连接的 421，关闭响应并将原状态和等待信息交回请求层。只有请求层决定是否重试。
+
+Android Expo Go 没有该模块，只能离线审核，设置不显示分享，调用 GET 或 POST 返回 invalid-request。iOS Expo Go 仍可使用 QA 分享。
 
 | 失败种类 | 建议处理 |
 | --- | --- |
@@ -52,4 +54,6 @@ pnpm exec expo prebuild --platform android --no-install
   -PreactNativeDevServerPort=8172 :single-post:testDebugUnitTest :app:assembleDebug)
 ```
 
-JVM 回归通过回环服务确认 307、308、408 和带零秒等待的 503 各只收到一次原 POST。设备验证时先在隔离副本将 telemetry.ts 的 endpoint 固定到本机测试接收器，确认没有真实上报路径，再用专属设备的 adb reverse 映射该端口和 8172。启动同一副本的 `pnpm exec expo start --localhost --port 8172`，用标识和调试签名核验过的 `android/app/build/outputs/apk/debug/app-debug.apk` 执行 [QA 流程](.maestro/qa.yaml) 和 [刷新流程](.maestro/qa-refresh.yaml)。APP_ID 取 QA 包名。另用本机服务逐项核实重定向、408、503、慢回复和撤回时的完整收件、状态和关闭记录。结束后只清理专属设备和本次端口。
+JVM 回归用回环服务检查 307、308、408 和带零秒等待的 503 各只收到一次原 POST，单次 GET 不会消耗下一条回复。设备验证时先在隔离副本将 telemetry.ts 的 endpoint 固定到本机测试接收器，确认没有真实上报路径，再用专属设备的 adb reverse 映射该端口和 8172。启动同一副本的 `pnpm exec expo start --localhost --port 8172`，用标识和调试签名核验过的 `android/app/build/outputs/apk/debug/app-debug.apk` 执行 [QA 流程](.maestro/qa.yaml) 和 [刷新流程](.maestro/qa-refresh.yaml)。APP_ID 取 QA 包名。
+
+另用本机服务记录完整收件、原状态和连接关闭时间。GET 禁用重试时先回 408 或带零秒等待的 503，再备一条 200，预期只收到一次请求并返回首个错误。启用两次重试后，持续 408 应在约 0、200、600 毫秒收到三次，第二次改回 200 则终止。带 Retry-After 的 503 始终只发一次。再核对慢回复、总期限和撤回后无新请求。结束后只清理专属设备和本次端口。

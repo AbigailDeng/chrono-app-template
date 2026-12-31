@@ -2,18 +2,19 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer } from 'node:http'
 import test from 'node:test'
-import { androidPostTransport, requestJson } from './http.ts'
+import { androidTransport, requestJson } from './http.ts'
 
 const validate = (value: unknown): value is number => typeof value === 'number'
 const read = { validate, retries: 2 } as const
 const url = 'https://example.invalid/queue'
 
-test('a missing Android module disables POST without using another transport', async t => {
+test('a missing Android module cannot fall back to a replaying transport', async t => {
   const fallback = t.mock.method(globalThis, 'fetch', async () => Response.json(42))
-  const unavailable = androidPostTransport(null)
+  const unavailable = androidTransport(null)
   assert.equal(unavailable, null)
   assert.deepEqual(await requestJson(url, { method: 'POST', body: 1, validate }, unavailable),
     { ok: false, kind: 'invalid-request' })
+  assert.deepEqual(await requestJson(url, read, unavailable), { ok: false, kind: 'invalid-request' })
   assert.equal(fallback.mock.callCount(), 0)
 })
 
@@ -21,8 +22,8 @@ test('Android delivers only the remaining deadline and releases the completed re
   let now = 0
   t.mock.method(performance, 'now', () => now)
   const events: unknown[] = []
-  const transport = androidPostTransport({
-    PendingPost: class {
+  const transport = androidTransport({
+    PendingRequest: class {
       constructor(...args: unknown[]) { events.push(args) }
       async send() { return { status: 200, body: '42' } }
       cancel() { events.push('cancel') }
@@ -37,11 +38,35 @@ test('Android delivers only the remaining deadline and releases the completed re
   assert.deepEqual(events, [[url, '{"count":1}', 20], 'release'])
 })
 
+test('Android GET surfaces the first status, honors zero Retry-After and only retries on opt-in', async () => {
+  for (const [status, retryAfter, retries, count] of [
+    [408, null, 0, 1], [503, '0', 0, 1], [503, '0', 2, 1], [408, null, 2, 3], [503, null, 1, 2],
+  ] as const) {
+    const bodies: unknown[] = []
+    let released = 0
+    const transport = androidTransport({
+      PendingRequest: class {
+        constructor(_url: string, body: string | null) { bodies.push(body) }
+        async send() {
+          if (bodies.length === 2 && status === 503) return { status: 200, body: '42' }
+          return { status, body: null, retryAfter }
+        }
+        cancel() {}
+        release() { released++ }
+      },
+    })
+    const result = await requestJson(url, { validate, retries }, transport)
+    assert.deepEqual(result, count === 2 ? { ok: true, status: 200, data: 42 } : { ok: false, kind: 'http', status })
+    assert.deepEqual(bodies, Array(count).fill(null))
+    assert.equal(released, count)
+  }
+})
+
 test('Android cancellation stops the native call and discards its late reply', async () => {
   const owner = new AbortController()
   const events: string[] = []
-  const transport = androidPostTransport({
-    PendingPost: class {
+  const transport = androidTransport({
+    PendingRequest: class {
       async send() {
         owner.abort()
         return { status: 200, body: '42' }

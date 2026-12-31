@@ -16,41 +16,62 @@ import okio.BufferedSink
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+// Deliver the original status before OkHttp can issue a follow-up GET, even with
+// connection retries disabled (503 with Retry-After: 0, or a coalesced HTTP/2 421).
+internal class ServerResponse(val status: Int, val retryAfter: String?) : IOException()
+
 private val client = OkHttpClient.Builder()
   .cookieJar(CookieJar.NO_COOKIES)
   .followRedirects(false)
   .followSslRedirects(false)
   .retryOnConnectionFailure(false)
+  .addNetworkInterceptor { chain ->
+    val response = chain.proceed(chain.request())
+    val after = response.header("Retry-After")
+    if (chain.request().method == "GET" &&
+      (response.code == 421 || (response.code == 503 && after != null))) {
+      chain.call().cancel()
+      response.close()
+      throw ServerResponse(response.code, after)
+    }
+    response
+  }
   .build()
 
 // A 503 with Retry-After: 0 can replay a regular body even with connection retries off.
-internal fun singlePost(url: String, json: String, remainingMs: Int): Call {
-  val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMs.toLong())
-  val body = object : RequestBody() {
-    private val bytes = json.toByteArray(Charsets.UTF_8)
-    override fun isOneShot() = true
-    override fun contentType() = "application/json".toMediaType()
-    override fun contentLength() = bytes.size.toLong()
-    override fun writeTo(sink: BufferedSink) {
-      sink.write(bytes)
-    }
+private fun oneShotBody(json: String) = object : RequestBody() {
+  private val bytes = json.toByteArray(Charsets.UTF_8)
+  override fun isOneShot() = true
+  override fun contentType() = "application/json".toMediaType()
+  override fun contentLength() = bytes.size.toLong()
+  override fun writeTo(sink: BufferedSink) {
+    sink.write(bytes)
   }
-  val request = Request.Builder().url(url).post(body).build()
-  return client.newCall(request).apply { timeout().deadlineNanoTime(deadline) }
 }
 
-class PendingPost(private val call: Call) : SharedObject() {
+internal fun singleRequest(url: String, json: String?, remainingMs: Int): Call {
+  val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(remainingMs.toLong())
+  val request = Request.Builder().url(url)
+  if (json != null) request.post(oneShotBody(json))
+  return client.newCall(request.build()).apply { timeout().deadlineNanoTime(deadline) }
+}
+
+class PendingRequest(private val call: Call) : SharedObject() {
   fun cancel() = call.cancel()
   override fun sharedObjectDidRelease() = cancel()
 
   fun send(promise: Promise) {
     if (call.isCanceled() || System.nanoTime() >= call.timeout().deadlineNanoTime()) {
-      promise.reject("ERR_POST_STOPPED", "Request stopped", null)
+      promise.reject("ERR_REQUEST_STOPPED", "Request stopped", null)
       return
     }
     call.enqueue(object : Callback {
       override fun onFailure(call: Call, e: IOException) {
-        promise.reject("ERR_POST_FAILED", "Request failed", null)
+        if (e is ServerResponse) {
+          promise.resolve(mapOf("status" to e.status, "body" to null, "retryAfter" to e.retryAfter))
+        } else {
+          promise.reject("ERR_REQUEST_FAILED", "Request failed", null)
+        }
       }
 
       override fun onResponse(call: Call, response: Response) {
@@ -58,7 +79,7 @@ class PendingPost(private val call: Call) : SharedObject() {
           response.use {
             if (!it.isSuccessful) call.cancel()
             val body = if (it.isSuccessful) it.body?.string() else null
-            promise.resolve(mapOf("status" to it.code, "body" to body))
+            promise.resolve(mapOf("status" to it.code, "body" to body, "retryAfter" to it.header("Retry-After")))
           }
         } catch (e: IOException) {
           onFailure(call, e)
@@ -71,12 +92,12 @@ class PendingPost(private val call: Call) : SharedObject() {
 class SinglePostModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("SinglePost")
-    Class(PendingPost::class) {
-      Constructor { url: String, body: String, remainingMs: Int ->
-        PendingPost(singlePost(url, body, remainingMs))
+    Class(PendingRequest::class) {
+      Constructor { url: String, body: String?, remainingMs: Int ->
+        PendingRequest(singleRequest(url, body, remainingMs))
       }
-      Function("cancel") { request: PendingPost -> request.cancel() }
-      AsyncFunction("send") { request: PendingPost, promise: Promise -> request.send(promise) }
+      Function("cancel") { request: PendingRequest -> request.cancel() }
+      AsyncFunction("send") { request: PendingRequest, promise: Promise -> request.send(promise) }
     }
   }
 }
