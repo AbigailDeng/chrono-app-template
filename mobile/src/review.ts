@@ -1,29 +1,49 @@
-type Item = { title: string; decision: 'approved' | 'returned' | null }
+import { messages } from './messages.ts'
+import { posters, type Poster } from './posters.ts'
+
+type Item = {
+  title: string
+  subject: { zh: string; en: string }
+  artwork: NonNullable<Poster['artwork']>
+  decision: 'approved' | 'returned' | null
+}
 export type ReviewState = { locale: 'zh' | 'en'; index: number; items: Item[] }
 export type Action =
   | { type: 'language' | 'approve' | 'return' | 'undo' | 'next' }
   | { type: 'select'; index: number }
   | { type: 'edit'; title: string }
 
-export const initial: ReviewState = {
-  locale: 'zh',
-  index: 0,
-  items: ['去湖边，等一场日出', '穿过风吹过的沙丘', '在林间，放慢脚步']
-    .map(title => ({ title, decision: null })),
+export function createReview(source: readonly Poster[]): ReviewState {
+  return {
+    locale: 'zh',
+    index: 0,
+    items: source.map(({ title, subject, artwork }, index) => ({
+      title,
+      subject: {
+        zh: subject?.zh?.trim() || `${messages.zh.poster} ${index + 1}`,
+        en: subject?.en?.trim() || `${messages.en.poster} ${index + 1}`,
+      },
+      artwork: artwork === 'forest' || artwork === 'dunes' ? artwork : 'lake',
+      decision: null,
+    })),
+  }
 }
+
+export const initial = createReview(posters)
 
 export function review(state: ReviewState, action: Action): ReviewState {
   const { items, index, locale } = state
+  if (action.type === 'language') return { ...state, locale: locale === 'zh' ? 'en' : 'zh' }
+  if (action.type === 'select') {
+    return Number.isInteger(action.index) && items[action.index] ? { ...state, index: action.index } : state
+  }
   const item = items[index]
+  if (!item) return state
   function replace(update: Partial<Item>) {
     return { ...state, items: items.map((prev, i) => i === index ? { ...prev, ...update } : prev) }
   }
 
   switch (action.type) {
-    case 'language':
-      return { ...state, locale: locale === 'zh' ? 'en' : 'zh' }
-    case 'select':
-      return items[action.index] ? { ...state, index: action.index } : state
     case 'next':
       for (let offset = 1; offset < items.length; offset++) {
         const next = (index + offset) % items.length

@@ -2,7 +2,31 @@ import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
-import { apiProxy } from './vite.config.ts'
+import { readFile } from 'node:fs/promises'
+import { apiProxy, templateUrl } from './vite.config.ts'
+import { compileGuide } from './src/guideMarkdown.ts'
+
+test('template links use the native starter in both languages and allow a separate fork', async () => {
+  const starter = 'https://github.com/AbigailDeng/chrono-app-template/generate'
+  assert.equal(templateUrl(), starter)
+  const override = templateUrl('example-org/another_template.v2')
+  assert.equal(override, 'https://github.com/example-org/another_template.v2/generate')
+  for (const input of ['', '.', 'owner/..', '/repo', 'owner/-/repo', 'repo', 'a-/b', 'https://example.org/a', 'a/b#c', 'a/b?x']) {
+    assert.throws(() => templateUrl(input), /TEMPLATE_REPOSITORY/)
+  }
+  const source = 'https://github.com/example/current-app'
+  for (const suffix of ['.md', '.zh.md']) {
+    for (const path of ['README', 'docs/quickstart']) {
+      const text = await readFile(new URL('../' + path + suffix, import.meta.url), 'utf8')
+      assert.deepEqual(text.match(/https:\/\/github.com\/[^)\s]+\/generate/g), [starter])
+      if (path === 'README') continue
+      const html = compileGuide(text, 'quickstart' + suffix, source, override)
+      assert.ok(html.includes('href="' + override + '"'))
+      assert.ok(!html.includes(starter))
+      assert.ok(html.includes('href="' + source + '/blob/HEAD/mobile/README' + suffix + '"'))
+    }
+  }
+})
 
 test('rotate per connection, skip a stopped replica, then use it after recovery', async t => {
   const servers = [0, 1, 2].map(i => createServer((_, res) => res.end(String(i))))

@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { LockKeyhole, Pencil, type LucideIcon } from 'lucide-react-native'
+import app from '../app.json'
 
 export const colors = {
   paper: '#FAF9F4',
   ink: '#152F2B',
   muted: '#556A64',
-  accent: '#11634F',
+  accent: app.expo.extra.brandColor,
   border: '#CED8D1',
   error: '#A63622',
 }
