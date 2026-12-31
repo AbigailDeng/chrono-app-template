@@ -1,3 +1,5 @@
+import { requestJson } from './http.ts'
+
 const reviews = ['native_review_approved', 'native_review_returned', 'native_review_undone'] as const
 const metrics = ['js_to_first_layout_ms', 'resume_to_frame_ms', 'action_to_frame_ms'] as const
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -20,44 +22,35 @@ export function qaTarget(token: string | undefined, region: string | undefined):
 }
 
 // The caller supplies a new random ID on each opt-in. No persistence, queuing or retries.
-export function startSession(target: Target | null, platform: string, id: string, request: typeof fetch = fetch): Session | null {
+export function startSession(target: Target | null, platform: string, id: string, request?: typeof fetch): Session | null {
   const qa = qaTarget(target?.token, target?.region)
   if (!qa || (platform !== 'ios' && platform !== 'android') || typeof id !== 'string' || !uuidV4.test(id)) return null
 
   const { token, region } = qa
   const endpoint = 'https://' + region + '.i.posthog.com/i/v0/e/'
-  const pending = new Set<AbortController>()
-  let stopped = false
+  const session = new AbortController()
+  const { signal } = session
 
   async function send(event: ReviewEvent | '$exception' | 'native_performance', metric?: {
     metric_name: Metric; metric_value: number
   }): Promise<Result> {
-    if (stopped) return 'skipped'
-    const controller = new AbortController()
-    pending.add(controller)
-    const timeout = setTimeout(() => controller.abort(), 10_000)
-    try {
-      const response = await request(endpoint, {
-        method: 'POST', signal: controller.signal, credentials: 'omit', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          api_key: token, distinct_id: id, event,
-          properties: {
-            environment: 'qa', platform, $process_person_profile: false, $geoip_disable: true, ...metric,
-            $exception_list: event === '$exception' ? [{
-              type: 'Error', value: 'Demo preview failed', mechanism: { handled: true, synthetic: false },
-            }] : undefined,
-          },
-        }),
-      })
-      const accepted = response.ok && (await response.json())?.status === 1
-      if (stopped) return 'skipped'
-      return accepted && !controller.signal.aborted ? 'accepted' : 'failed'
-    } catch {
-      return stopped ? 'skipped' : 'failed'
-    } finally {
-      clearTimeout(timeout)
-      pending.delete(controller)
-    }
+    if (signal.aborted) return 'skipped'
+    const response = await requestJson(endpoint, {
+      method: 'POST', signal,
+      validate: (data): data is { status: 1 } =>
+        typeof data === 'object' && data !== null && 'status' in data && data.status === 1,
+      body: {
+        api_key: token, distinct_id: id, event,
+        properties: {
+          environment: 'qa', platform, $process_person_profile: false, $geoip_disable: true, ...metric,
+          $exception_list: event === '$exception' ? [{
+            type: 'Error', value: 'Demo preview failed', mechanism: { handled: true, synthetic: false },
+          }] : undefined,
+        },
+      },
+    }, request)
+    if (signal.aborted) return 'skipped'
+    return response.ok ? 'accepted' : 'failed'
   }
 
   return {
@@ -70,8 +63,7 @@ export function startSession(target: Target | null, platform: string, id: string
       return send('native_performance', { metric_name: name, metric_value: elapsedMs })
     },
     stop() {
-      stopped = true
-      for (const controller of pending) controller.abort()
+      session.abort()
     },
   }
 }

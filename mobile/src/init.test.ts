@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -41,6 +41,45 @@ test('a standalone copy uses the new brand, package, environment IDs and routes'
     assert.ok(guide.includes('远山 Studio QA | org.sample.northstar.qa | northstar-qa'))
     assert.doesNotMatch(guide, /mobile\/init.ts|Waypoint/)
   }
+})
+
+test('Android writes retain only the five module inputs and reject missing entries or links', t => {
+  const root = workspace(t)
+  const source = join(root, 'mobile')
+  const module = 'modules/single-post/'
+  const main = 'bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt'
+  const required = ['expo-module.config.json', 'bridge/build.gradle', 'bridge/src/main/AndroidManifest.xml',
+    main, 'bridge/src/test/java/expo/modules/singlepost/SinglePostTest.kt']
+  createProject([source, ...options])
+  for (const file of required) {
+    assert.equal(read(join(source, module, file)), read(join(import.meta.dirname, '..', module, file)))
+  }
+
+  mkdirSync(join(root, '.chrono-harness'))
+  const registry = '.chrono-harness/FILEMAP.json'
+  const inventory = JSON.parse(read(join(import.meta.dirname, '../..', registry)))
+  const extra = module + 'bridge/src/main/java/expo/modules/singlepost/Local.kt'
+  writeFileSync(join(source, extra), 'private')
+  inventory.files.push({ path: 'mobile/' + extra })
+  writeFileSync(join(root, registry), JSON.stringify(inventory))
+  const dest = join(root, 'copy')
+  createProject([dest, ...options], source)
+  assert.equal(existsSync(join(dest, extra)), false)
+
+  const blocked = join(root, 'blocked')
+  for (const file of [main, 'bridge/src/main/java']) {
+    const path = join(source, module, file)
+    renameSync(path, path + '.original')
+    symlinkSync(path + '.original', path, file === main ? 'file' : 'dir')
+    assert.throws(() => createProject([blocked, ...options], source), /Invalid template file/)
+    assert.equal(existsSync(blocked), false)
+    rmSync(path)
+    renameSync(path + '.original', path)
+  }
+  inventory.files = inventory.files.filter(({ path }: { path: string }) => path !== 'mobile/' + module + main)
+  writeFileSync(join(root, registry), JSON.stringify(inventory))
+  assert.throws(() => createProject([blocked, ...options], source), /SinglePostModule.kt/)
+  assert.equal(existsSync(blocked), false)
 })
 
 test('a dirty checkout never contributes private settings, generated files or symbolic links', t => {
