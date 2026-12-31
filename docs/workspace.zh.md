@@ -50,7 +50,7 @@
 
 ### 在 PostHog 查看网页性能
 
-分别用 iOS 和 Android 打开主应用测试站点，同意后点击页面上的按钮，再切到其他应用。在 PostHog 测试项目的近期事件里查找 `web_vital`，核对指标名 `metric_name`、数值 `metric_value`、评级 `metric_rating`、版本 `revision` 和系统类别 `platform`。独立演示页不采集或展示这些指标。
+分别用 iOS 和 Android 打开主应用测试站点，同意后点击页面上的按钮，再切到其他应用。在 PostHog 测试项目的近期事件里查找 `web_vital`，核对指标名 `metric_name`、数值 `metric_value`、评级 `metric_rating`、版本 `revision` 和系统类别 `platform`。
 
 [网页性能指标](https://web.dev/articles/vitals)按整次页面加载计算，应用内切换页面不会重新计量。同意后，[采集库](https://github.com/GoogleChrome/web-vitals)可读取浏览器缓存的加载耗时。授权较晚、浏览器缺少相应能力或后台请求中断都可能造成缺失。INP 需要交互，INP 和 CLS 一般在页面切到后台时上报。缺失值不参与统计，实际测得的零值应保留。
 

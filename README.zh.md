@@ -2,42 +2,13 @@
 
 [English](README.md) · **简体中文**
 
-## 创建 React Native 应用
-
-按照 [React Native 启动说明](mobile/README.zh.md) 创建独立的 iOS 和 Android 项目，内含双语审核队列、可复用原生控件和两端通用的 Maestro 自动化流程。下方的网页演示可独立运行。
-
-## 单独体验素材审核
-
-从模板创建并克隆新项目，使用 Node.js 24 或更新版本，在仓库根目录运行以下命令。
-
-```sh
-npm ci --prefix web
-npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
-```
-
-打开[中文演示](http://127.0.0.1:5194/zh/demo)或[English demo](http://127.0.0.1:5194/en/demo)。也可从本地开发者中心的项目入口进入。编辑标题，切换语言，逐张通过或退回，再撤销。样例只存在当前页面，刷新即可重置。无需启动 API、数据库或登录服务。生产环境默认不显示演示，只有显式设置 `VITE_REVIEW_DEMO=true` 构建时才启用。
-
-### 查看事件与异常
-
-默认仅显示最近五条本地记录。在“事件与异常”点击“测试异常捕获”，页面捕获一条固定错误，审核仍可继续。要验证 PostHog，请在本地 `web/.env.local` 中设置 `VITE_ANALYTICS_ENV=qa`、`VITE_POSTHOG_REGION=us`（欧洲项目使用 `eu`）、`VITE_POSTHOG_QA_ORIGIN=http://127.0.0.1:5194` 和 `VITE_POSTHOG_QA_KEY`（独立测试项目的公开 `phc_` 采集令牌）。不要提交配置或使用个人密钥。重启前端，确认地址完全匹配且未开启“请勿跟踪”。
-
-选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
-
-### 在 iOS Safari 验收
-
-在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执。退出时清理临时设备。
-
-打开命令打印的目录，逐张查看 7 张截图。检查标题是否缺字、输入框是否被键盘挡住、横屏操作是否超出安全区。失败时查阅 xcode.log 和 review.xcresult。上线前在真机用 HTTPS 测试站复查系统手势、底部指示条和后台恢复。记录系统和浏览器版本。详见 [Safari 测试说明](web/mobile-ios.md)。
-
-### 用 EgoLite 验收
-
-按上文启动 Demo。准备好 EgoLite 和 `ego-browser` 命令行，在仓库根目录执行 `sh web/review-smoke.sh 5194`。脚本检查中英文切换、校验、审核、退回、撤销、异常记录和提交按钮的文字对比度。通过返回 0，复现缺陷默认打印草稿并返回 1。其他错误先在本机排查。
-
-桌面使用 1360×900 视口和鼠标。移动网页使用 Chromium 触摸仿真，设备像素比为 3。脚本在 375×812 下编辑，转到 812×375 核对标题并通过审核，再转回竖屏核对进度。每次点按都验证目标按钮收到触摸事件。文本由脚本填写。软键盘、安全区和系统手势需分别在 iOS Safari、Android Chrome 验证。
-
-需要登记真实缺陷时，才在命令末尾加 `--file-issues OWNER/REPO`，目标必须与当前仓库的 GitHub origin 一致。需要已登录的 `gh`、Issue 写入权限和 `bug` 标签。Codex 中还需 `chrono-instructions`、`jq`、`uuidgen` 记录身份。连续两次失败一致才查重，只查未关闭的 Issue，不上传截图、页面输入或凭据。无法定位控件、浏览器异常或查询失败时停止建单。避免并行提交。当前任务所有者可设 `REVIEW_REUSE=1` 复用自己的同名任务空间，留给后续验收。
-
 开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/ChronoAIProject/chrono-app-template/generate)
+
+## 第一次用模板
+
+- **做网页**。用上方链接创建自己的仓库，克隆后按[本地启动](#本地启动)运行。在界面工作室改名、选布局和配色，导出的文件替换根目录的 [app.config.json](app.config.json)。可选工作区模块默认关闭。
+- **写自己的首页**。从 [web/src/AppPage.tsx](web/src/AppPage.tsx) 开始。它同时用于首页和工作室预览。中英文文案在 [zh/app.json](web/src/messages/zh/app.json) 和 [en/app.json](web/src/messages/en/app.json)，侧栏在 [WorkspaceNavigation.tsx](web/src/WorkspaceNavigation.tsx)。
+- **只做手机应用**。按 [React Native 启动说明](mobile/README.zh.md) 生成独立项目。创建命令会设置应用名、品牌色和双端标识。打开生成目录中的 `App.tsx` 即可替换首页，无需启动网页和后端。
 
 ![界面工作室的响应式布局预览](docs/studio.webp)
 
@@ -62,9 +33,20 @@ mise trust
 mise run app-dev
 ```
 
-打开 <http://localhost:5173/zh/> 进入界面工作室。本地 NyxID 在 <http://localhost:3000>，登录和授权仅使用本机测试账号。首次启动自动创建两个账号及 OAuth 客户端。在仓库的 Git 公共目录（`git rev-parse --path-format=absolute --git-common-dir`）下查看 `chrono-app/dev-cluster/keys/account.json` 和 `second.json`。不要提交、上传或打印凭据。
+打开 <http://localhost:5173/zh/> 进入首页，点击侧栏的**界面工作室**。本地 NyxID 在 <http://localhost:3000>，登录和授权仅使用本机测试账号。首次启动自动创建两个账号及 OAuth 客户端。在仓库的 Git 公共目录（`git rev-parse --path-format=absolute --git-common-dir`）下查看 `chrono-app/dev-cluster/keys/account.json` 和 `second.json`。不要提交、上传或打印凭据。
 
 运行 `mise run app-dev check` 验收跨副本登录、双账号退出隔离、并发读取和单副本故障恢复。运行 `mise run app-dev down` 停止容器，保留数据库和密钥。[本地集群与数据隔离](infra/chrono-cd/README.zh.md#mongodb)
+
+### 只看网页控件
+
+准备 Node.js 24，在仓库根目录运行以下命令。打开[开发者中心](http://127.0.0.1:5194/zh/developers)可查看控件和快速开始文档。仅启动网页时，首页、工作室和账号功能需要的 API 尚未运行。
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
+```
+
+[网页自动化说明](web/mobile-ios.md)涵盖桌面、触摸、转屏、键盘和表单校验。
 
 ## 使用工作区
 

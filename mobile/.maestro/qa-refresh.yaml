@@ -1,7 +1,7 @@
 appId: ${APP_ID}
 ---
 # Start after changing the settings note with Fast Refresh, as described in the README.
-- assertVisible: "界面刷新后，审核结果只保留在本次运行中，重新加载后重置。"
+- assertVisible: "界面刷新后，语言设置仅在本次运行中生效。"
 - takeScreenshot: refreshed
 - assertVisible: "同意本次分享"
 - assertNotVisible:
@@ -9,9 +9,12 @@ appId: ${APP_ID}
 - tapOn:
     id: done
 - tapOn:
-    id: approve
-- assertVisible: "已通过"
-- takeScreenshot: local-approval
+    id: language
+- assertVisible: "Welcome"
+- takeScreenshot: local-language
+- tapOn:
+    id: language
+- assertVisible: "欢迎使用"
 - tapOn:
     id: settings
 - assertVisible: "同意本次分享"

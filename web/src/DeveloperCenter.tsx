@@ -82,8 +82,6 @@ export function DeveloperCenter({ locale, topic, onLanguage, theme }: { locale: 
     {import.meta.env.VITE_COMPONENT_PREVIEW !== 'false' && <ComponentPreview locale={locale} initialTheme={theme} />}
     <section className="developer-section developer-project" aria-labelledby="developer-project-heading">
       <h2 id="developer-project-heading">{t.projectLinks}</h2>
-      {(import.meta.env.DEV || import.meta.env.VITE_REVIEW_DEMO === 'true') && (locale === 'zh' || locale === 'en') &&
-        <a className="secondary-button" href={'/' + locale + '/demo'}>{t.reviewDemo} <ArrowRight size={16} aria-hidden="true" /></a>}
       <div className="developer-actions"><Action {...links.create} /><Action {...links.studio} /><Action {...links.config} /><Action {...links.openapi} /></div>
     </section>
   </main>

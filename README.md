@@ -2,40 +2,13 @@
 
 **English** · [简体中文](README.zh.md)
 
-## Start a React Native app
-
-Follow the [React Native setup](mobile/README.md) to start a standalone iOS and Android project. It includes a bilingual review queue, reusable native controls and a shared Maestro flow. The browser demo below runs separately.
-
-## Try the standalone campaign review
-
-Create and clone a project from the template. With Node.js 24 or newer, run these commands at the repository root.
-
-```sh
-npm ci --prefix web
-npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
-```
-
-Open the [English](http://127.0.0.1:5194/en/demo) or [Chinese](http://127.0.0.1:5194/zh/demo) demo, also linked under Project links in the local Developer Center. Edit a headline, switch languages, approve or return each poster and undo a decision. Refresh to reset the in-memory samples. No API, database or sign-in service is required. Production builds exclude this demo by default. Set `VITE_REVIEW_DEMO=true` at build time to enable it.
-
-### Check events and errors
-
-The panel shows up to five local results. Test error capture catches a fixed error and leaves the review usable. To verify PostHog, set `VITE_ANALYTICS_ENV=qa`, `VITE_POSTHOG_REGION=us` (or `eu`), `VITE_POSTHOG_QA_ORIGIN=http://127.0.0.1:5194` and `VITE_POSTHOG_QA_KEY` (a dedicated test project's public `phc_` token) in a local `web/.env.local`. Never commit the file or use a personal key. Restart the frontend. The exact origin must match and Do Not Track disables sharing.
-
-Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
-
-### Run iOS Safari checks
-
-Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval and local error capture. Inspect the seven screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
-
-### Run the EgoLite browser check
-
-Start the demo above, then run `sh web/review-smoke.sh 5194` from the repository root with EgoLite and its `ego-browser` CLI. The test covers language switching, validation, decisions, undo, local error capture and submit button contrast. Exit 0 means all checks passed. A confirmed failure prints a draft and exits 1. Investigate other errors locally.
-
-The desktop pass uses a mouse at 1360×900. The mobile pass uses Chromium touch emulation at a device pixel ratio of 3. It edits at 375×812, rotates to 812×375 to verify the draft and approve it, then returns to portrait to check progress. Every tap must reach the intended button as a touch event. Text entry uses scripted filling. Check software keyboards, safe areas and system gestures separately in iOS Safari and Android Chrome.
-
-Only if you intend to create GitHub issues, add `--file-issues OWNER/REPO` for this checkout’s GitHub origin. This requires authenticated `gh`, issue access and the `bug` label. Inside Codex, make `chrono-instructions`, `jq` and `uuidgen` available for attribution. The script compares two runs, checks the marker against open issues and never posts screenshots, free text from the page or secrets. A missing control, browser error or failed lookup stops filing. Do not run concurrent reporters. A live task owner may set `REVIEW_REUSE=1` to reuse its own matching task space and keep it for further checks.
-
 Build a Nyx app from this GitHub template. The developer center shows how to connect browser sign-in and agent identity, customize the interface, and publish your own site through chrono-cd. React and TypeScript serve the web interface at `/`. A Rust API built with Axum, Kameo, Tokio and MongoDB runs as a separate service on the same origin at `/api`. [Use this template](https://github.com/ChronoAIProject/chrono-app-template/generate) · [Open the developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [中文开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers)
+
+## Start your project
+
+- **Web app**. Create a repository from the template above, clone it and follow [local setup](#run-your-own-app). Pick the name, layout and colors in Studio. Export and replace [app.config.json](app.config.json). Optional workspace modules start disabled.
+- **Your home page**. Edit [web/src/AppPage.tsx](web/src/AppPage.tsx) to change both Home and the Studio preview. Edit labels in [en/app.json](web/src/messages/en/app.json) and [zh/app.json](web/src/messages/zh/app.json) and the sidebar in [WorkspaceNavigation.tsx](web/src/WorkspaceNavigation.tsx).
+- **Mobile only**. Follow [React Native setup](mobile/README.md) to generate a standalone app with your name, brand color and application IDs. Start with `App.tsx` in the generated directory. No web server or API is required.
 
 [Quick start](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/quickstart) · [API, identity and Assistant](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/identity) · [Architecture and data](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/architecture) · [Deploy and verify](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/deployment)
 
@@ -61,6 +34,17 @@ mise run app-dev
 Open <http://localhost:5173>. Local NyxID is at <http://localhost:3000>. First startup creates two local test accounts and a confidential OAuth client. Find `chrono-app/dev-cluster/keys/account.json` and `second.json` under the directory returned by `git rev-parse --path-format=absolute --git-common-dir`. Keep these credentials private and local.
 
 Run `mise run app-dev check` to verify cross-replica sign-in, account isolation at logout, concurrent reads and single-replica recovery. Run `mise run app-dev down` to stop containers and retain data and keys. [Local cluster and isolation](infra/chrono-cd/README.md#mongodb)
+
+### Preview web controls only
+
+With Node.js 24, run these commands at the repository root. Open the [Developer Center](http://127.0.0.1:5194/en/developers) to try controls and read the quickstart. Home, Studio and account features need the API from the full local setup.
+
+```sh
+npm ci --prefix web
+npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
+```
+
+See [browser checks](web/mobile-ios.md) for desktop and touch input, rotation, keyboard and form validation.
 
 ## Connect identity
 

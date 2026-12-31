@@ -6,7 +6,7 @@
 import { requestJson } from './src/http'
 
 const owner = new AbortController()
-const result = await requestJson('https://example.com/queue/count', {
+const result = await requestJson('https://example.com/items/count', {
   validate: (value): value is number => typeof value === 'number' && Number.isInteger(value),
   signal: owner.signal,
   timeoutMs: 5000,
@@ -27,7 +27,7 @@ iOS 使用 SDK 55 自带的 `expo/fetch`，Node 使用内置 `fetch`。这些请
 
 Android GET 和 POST 共用[本地 Expo 模块](modules/single-post/bridge/src/main/java/expo/modules/singlepost/SinglePostModule.kt)。模块将 POST 正文标为一次性，关闭连接重试、重定向和 Cookie，按剩余总期限和取消信号停止底层请求。OkHttp 即使关闭连接重试也可能自动重发带 `Retry-After: 0` 的 503。GET 没有正文，模块在 OkHttp 决定重发前截住带 Retry-After 的 503 和可能触发换连接的 421，关闭响应并将原状态和等待信息交回请求层。只有请求层决定是否重试。
 
-Android Expo Go 没有该模块，只能离线审核，设置不显示分享，调用 GET 或 POST 返回 invalid-request。iOS Expo Go 仍可使用 QA 分享。
+Android Expo Go 没有该模块，可以离线运行首页和设置，设置不显示分享，调用 GET 或 POST 返回 invalid-request。iOS Expo Go 仍可使用 QA 分享。
 
 | 失败种类 | 建议处理 |
 | --- | --- |

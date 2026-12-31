@@ -1,40 +1,14 @@
 appId: ${APP_ID}
 ---
-- assertVisible: "素材审核"
+- assertVisible: "欢迎使用"
 - tapOn:
-    id: "tab-history"
-- assertVisible: "还没有审核记录"
-- tapOn:
-    id: "start-review"
-- tapOn:
-    id: "approve"
-- tapOn:
-    id: "next"
-- tapOn:
-    id: "return"
-- tapOn:
-    id: "tab-history"
+    id: settings
 - assertVisible:
-    id: "decision-1"
-- assertVisible:
-    id: "decision-2"
-- assertNotVisible:
-    id: "decision-3"
-- takeScreenshot: history
+    id: settings-language
 - tapOn:
-    id: "history-language"
-- assertVisible: "Review history"
-- tapOn:
-    id: "decision-1"
-- assertVisible: "Approved"
-- tapOn:
-    id: "undo"
-- tapOn:
-    id: "tab-history"
-- assertNotVisible:
-    id: "decision-1"
-- assertVisible:
-    id: "decision-2"
+    id: settings-language
+- assertVisible: "Done"
+- takeScreenshot: settings-en
 - runFlow:
     when:
       platform: Android
@@ -45,6 +19,14 @@ appId: ${APP_ID}
       platform: iOS
     commands:
       - tapOn:
-          id: "history-back"
-- assertVisible: "Creative review"
-- assertVisible: "去湖边，等一场日出"
+          id: done
+- assertNotVisible:
+    id: settings-language
+- assertVisible: "Welcome"
+- tapOn:
+    id: settings
+- assertVisible: "Done"
+- tapOn:
+    id: done
+- assertVisible: "Welcome"
+- takeScreenshot: home-after-back

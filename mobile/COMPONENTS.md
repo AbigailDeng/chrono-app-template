@@ -1,20 +1,13 @@
-# 审核队列 · Review queue
+# 原生控件 · Native controls
 
-编辑 [posters.ts](src/posters.ts) 中的 `posters`，然后重新加载应用。每项只需填写 `title`。可用 `subject.zh` 和 `subject.en` 设置主题，缺少翻译时按当前语言显示带编号的主题。`artwork` 可选 `lake`、`dunes`、`forest`，默认使用湖景。空数组显示空队列。调整顺序会改变按序号访问的链接。内置 Maestro 流程使用默认三张海报，替换样例后请一起更新对应断言。
+在 [App.tsx](App.tsx) 里替换首页内容。应用名和主题色来自 [app.json](app.json)，中英文按钮文案在 [messages.ts](src/messages.ts)。改名、换色后重新加载，核对首页和设置中的按钮。
 
-Edit `posters` in [posters.ts](src/posters.ts) and reload. Only `title` is required. Missing localized subjects use the poster number. Choose `lake` (default), `dunes` or `forest` for the artwork. An empty array shows the empty state. Reordering posters changes numbered link destinations. Update the Maestro assertions when replacing the three sample posters.
+Replace the home content in [App.tsx](App.tsx). Set the name and accent in [app.json](app.json) and edit button labels in [messages.ts](src/messages.ts). Reload and check Home and Settings.
 
-在设置中打开审核队列。按当前语言的主题、状态或海报标题搜索。清除搜索可恢复所有选项，空标题仍可按主题找到。改标题后切换海报不会丢失本次草稿。搜索键盘不应滚动底层编辑器。
+| 文件 · File | 用法 · Usage |
+| --- | --- |
+| [Controls.tsx](src/Controls.tsx) | 用 `Button` 指定图标、文案、点击处理和测试标识。用 `TextField` 显示受控输入、锁定与错误状态。Buttons accept an icon, label, handler and test ID. Fields accept a value, change handler, lock state and error. |
+| [Feedback.tsx](src/Feedback.tsx) | `Dialog` 处理滚动、键盘和返回，`Toast` 提供读屏提示，`Notice` 显示加载、空白和错误状态。Use `ChoiceList` for short lists. It renders every row. |
+| [starter.ts](src/starter.ts) | 处理语言和设置状态。Keep screen changes independent of rendering and optional QA sharing. |
 
-Open the queue from Settings. Search by localized subject, decision or poster title. Clear the search to see all drafts, including those with empty titles. Selecting an item keeps its original index. The queue keyboard should not move the underlying editor.
-
-- [Feedback.tsx](src/Feedback.tsx) 提供可滚动弹窗 Dialog、读屏提示 Toast、加载及空白和错误提示 Notice、短列表 ChoiceList。ChoiceList renders every row. Use a virtualized list for large data sets.
-- [ReviewSettings.tsx](src/ReviewSettings.tsx) 集成搜索、清空、返回与选中操作。Pass optional controls such as QA consent as children.
-- [queue.ts](src/queue.ts) 查询本地数据，直接返回结果。Local search is synchronous and does not need a loading spinner.
-
-按 [启动说明](README.zh.md) 打开系统软键盘并重新加载中文审核页。Run the relevant command against a fresh Chinese session with the software keyboard enabled.
-
-```sh
-maestro test --device "$ANDROID_ID" -e APP_ID=host.exp.exponent .maestro/queue.yaml
-maestro test --device "$IOS_ID" -e APP_ID=host.exp.Exponent .maestro/queue.yaml
-```
+在 [启动说明](README.zh.md) 中选择设备，运行 `.maestro/starter.yaml` 和 `.maestro/language.yaml`。每次从重新加载的中文首页开始。Follow [setup](README.md) and reload the app in Chinese before each flow.

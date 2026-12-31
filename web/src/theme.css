@@ -13,7 +13,7 @@
     --on-accent: #fff;
     --text-accent: #b59ff9;
     --art: 265;
-    --font: 'Mona Sans Variable', system-ui, sans-serif;
+    --font: 'Mona Sans Variable', 'PingFang SC', system-ui, sans-serif;
   }
 
   :is(:root, .ui-sample)[data-theme='cma'], .swatch-cma {
@@ -28,7 +28,7 @@
     --on-accent: #0b0b0c;
     --text-accent: #d7ff5a;
     --art: 78;
-    --font: 'Geist Variable', system-ui, sans-serif;
+    --font: 'Geist Variable', 'PingFang SC', system-ui, sans-serif;
   }
 
   :is(:root, .ui-sample)[data-theme='chronoai'], .swatch-chronoai {

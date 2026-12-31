@@ -50,7 +50,7 @@ Set `modules.analytics` to `true` and restart the API. After **Privacy → Allow
 
 ### Web Vitals in PostHog
 
-On iOS and Android, opt in on the main QA site, interact with the page, then switch apps. Look for `web_vital` in the project's recent events. Check `metric_name`, `metric_value`, `metric_rating`, `revision` and `platform`. The standalone demo neither collects nor displays these metrics.
+On iOS and Android, opt in on the main QA site, interact with the page, then switch apps. Look for `web_vital` in the project's recent events. Check `metric_name`, `metric_value`, `metric_rating`, `revision` and `platform`.
 
 [Web Vitals](https://web.dev/articles/vitals) measure the document across in-app navigation. After consent, the [library](https://github.com/GoogleChrome/web-vitals) can use buffered load timings. Late opt-in, unsupported APIs and interrupted background requests may leave gaps. INP needs an interaction. INP and CLS usually arrive when the page is hidden. Leave missing samples out of the calculation. A measured zero is valid.
 
