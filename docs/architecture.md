@@ -12,9 +12,9 @@ Follow requests through the web app and API, then choose how your own app acknow
 
 ### How sign-in obtains a verification key
 
-[Browser sign-in](../api/src/auth.rs#L355-L365) and [NyxID proxy requests](../api/src/identity.rs#L296-L315) each keep their own key cache. Both call [`Keys::claims`](../api/src/identity.rs#L140-L192) to verify signatures. Its `key_set` method passes the [refresh policy](../api/src/auth_policy.rs#L131-L152) to `OnDemandRefresh`. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh.
+[Browser sign-in](../api/src/auth.rs) and [NyxID proxy requests](../api/src/identity.rs) each use a shared `nyxid-client` instance and key cache. Each cache allows one fetch at a time. Other requests can still use valid keys during a refresh. A caller leaving does not cancel the shared fetch.
 
-An unfamiliar key ID triggers a refresh once the cache is five seconds old. A known key needs a refresh at 300 seconds. If the key service is unavailable, the proxy request receives 503 and the [sign-in callback](../api/src/auth.rs#L425-L448) redirects to a failed sign-in page. Both paths reject expired keys. The [boundary tests](../api/src/identity.rs#L415-L470) show a successful read at 299.999 seconds, a required refresh one millisecond later and a five-second cooldown after failure or cancellation.
+An unknown key ID can trigger a refresh after five seconds. Known keys last at most 300 seconds. Sign-in refreshes them earlier. After a failed fetch the next attempt can start after one second. [Key tests](../api/tests/keys.rs) cover concurrent reads, rotation, expiry and retry. Without usable keys, the proxy receives 503 and the [callback](../api/src/auth.rs) redirects to a failed sign-in page.
 
 The [WebSocket client](../web/src/connectionStream.ts) on this page connects to `/api/v1/live/connections`. [Presence](../api/src/presence.rs) counts connections on that replica. The site runs neither the board nor the shipping program.
 
@@ -94,6 +94,14 @@ Choose the trigger and the evidence of success separately. A calendar job needs 
 
 Each API process verifies the signature against a snapshot of the issuer’s public keys. Requests with a valid cached key can proceed during another request’s key refresh. All API replicas use the same claim store. Each issuer, audience, service and assertion ID identifies a separate key. A replica accepts an assertion after its configured Redis or MongoDB store acknowledges the claim. Restarted replicas use the same keys immediately. [Claim storage and upgrades](../api/README.md#assertion-recovery) · [Identity guide](identity.md)
 
+### Find the matching chrono-kameo-es recovery example
+
+In your local [`api/Cargo.lock`](../api/Cargo.lock), find the package named `chrono-kameo-es`. Read `version` and the commit after `#` in `source`. This example uses 0.7.0 (`9102cd1`). If your lockfile differs, use its full commit in place of the hash after `/blob/` in the two links below.
+
+[`api/src/replay_bridge.rs`](../api/src/replay_bridge.rs) imports `chrono_kameo_es`. The API uses the keyed claim described above by default. Enabling the upgrade bridge (`NYXID_REPLAY_BRIDGE=true`) adds a claim in the original event stream.
+
+To check event recovery, follow the [three-node order example](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/README.md#三节点订单集群) with a dedicated MongoDB database. After the owner stops and membership updates, the surviving nodes should still see one shipment at `revision=1`. In the template, `mise run app-dev check` verifies API availability during a replica outage. It does not replay order events. [Recovery steps and guarantees](https://github.com/ChronoAIProject/chrono-kameo-es/blob/9102cd16f0f6a793662aabfd758453daec76dc47/docs/storage-contracts.md#三节点订单示例)
+
 ## Choosing storage and scaling the service
 
 Choose the point at which a command may return success, then select event storage and a query index.
@@ -145,7 +153,7 @@ Use an event-sourced Kameo actor when commands for the same business entity must
 
 ### Cursor pagination and indexes
 
-The template uses summer 0.7.2 and summer-web 0.7.3 to wire the Axum API. The MongoDB Rust driver 3.10.2 runs the discussion queries and creates their indexes. For SQL applications using MySQL, PostgreSQL or SQLite, Summer's SeaORM plugin provides `PaginationExt::page`. It accepts a page number and size, counts the matching rows, then fetches that page with SQL `LIMIT` and `OFFSET`. The MongoDB feed serves the browser's “load more” action with the last visible thread ID as its continuation. [Template dependencies](../api/Cargo.lock) · [Summer WebPlugin](https://docs.rs/summer-web/0.7.3/summer_web/struct.WebPlugin.html) · [Summer SQL pagination](https://github.com/summer-rs/summer-rs/blob/018aeee8c9b483a0f4851f14e9761c876cb544cc/summer-sea-orm/src/pagination.rs#L254) · [SeaORM query](https://github.com/SeaQL/sea-orm/blob/2.0.0-rc.38/src/executor/paginator.rs#L45)
+The template uses summer 0.7.2 and summer-web 0.7.3 to wire the Axum API. The MongoDB Rust driver 3.11.0 runs the discussion queries and creates their indexes. For SQL applications using MySQL, PostgreSQL or SQLite, Summer's SeaORM plugin provides `PaginationExt::page`. It accepts a page number and size, counts the matching rows, then fetches that page with SQL `LIMIT` and `OFFSET`. The MongoDB feed serves the browser's “load more” action with the last visible thread ID as its continuation. [Template dependencies](../api/Cargo.lock) · [Summer WebPlugin](https://docs.rs/summer-web/0.7.3/summer_web/struct.WebPlugin.html) · [Summer SQL pagination](https://github.com/summer-rs/summer-rs/blob/018aeee8c9b483a0f4851f14e9761c876cb544cc/summer-sea-orm/src/pagination.rs#L254) · [SeaORM query](https://github.com/SeaQL/sea-orm/blob/2.0.0-rc.38/src/executor/paginator.rs#L45)
 
 The public feed filters on `visibility: "public"`, sorts by the immutable, unique `_id` descending and reads up to 21 documents. For a page size of 20, the 21st document tells the API to return the 20th ID as `nextCursor`. The next request sends it as `before`, keeps the same space and filters, and adds `_id < ObjectId(before)`. A page with at most 20 matches returns a null cursor. When adapting this to a non-unique sort field, add a stable unique tie-breaker and carry both fields in the cursor, range condition and index. [Thread query](../api/src/discussions.rs) · [Page boundary](../api/src/pagination.rs) · [MongoDB range pagination](https://github.com/mongodb/docs/blob/8240438911cf7b2a75f7609fb9a9f21c0034b05d/source/reference/method/cursor.skip.txt#L113)
 

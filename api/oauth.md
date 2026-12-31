@@ -58,3 +58,13 @@ The API encrypts the OAuth access token in MongoDB’s `discussionOAuthGrants` c
 Account also uses this grant when you click **Add to my NyxID**. The API reads your personal connections and requests a hosted confirmation link when needed. [Service registration](README.md#let-people-add-the-deployment-to-their-own-nyxid)
 
 Choose **Sign out** in Account to delete the server-side grant and clear this site's browser session. If MongoDB is temporarily unavailable when deleting the grant, sign-out returns 503 and can be retried after recovery.
+
+## Rust library integration
+
+The [API manifest](Cargo.toml) pins `nyxid-client` and `nyxid-api` to the same NyxID commit. To upgrade, set both `rev` values to the same full published commit hash. From the repository root run `cargo update --manifest-path api/Cargo.toml -p nyxid-client -p nyxid-api`. Review both sources and versions in [Cargo.lock](Cargo.lock), run `cargo test --locked --manifest-path api/Cargo.toml` and commit both files together.
+
+The API shares one `nyxid-client` instance for sign-in and one for the proxy. Each has its own issuer and key address. The API reads and validates the configured discovery document for sign-in. It seals the complete `SignInMemory` from `start_sign_in` and the language in a ten-minute flow cookie. `finish_sign_in` checks the callback, exchanges the code and verifies the ID token. ID tokens without a `kid` or with a custom type are refused. A sign-in in progress during an update may need to restart. Existing sessions and saved grants keep their formats and lifetimes.
+
+When it opens a saved grant, the API calls `access_token` for this site's client and checks the session subject. For live profile checks, `profile` compares the subject with UserInfo. The permissions editor uses `confirm` for current claims. The API sends the client secret only to an introspection endpoint on the token endpoint’s origin. The shared `nyxid-api` client uses each caller’s credential for accounts, organizations, membership, service accounts, personal connections and catalog links.
+
+Both libraries use the app's HTTP client and TLS settings with redirects disabled. Each request has eight seconds including the body. Read-only GETs for public keys or organization data may retry once if no headers arrive within four seconds. `GET /api/v1/keys` can provision services, so it uses the full eight-second budget for one attempt. POSTs are also sent once. Management responses are limited to 20 MiB.

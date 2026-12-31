@@ -2,6 +2,13 @@
 
 浏览器用户通过 OAuth 登录，助手用 Agent Key 获得文字或语音权限，API 通过 NyxID 服务连接核验智能体调用者的身份。
 
+## 查找本地应用使用的助手 SDK
+
+1. 在本地 [`web/package-lock.json`](../web/package-lock.json) 的 `packages` 中找到 `node_modules/@chronoai/nyx-assistant-sdk`。读取 `version` 和 `resolved` 里 `#` 后的提交号。本例是 0.4.1（`a1c01df`）。如果本地记录不同，用锁文件中的完整提交号替换下列 SDK 链接中 `/blob/` 后的提交号。
+2. 打开 [`web/src/Assistant.tsx`](../web/src/Assistant.tsx)，对照[同版挂件指南](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/a1c01df7b81b6d4e0154d4a8134fb540edbcd442/README.md#在页面上配置提示词和工具)。模板从 `@chronoai/nyx-assistant-sdk/widget` 导入 `NyxAssistantElement`，收到 `nyx-ready` 后登记页面工具。
+
+[SDK 工单示例](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/a1c01df7b81b6d4e0154d4a8134fb540edbcd442/examples/web/tickets.js)允许用 `read_filter` 读取筛选条件。勾选只读模式后，`set_filter` 应返回 `read_only`，筛选条件保持不变。模板的[讨论工具](../web/src/discussionTools.ts)按账号和资源核验权限。公开话题可匿名读取，写入需要与网页登录账号匹配的个人 Key。`mise run app-dev check` 不调用助手工具。
+
 ## 让自己的 Agent 或 Nyx Assistant 发帖
 
 在「账号 → Agent 服务访问 → 用终端助手接入」中复制提示词，粘贴给你的终端助手。助手会检查 NyxID CLI、引导登录，并通过本站的目录条目或你已有的共享连接接入，再用只读的 `/api/v1/me` 请求验证签名访问。没有共享连接访问权或新 HTTPS 部署尚未登记受信任服务时，提示词会引导助手把免凭据的公开 API 添加到个人账号，通过 `/api/app` 核对连接并检查操作发现。
@@ -22,6 +29,8 @@
 ### 从登录回调到退出登录
 
 API 用 PKCE S256 交换授权码，核对 state 和 nonce，验证 ID token 的签名、签发方、受众及有效期。API 从已核验的声明读取主体和可选的显示名称，设置加密的 HttpOnly 会话 Cookie，并通过 `GET /api/auth/nyxid/session` 提供个人资料。会话最长一小时，ID token 提前到期时，会话随之到期。
+
+`nyxid-client` 处理登录、验签和实时身份核对。`nyxid-api` 查询账户、组织和服务连接。[API 清单](../api/Cargo.toml) 固定两个库的版本。升级时将两个 `rev` 改为同一已发布提交，更新并核对 [锁文件](../api/Cargo.lock)，再运行 API 测试。[升级步骤与登录兼容性](../api/oauth.zh.md#rust-库接入)
 
 API 在 MongoDB 中加密保存用于查询组织信息的 OAuth 授权。浏览器会话和访问令牌中任一项到期，授权即到期。「退出登录」会删除授权并清除本站会话。如果删除授权失败，退出操作返回 503，服务恢复后可以重试。轮换 Cookie 密钥会使现有浏览器会话失效。[OAuth 配置与授权有效期](../api/oauth.zh.md)
 
@@ -82,14 +91,20 @@ Browser -> NyxID login -> browser session -----------------------+
 Agent -> NyxID checks Key, service and applicable operation      |
            |                                                     |
            +-> signed subject, service and RBAC claims ----------+-> App
-           +-> delegation or supported forwarded access token ---+    |
+           +-> delegation, forwarded token or Agent Key ---------+    |
                                                                       v
                   current org role -> action policy -> resource checks
                                          |
                         for Agent: one complete claim path must match
 ```
 
-网页登录后使用本站会话。Agent 先经过 NyxID 的服务授权。需要实时角色的操作使用委托令牌或支持的转发访问令牌。组织主体查询自身组织时，NyxID 在组织授权接口返回 `admin`；请求其他组织的资源则查询其在目标组织的资格。启用委托令牌注入的连接会在网关拒绝带操作范围限制的 Key。只有到达本站的请求才会执行后台规则。普通签名断言标识主体和服务，其中的 `jti` 标识本次断言。[NyxID 委托限制](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [组织授权](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
+API 用 `identity` 验证代理断言，再用 `once` 在共享存储中登记。同一次请求中的断言和随附令牌可能使用同一 NyxID 的不同名称。若配置的签发方是 `https://auth.nyxid.ai` 或 `https://nyx-api.chrono-ai.fun`，API 接受这两个名称作为签发方和访问令牌的受众。其他签发方必须精确匹配。断言的受众仍须与配置的服务受众一致。
+
+API 优先用 `delegation` 核验服务委托请求头。连接启用 `forward_access_token` 后，NyxID 可以原样转发调用方的 Bearer 凭据。创建私人话题或读取公开列表时，无需核验该凭据。查询组织信息时，API 用 `get_me` 和 `view=identity` 核验 Agent Key，确认其状态为 `active` 且主体与签名断言一致，再用该 Key 查询组织。Key 仅在本次请求期间保留在内存中，不写入日志或存储。
+
+对于签名访问令牌，API 用 `forwarded_token` 核对令牌与断言的主体，再用 `profile` 核对 UserInfo 返回的当前主体。没有客户端编号的第一方会话、其他应用的访问令牌和同一主体的服务账号均可使用。只有查询需要转发的凭据且类型不受支持时，才会返回 `organization_sign_in_required`。直接调用的服务账号仍需通过 `access_token`、动作范围和实时资料检查。
+
+网页登录后使用本站会话。Agent 先经过 NyxID 的服务授权。需要实时角色的操作使用委托令牌、转发的访问令牌或 Agent Key。组织主体查询自身组织时，NyxID 在组织授权接口返回 `admin`；请求其他组织的资源则查询其在目标组织的资格。启用委托令牌注入的连接会在网关拒绝带操作范围限制的 Key。只有到达本站的请求才会执行后台规则。普通签名断言标识主体和服务，其中的 `jti` 标识本次断言。[NyxID 委托限制](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/docs/AGENT_OPERATION_SCOPES.md#L129) · [组织授权](https://github.com/ChronoAIProject/NyxID/blob/1a692583259ae572fa1c88edba532747dd27fffc/backend/src/handlers/orgs.rs#L775)
 
 **组织自动化用例图**
 
@@ -162,7 +177,7 @@ printf 'Authorization: Bearer %s\n' "$access_token" |
     --header @- --json @request.json "$ACTION_URL"
 ```
 
-NyxID 签发短期访问令牌，任务携带 Bearer 令牌直接请求应用。本站验证令牌，并要求签发方和受众与部署信任的 OIDC 签发方一致，核对服务账号的当前身份，并按该动作的最新授权名单检查 `sub`。若规则要求角色或权限，换票时还需申请 NyxID 的 `roles` scope，UserInfo 才会返回当前值。General 服务账号的组列表为空。从动作中移除账号 ID 并保存，用同一枚仍有效的令牌再次请求，本站会返回 HTTP 403。[NyxID 客户端凭据](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
+NyxID 签发短期访问令牌，任务携带 Bearer 令牌直接请求应用。本站验证令牌，并按部署信任的 OIDC 签发方名称核对签发方和受众，核对服务账号的当前身份，并按该动作的最新授权名单检查 `sub`。若规则要求角色或权限，换票时还需申请 NyxID 的 `roles` scope，UserInfo 才会返回当前值。General 服务账号的组列表为空。从动作中移除账号 ID 并保存，用同一枚仍有效的令牌再次请求，本站会返回 HTTP 403。[NyxID 客户端凭据](https://github.com/ChronoAIProject/NyxID/blob/898fdf245d7d5b1f0bfb3ae9a00f2e659579133e/docs/SERVICE_ACCOUNTS.md#L173-L207)
 
 #### 通过组织连接管理一项授权
 
@@ -216,9 +231,9 @@ NyxID 汇总直接角色和组继承角色授予的权限。如果某组已经�
 
 ### 刷新页面、切换账户或断开连接
 
-在支持的浏览器中，SDK 用 AES-GCM 加密子凭据，密文保存在本站 localStorage，不可导出的密钥保存在本站 IndexedDB。恢复前，SDK 会向 NyxID 核验凭据。无法使用安全存储时，子凭据仅放在当前页面内存中。标签页的 sessionStorage 保存面板开合状态、输入草稿和最近的文字对话。核验授权后，挂件恢复当前标签页、门户账户（或访客）与已验证助手授权对应的记录。切换账户或 Key 后会进入各自的对话。尚未完成的授权可在到期前回到原标签页继续。[SDK 会话存储](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/919e98cbe38bfa83a87e306e597743c5c0c362e8/src/widget-session.ts)
+在支持的浏览器中，SDK 用 AES-GCM 加密子凭据，密文保存在本站 localStorage，不可导出的密钥保存在本站 IndexedDB。恢复前，SDK 会向 NyxID 核验凭据。无法使用安全存储时，子凭据仅放在当前页面内存中。标签页的 sessionStorage 保存面板开合状态、输入草稿和最近的文字对话。核验授权后，挂件恢复当前标签页、门户账户（或访客）与已验证助手授权对应的记录。切换账户或 Key 后会进入各自的对话。尚未完成的授权可在到期前回到原标签页继续。[SDK 会话存储](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/a1c01df7b81b6d4e0154d4a8134fb540edbcd442/src/widget-session.ts)
 
-在浏览器退出登录或切换账户后，助手连接仍属于原来的 Key。子凭据到期后需要重新连接。「断开连接」会撤销本次连接取得的子凭据。父 Key 和其他子凭据各有自己的有效期。要换用另一把 Key，先断开再连接。如果撤销失败，请到 NyxID 核对子凭据状态。[SDK 授权与撤销](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/919e98cbe38bfa83a87e306e597743c5c0c362e8/src/widget-auth.ts) · [NyxID 子凭据生命周期](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/auth_agent_key_login_service.rs)
+在浏览器退出登录或切换账户后，助手连接仍属于原来的 Key。子凭据到期后需要重新连接。「断开连接」会撤销本次连接取得的子凭据。父 Key 和其他子凭据各有自己的有效期。要换用另一把 Key，先断开再连接。如果撤销失败，请到 NyxID 核对子凭据状态。[SDK 授权与撤销](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/a1c01df7b81b6d4e0154d4a8134fb540edbcd442/src/widget-auth.ts) · [NyxID 子凭据生命周期](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/auth_agent_key_login_service.rs)
 
 ### 让助手操作门户
 
@@ -236,7 +251,7 @@ NyxID 汇总直接角色和组继承角色授予的权限。如果某组已经�
 
 ### 为新增的受保护工具绑定身份
 
-1. 在服务端验证浏览器会话，通过可信签发方和 `sub` 标识用户。向 NyxID 核验 Agent Key，读取 SDK 的 `ownerType` 和 `ownerId`（对应 NyxID 的 `owner_type` 和 `owner_id`）、标识父 Agent Key 的 `keyId`、标识子凭据的 `credentialId`，并核对有效期和实际可访问服务。旧版响应可能省略 `ownerType`，依赖所有者类型的绑定应等到类型得到核验后才生效。显示名称和邮箱用于展示。[SDK 身份字段](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/919e98cbe38bfa83a87e306e597743c5c0c362e8/src/agent-identity.ts)
+1. 在服务端验证浏览器会话，通过可信签发方和 `sub` 标识用户。向 NyxID 核验 Agent Key，读取 SDK 的 `ownerType` 和 `ownerId`（对应 NyxID 的 `owner_type` 和 `owner_id`）、标识父 Agent Key 的 `keyId`、标识子凭据的 `credentialId`，并核对有效期和实际可访问服务。旧版响应可能省略 `ownerType`，依赖所有者类型的绑定应等到类型得到核验后才生效。显示名称和邮箱用于展示。[SDK 身份字段](https://github.com/ChronoAIProject/nyx-assistant-sdk/blob/a1c01df7b81b6d4e0154d4a8134fb540edbcd442/src/agent-identity.ts)
 2. 个人绑定要求所有者类型为 `personal`，所有者 ID 与同一 NyxID 实例中已核验的浏览器主体一致。登记挂件工具时，读取 SDK 已核验的 `widget.access?.ownerType` 和 `widget.access?.ownerId`。挂件支持用 `data-owner-id` 绑定个人，并用 `data-catalog-services` 指定必需的目录服务。连接前设置目标身份，切换账户或工作区时重新创建挂件。后端须独立核验每项受保护操作的授权。
 3. 组织 Key 要核对组织 ID、用户目前的成员身份及访问目标资源所需的角色。批准这把 Key 的人、拥有它的组织和浏览器用户可以是不同主体。同时核对服务、操作及资源权限。身份、成员资格或范围无法确认时，拒绝受保护操作。
 4. 分别验证个人账户不匹配、组织成员权限不足、子凭据已撤销、浏览器会话已到期和其他标签页切换账户。绑定失败后，受保护的操作应不可用。界面应提示用户更换哪个账户或连接，以及断开时会撤销哪项访问权。[NyxID Agent Key 登录实现](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/auth_agent_key_login_service.rs)
@@ -259,6 +274,8 @@ NyxID 汇总直接角色和组继承角色授予的权限。如果某组已经�
 <summary>代理断言与部署凭据</summary>
 
 NyxID 为每次代理调用注入新的 `X-NyxID-Identity-Token`。API 核验 RS256 签名、签发方、受众、服务 ID 及有效期。断言最长有效 60 秒，API 接受断言前，ReplayGuard 先在各副本共用的存储中登记一次性令牌 ID。[NyxID 签发实现](https://github.com/ChronoAIProject/NyxID/blob/f1661b635c79e1d08dbf3c483ebae218b2f30338/backend/src/services/identity_service.rs) · [ReplayGuard 持久化与恢复](architecture.zh.md)
+
+API 将 `nyxid-client` 的共享公钥缓存有效期设为 300 秒。读取公钥总共限时八秒，包括读取响应体。若四秒内未收到响应头，API 会在八秒总时限内重试一次 GET。
 
 chrono-cd 应用归个人或组织所有。GitHub Actions 使用另一把有有效期的 Agent Key，将它作为 `CHRONO_CD_API_KEY` 保存在 GitHub 的 `production` 环境中。其权限限于读取指定应用及其状态、更新该应用镜像。首次创建应用后及部署规格变更后，按实际运行的规格刷新权限。轮换时先用新的受限 Key 替换密钥，验证部署后再撤销旧 Key。OAuth 客户端 ID、助手 Agent Key ID、服务连接 ID 和部署所有者 ID 分别标识不同对象。[部署自己的应用](../infra/chrono-cd/README.zh.md) · [限制权限与轮换部署凭据](../infra/chrono-cd/credentials.zh.md)
 

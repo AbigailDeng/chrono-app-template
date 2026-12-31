@@ -74,6 +74,7 @@ struct Application {
     identity: identity::Verifier,
     browser: Option<auth::Browser>,
     org_base: url::Url,
+    management: tokio::sync::OnceCell<nyxid_api::Client>,
     organization_id: Option<String>,
     actions: Vec<&'static permissions::Action>,
     policy_cache: permissions::PolicyCache,
@@ -82,25 +83,39 @@ struct Application {
     http: reqwest::Client,
 }
 impl Application {
-    // verus-boundary 5adfbdf4b480997166b8f412b9b148a17662fe83439a6ab9a35b2d7ddf23d94c Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the client, stores, actors and registered actions using task_configuration and task_module.
+    // verus-boundary a47938d148773df223638681baf0280e24d4a6578b0d75a33b1613cc71de8072 Reads environment and typed URLs, applies public_service to the configured issuer and organization_config to the origin and organization ID, and constructs the authenticated HTTP client, stores, actors and registered actions using task_configuration and task_module.
     async fn new(config: Value, env: &Settings) -> std::result::Result<App, Box<dyn Error>> {
         let mut config = catalog::AppConfig::parse(config, env)?;
         let agent_service = catalog::AgentService::from_settings(env)?;
         // The account links and bundled widget use the hosted NyxID console.
         config.agent_service = runtime_policy::public_service(
             env.get("NYXID_JWT_ISSUER")
-                .map(|issuer| issuer == "https://nyx-api.chrono-ai.fun"),
+                .map(|issuer| auth_policy::public_issuer(issuer)),
             agent_service.as_ref(),
         )
         .cloned();
         let spec = catalog::document(&config);
         let http = reqwest::Client::builder();
+        // Keep the public WebPKI roots independently of the host's trust store.
+        #[cfg(not(feature = "lab-ca"))]
+        let http = {
+            let roots =
+                rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+            let tls = rustls::ClientConfig::builder_with_provider(
+                rustls::crypto::aws_lc_rs::default_provider().into(),
+            )
+            .with_safe_default_protocol_versions()?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+            http.tls_backend_preconfigured(tls)
+        };
         // The isolated HTTPS fixture gets a dedicated build with a mounted public CA.
         #[cfg(feature = "lab-ca")]
-        let http = http.tls_built_in_root_certs(false).add_root_certificate(
-            reqwest::Certificate::from_pem(&std::fs::read("/trust/ca.crt")?)?,
-        );
+        let http = http.tls_certs_only([reqwest::Certificate::from_pem(&std::fs::read(
+            "/trust/ca.crt",
+        )?)?]);
         let http = http
+            .retry(reqwest::retry::never())
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(8))
             .build()?;
@@ -150,6 +165,7 @@ impl Application {
             http,
             browser,
             org_base,
+            management: Default::default(),
             organization_id,
             actions,
             policy_cache: Default::default(),
