@@ -1,12 +1,13 @@
 import { useState } from 'react'
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { LockKeyhole, Pencil, type LucideIcon } from 'lucide-react-native'
+import app from '../app.json'
 
 export const colors = {
   paper: '#FAF9F4',
   ink: '#152F2B',
   muted: '#556A64',
-  accent: '#11634F',
+  accent: app.expo.extra.brandColor,
   border: '#CED8D1',
   error: '#A63622',
 }
@@ -46,15 +47,21 @@ type TextFieldProps = {
   label: string
   value: string
   onChangeText: (text: string) => void
+  onFocusChange?: (focused: boolean) => void
   locked: boolean
+  compact?: boolean
   error?: string
 }
 
-export function TextField({ testID, label, value, onChangeText, locked, error }: TextFieldProps) {
+export function TextField({ testID, label, value, onChangeText, onFocusChange, locked, compact, error }: TextFieldProps) {
   const [focused, setFocused] = useState(false)
+  function focus(next: boolean) {
+    setFocused(next)
+    onFocusChange?.(next)
+  }
   const Icon = locked ? LockKeyhole : Pencil
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, compact && { gap: 4 }]}>
       <Text style={styles.label}>{label}</Text>
       <View style={[styles.inputBox, locked && styles.disabled, focused && styles.focused, !!error && styles.invalid]}>
         <TextInput
@@ -64,8 +71,8 @@ export function TextField({ testID, label, value, onChangeText, locked, error }:
           editable={!locked}
           value={value}
           onChangeText={onChangeText}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setFocused(false)}
+          onFocus={() => focus(true)}
+          onBlur={() => focus(false)}
           returnKeyType="done"
           selectionColor={colors.accent}
           style={styles.input}

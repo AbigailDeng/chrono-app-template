@@ -4,7 +4,7 @@
 
 ## 创建 React Native 应用
 
-单独复制 [mobile/](mobile/README.zh.md) 即可启动 iOS 和 Android 原生模板，内含双语审核队列、可复用原生控件和两端通用的 Maestro 自动化流程。下方的网页演示可独立运行。
+按照 [React Native 启动说明](mobile/README.zh.md) 创建独立的 iOS 和 Android 项目，内含双语审核队列、可复用原生控件和两端通用的 Maestro 自动化流程。下方的网页演示可独立运行。
 
 ## 单独体验素材审核
 
@@ -23,10 +23,6 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 选择“同意本次分享”，分别通过、退回、测试异常。在 PostHog 的事件列表按当前时间查找 `demo_review_approved`、`demo_review_returned`、`$exception`，在错误追踪中核对 `Demo preview failed`。页面回执只代表采集接口响应。无标题、URL、原始异常或账号字段，接收端仍可见网络地址。停止分享或刷新后不再上报，历史数据不会从项目中删除。
 
-### 在 Android 浏览器验收
-
-在电脑上准备好 adb 和 xmllint。用 `adb devices -l` 确认专用模拟器编号，替换 SERIAL。按已安装的浏览器执行 `sh web/review-android.sh SERIAL chrome 5194` 或 `sh web/review-android.sh SERIAL webview 5194`。脚本用 adb、xmllint 和无障碍文本检查软键盘、返回键、横竖屏、中英文审核和本地异常回执。未安装 Chrome 时明确失败，不把 WebView 当成 Chrome。脚本保留 6 张本地截图，退出时恢复旋转设置并移除本次端口转发。上线前用实体手机复核中文输入、系统手势和弱网。详见 [Android 测试说明](web/mobile-android.md)。
-
 ### 在 iOS Safari 验收
 
 在安装了 Xcode 和兼容 iPhone 16e 的 iOS 运行时的 Mac 上，启动演示后执行 `sh web/review-ios.sh 5194`。脚本创建独立模拟器，在 Safari 中切换中英文，呼出软键盘，修改标题，转屏，验证审核状态、异常回执。退出时清理临时设备。
@@ -41,7 +37,7 @@ npm run dev --prefix web -- --host 127.0.0.1 --port 5194 --strictPort
 
 需要登记真实缺陷时，才在命令末尾加 `--file-issues OWNER/REPO`，目标必须与当前仓库的 GitHub origin 一致。需要已登录的 `gh`、Issue 写入权限和 `bug` 标签。Codex 中还需 `chrono-instructions`、`jq`、`uuidgen` 记录身份。连续两次失败一致才查重，只查未关闭的 Issue，不上传截图、页面输入或凭据。无法定位控件、浏览器异常或查询失败时停止建单。避免并行提交。当前任务所有者可设 `REVIEW_REUSE=1` 复用自己的同名任务空间，留给后续验收。
 
-开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/ChronoAIProject/chrono-app-template/generate)
+开发者可以在示例站的开发者中心查看浏览器登录、Agent 身份、布局工作室和发布流程，再从模板创建自己的 Nyx 应用。网页使用 React、TypeScript 和 Vite，API 使用 Rust、Axum、Kameo、Tokio 和 MongoDB。前后端共用一个站点域名，分别由 chrono-cd 把 `/` 和 `/api` 路由到独立服务。[打开开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers) · [English developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [预览布局与配色](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/studio) · [用此模板创建仓库](https://github.com/AbigailDeng/chrono-app-template/generate)
 
 ![界面工作室的响应式布局预览](docs/studio.webp)
 

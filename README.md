@@ -4,7 +4,7 @@
 
 ## Start a React Native app
 
-Copy [mobile/](mobile/README.md) for a standalone iOS and Android starter. It includes a bilingual review queue, reusable native controls and a shared Maestro flow. The browser demo below runs separately.
+Follow the [React Native setup](mobile/README.md) to start a standalone iOS and Android project. It includes a bilingual review queue, reusable native controls and a shared Maestro flow. The browser demo below runs separately.
 
 ## Try the standalone campaign review
 
@@ -23,10 +23,6 @@ The panel shows up to five local results. Test error capture catches a fixed err
 
 Select Share this session. Approve, request changes and test an error. Look for `demo_review_approved`, `demo_review_returned` and `$exception` in the project's recent events and `Demo preview failed` in Error Tracking. The panel only confirms the collector response. No headlines, URLs, raw errors or account fields are sent. Network addresses remain visible to the collector. Stop sharing or reload to prevent future sends. This does not delete data already sent.
 
-### Run Android browser checks
-
-Run `sh web/review-android.sh SERIAL chrome 5194` or `sh web/review-android.sh SERIAL webview 5194` one at a time on dedicated Android emulators. The runner uses adb, xmllint and UI Automator labels to exercise keyboard, Back, rotation, bilingual review and local error capture. Chrome absence fails explicitly. See [the Android procedure and physical-device checklist](web/mobile-android.md).
-
 ### Run iOS Safari checks
 
 Run `sh web/review-ios.sh 5194` on a Mac with Xcode and a compatible iOS runtime. A fresh iPhone simulator exercises both languages, keyboard visibility, rotation, approval and local error capture. Inspect the seven screenshots, including the Chinese glyphs and screen edges. See the [Safari procedure and physical phone checklist](web/mobile-ios.md).
@@ -39,7 +35,7 @@ The desktop pass uses a mouse at 1360×900. The mobile pass uses Chromium touch 
 
 Only if you intend to create GitHub issues, add `--file-issues OWNER/REPO` for this checkout’s GitHub origin. This requires authenticated `gh`, issue access and the `bug` label. Inside Codex, make `chrono-instructions`, `jq` and `uuidgen` available for attribution. The script compares two runs, checks the marker against open issues and never posts screenshots, free text from the page or secrets. A missing control, browser error or failed lookup stops filing. Do not run concurrent reporters. A live task owner may set `REVIEW_REUSE=1` to reuse its own matching task space and keep it for further checks.
 
-Build a Nyx app from this GitHub template. The developer center shows how to connect browser sign-in and agent identity, customize the interface, and publish your own site through chrono-cd. React and TypeScript serve the web interface at `/`. A Rust API built with Axum, Kameo, Tokio and MongoDB runs as a separate service on the same origin at `/api`. [Use this template](https://github.com/ChronoAIProject/chrono-app-template/generate) · [Open the developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [中文开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers)
+Build a Nyx app from this GitHub template. The developer center shows how to connect browser sign-in and agent identity, customize the interface, and publish your own site through chrono-cd. React and TypeScript serve the web interface at `/`. A Rust API built with Axum, Kameo, Tokio and MongoDB runs as a separate service on the same origin at `/api`. [Use this template](https://github.com/AbigailDeng/chrono-app-template/generate) · [Open the developer center](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers) · [中文开发者中心](https://chrono-app-starter-chronoai.apps.nyxid.ai/zh/developers)
 
 [Quick start](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/quickstart) · [API, identity and Assistant](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/identity) · [Architecture and data](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/architecture) · [Deploy and verify](https://chrono-app-starter-chronoai.apps.nyxid.ai/en/developers/deployment)
 

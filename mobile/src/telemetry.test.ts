@@ -100,6 +100,31 @@ test('withdrawal aborts in-flight requests, discards late receipts and prevents 
   assert.deepEqual(pending.map(signal => signal.aborted), [true, true])
 })
 
+test('a late receipt and frame stay with the revoked session after a new opt-in', async () => {
+  const sent: string[] = []
+  let finish!: (response: Response) => void
+  const delayed = new Promise<Response>(resolve => { finish = resolve })
+  const nextId = crypto.randomUUID()
+  const request: typeof fetch = async (_, init) => {
+    const { distinct_id } = JSON.parse(String(init?.body))
+    sent.push(distinct_id)
+    return distinct_id === id ? delayed : accepted()
+  }
+  const previous = startSession(target, 'ios', id, request)
+  assert.ok(previous)
+  const receipt = previous.track('native_review_approved')
+  const lateFrame = () => previous.measure('action_to_frame_ms', 50)
+  previous.stop()
+  previous.stop()
+  const current = startSession(target, 'ios', nextId, request)
+  assert.ok(current)
+  assert.equal(await current.track('$exception'), 'accepted')
+  finish(accepted())
+  assert.equal(await receipt, 'skipped')
+  assert.equal(await lateFrame(), 'skipped')
+  assert.deepEqual(sent, [id, nextId])
+})
+
 test('network failures and invalid receipts never reject or claim acceptance', async () => {
   for (const reply of [Response.json({ status: 1 }, { status: 404 }), new Response('invalid'),
     Response.json({ status: 'Ok' }, { status: 500 }), Response.json({ status: 'ok' }),
