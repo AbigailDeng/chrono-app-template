@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react'
 import { Keyboard, KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native'
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ArrowRight, Check, Languages, MountainSnow, RotateCcw, Settings, Undo2 } from 'lucide-react-native'
+import app from '../app.json'
 import ReviewTabs from './ReviewTabs'
 import { Artwork } from './Artwork'
 import { Button, colors, TextField } from './Controls'
@@ -85,7 +86,7 @@ function Editor({ state, dispatch, onSettings }: Props) {
           <View style={styles.bar}>
             <View style={styles.brand}>
               <View style={styles.mark}><MountainSnow size={22} color="white" /></View>
-              <Text style={styles.wordmark} maxFontSizeMultiplier={1.2}>Waypoint</Text>
+              <Text style={styles.wordmark} numberOfLines={1} maxFontSizeMultiplier={1.2}>{app.expo.name}</Text>
             </View>
             <Button testID="language" label={t.language} icon={Languages} variant="link" onPress={() => dispatch({ type: 'language' })} />
             <Button testID="settings" label={t.settings} icon={Settings} variant="icon" onPress={onSettings} />
@@ -207,9 +208,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { alignSelf: 'center', width: '100%', paddingHorizontal: 20, paddingTop: 6, paddingBottom: 18 },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10, marginRight: -12 },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: 'auto' },
+  brand: { flexDirection: 'row', alignItems: 'center', flexShrink: 1, gap: 8, marginRight: 'auto' },
   mark: { width: 34, height: 34, backgroundColor: colors.accent, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
-  wordmark: { fontSize: 20, letterSpacing: -0.7, fontWeight: '800', color: colors.ink },
+  wordmark: { flexShrink: 1, fontSize: 20, letterSpacing: -0.7, fontWeight: '800', color: colors.ink },
   heading: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 },
   intro: { gap: 3 },
   project: { color: colors.accent, fontSize: 14, fontWeight: '600' },

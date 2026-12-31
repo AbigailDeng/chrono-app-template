@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict'
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { configForEnvironment } from '../app.config.ts'
+import { createProject } from '../init.ts'
+
+const options = ['--name', '远山 Studio', '--slug', 'north-star', '--id', 'org.sample.northstar']
+const read = (file: string) => readFileSync(file, 'utf8')
+
+function workspace(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), 'mobile-init-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  return root
+}
+
+test('a standalone copy uses the new brand, package, environment IDs and routes', t => {
+  const dest = join(workspace(t), 'my app')
+  createProject([dest, ...options, '--scheme', 'northstar', '--color', '#315B8A'])
+  const { expo } = JSON.parse(read(join(dest, 'app.json')))
+  assert.equal(expo.name, '远山 Studio')
+  assert.equal(expo.slug, 'north-star')
+  assert.equal(expo.extra.brandColor, '#315B8A')
+  assert.equal(JSON.parse(read(join(dest, 'package.json'))).name, 'north-star')
+  const qa = configForEnvironment(expo, { APP_VARIANT: 'qa' })
+  assert.equal(qa.scheme, 'northstar-qa')
+  assert.equal(qa.ios?.bundleIdentifier, 'org.sample.northstar.qa')
+  assert.equal(qa.android?.package, 'org.sample.northstar.qa')
+  assert.equal(qa.android?.softwareKeyboardLayoutMode, 'resize')
+  assert.equal(qa.extra?.posthogQA, undefined)
+  for (const file of ['src/Controls.tsx', 'src/ReviewScreen.tsx', 'pnpm-lock.yaml', 'app.config.ts', '.maestro/review.yaml']) {
+    assert.equal(read(join(dest, file)), read(join(import.meta.dirname, '..', file)))
+  }
+  assert.equal(existsSync(join(dest, 'init.ts')), false)
+  assert.equal(existsSync(join(dest, 'src/init.test.ts')), false)
+  for (const file of ['README.md', 'README.zh.md']) {
+    const guide = read(join(dest, file))
+    assert.ok(guide.includes('远山 Studio QA | org.sample.northstar.qa | northstar-qa'))
+    assert.doesNotMatch(guide, /mobile\/init.ts|Waypoint/)
+  }
+})
+
+test('a dirty checkout never contributes private settings, generated files or symbolic links', t => {
+  const root = workspace(t)
+  const source = join(root, 'mobile')
+  createProject([source, ...options])
+  assert.equal(JSON.parse(read(join(source, 'app.json'))).expo.scheme, 'north-star')
+  assert.equal(JSON.parse(read(join(source, 'app.json'))).expo.extra.brandColor, '#11634F')
+  mkdirSync(join(root, '.chrono-harness'))
+  const registry = '.chrono-harness/FILEMAP.json'
+  copyFileSync(join(import.meta.dirname, '../..', registry), join(root, registry))
+  writeFileSync(join(source, '.npmrc'), 'private')
+  writeFileSync(join(source, '.env.example'), 'EXPO_PUBLIC_POSTHOG_QA_KEY=private')
+  const files = ['.env', '.env.local', '.git/config', 'node_modules/lib.ts', 'ios/a', 'android/b',
+    'dist/index.js', '.expo/state', 'src/local.ts', '.maestro/tests/run.yaml']
+  for (const file of files) {
+    const path = join(source, file)
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, 'private')
+  }
+  const dest = join(root, 'copy')
+  createProject([dest, ...options], source)
+  assert.equal(read(join(dest, '.npmrc')), 'node-linker=hoisted\n')
+  assert.doesNotMatch(read(join(dest, '.env.example')), /private/)
+  assert.throws(() => createProject([join(source, 'nested'), ...options], source), /outside/)
+  for (const file of files) assert.equal(existsSync(join(dest, file)), false, file)
+  rmSync(join(source, 'src/review.ts'))
+  symlinkSync(join(source, '.env'), join(source, 'src/review.ts'))
+  assert.throws(() => createProject([join(root, 'linked'), ...options], source), /review.ts/)
+  assert.equal(existsSync(join(root, 'linked')), false)
+})
+
+test('invalid input and existing destinations never create or overwrite files', t => {
+  const root = workspace(t)
+  const dest = join(root, 'app')
+  for (const [flag, value] of [['--name', ' '], ['--slug', '../x'], ['--id', 'app.42'], ['--id', 'org.class'],
+    ['--scheme', 'app://'], ['--color', 'blue'], ['--unknown', 'x']]) {
+    assert.throws(() => createProject([dest, ...options, flag, value]), new RegExp(flag))
+    assert.equal(existsSync(dest), false)
+  }
+  mkdirSync(dest)
+  assert.throws(() => createProject([dest, ...options]), /EEXIST/)
+  writeFileSync(join(dest, 'app.json'), 'keep')
+  symlinkSync(dest, join(root, 'alias'), 'dir')
+  for (const name of ['app', 'alias']) assert.throws(() => createProject([join(root, name), ...options]), /EEXIST/)
+  assert.deepEqual(readdirSync(dest), ['app.json'])
+  assert.equal(read(join(dest, 'app.json')), 'keep')
+})
