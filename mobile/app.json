@@ -3,6 +3,7 @@
     "name": "Waypoint",
     "slug": "waypoint-review",
     "scheme": "waypoint-review",
+    "extra": { "brandColor": "#11634F" },
     "version": "1.0.0",
     "platforms": ["ios", "android"],
     "orientation": "default",
