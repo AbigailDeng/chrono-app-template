@@ -4,7 +4,9 @@
 
 ## Create and run your app
 
-1. On GitHub, choose **Use this template → Create a new repository**. Clone the repository you created. [Use this template](https://github.com/ChronoAIProject/chrono-app-template/generate)
+The template includes both `web/` and [`mobile/`](../mobile/README.md). The Docker steps below apply to the web app. To host your own template, set `TEMPLATE_REPOSITORY=owner/repository` when starting Vite or as a web Docker build argument. This changes the developer center’s creation links independently of `SOURCE_REPOSITORY`. Enable **Template repository** on the target first.
+
+1. On GitHub, choose **Use this template → Create a new repository**. Clone the repository you created. [Use this template](https://github.com/AbigailDeng/chrono-app-template/generate)
 2. Install the local prerequisites and start Docker. From the root of your new repository, run the registered development task. [Local setup and database options](../README.md#run-your-own-app)
 
    ```sh
