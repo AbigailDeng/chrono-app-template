@@ -1,15 +1,15 @@
 import { requestJson } from './http.ts'
 
-const reviews = ['native_review_approved', 'native_review_returned', 'native_review_undone'] as const
+const actions = ['settings_opened', 'settings_closed', 'language_changed'] as const
 const metrics = ['js_to_first_layout_ms', 'resume_to_frame_ms', 'action_to_frame_ms'] as const
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
-export type ReviewEvent = typeof reviews[number]
+export type AppEvent = typeof actions[number]
 export type Metric = typeof metrics[number]
 type Target = { token: string; region: 'us' | 'eu' }
 type Result = 'accepted' | 'failed' | 'skipped'
 export type Session = {
-  track(event: ReviewEvent | '$exception'): Promise<Result>
+  track(event: AppEvent | '$exception'): Promise<Result>
   measure(name: Metric, elapsedMs: number): Promise<Result>
   stop(): void
 }
@@ -31,7 +31,7 @@ export function startSession(target: Target | null, platform: string, id: string
   const session = new AbortController()
   const { signal } = session
 
-  async function send(event: ReviewEvent | '$exception' | 'native_performance', metric?: {
+  async function send(event: AppEvent | '$exception' | 'native_performance', metric?: {
     metric_name: Metric; metric_value: number
   }): Promise<Result> {
     if (signal.aborted) return 'skipped'
@@ -44,7 +44,7 @@ export function startSession(target: Target | null, platform: string, id: string
         properties: {
           environment: 'qa', platform, $process_person_profile: false, $geoip_disable: true, ...metric,
           $exception_list: event === '$exception' ? [{
-            type: 'Error', value: 'Demo preview failed', mechanism: { handled: true, synthetic: false },
+            type: 'Error', value: 'Sample error', mechanism: { handled: true, synthetic: false },
           }] : undefined,
         },
       },
@@ -55,7 +55,7 @@ export function startSession(target: Target | null, platform: string, id: string
 
   return {
     async track(event) {
-      if (event !== '$exception' && !reviews.includes(event)) return 'skipped'
+      if (event !== '$exception' && !actions.includes(event)) return 'skipped'
       return send(event)
     },
     async measure(name, elapsedMs) {

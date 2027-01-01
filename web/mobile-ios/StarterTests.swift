@@ -1,7 +1,7 @@
 import XCTest
 
-final class ReviewTests: XCTestCase {
-    @MainActor func testReview() {
+final class StarterTests: XCTestCase {
+    @MainActor func testStarter() {
         continueAfterFailure = false
         let safari = XCUIApplication(bundleIdentifier: "com.apple.mobilesafari")
         safari.activate()
@@ -24,32 +24,44 @@ final class ReviewTests: XCTestCase {
             XCTAssertLessThanOrEqual(rect.maxX, web.frame.maxX + 1)
         }
 
-        let language = web.buttons["English"]
+        let language = web.descendants(matching: .any)["语言, 简体中文"].firstMatch
         XCTAssertTrue(language.waitForExistence(timeout: 25))
         let hint = safari.buttons["xmark.circle.fill"].firstMatch
         if hint.waitForExistence(timeout: 2) { hint.tap() }
-        let heading = web.staticTexts["素材审核"]
+        let heading = web.staticTexts["快速开始"]
         inBounds(heading)
         let originalFrame = heading.frame
         snapshot("01-zh")
 
         language.tap()
-        let chinese = web.buttons["简体中文"]
-        inBounds(chinese)
-        let approve = web.buttons["Approve"]
-        inBounds(approve)
+        let english = web.descendants(matching: .any)["English"].firstMatch
+        inBounds(english)
+        english.tap()
+        let languageEN = web.descendants(matching: .any)["Language, English"].firstMatch
+        let quickstart = web.staticTexts["Quickstart"]
+        inBounds(languageEN)
+        inBounds(quickstart)
         snapshot("02-en")
         device.orientation = .landscapeLeft
-        inBounds(chinese)
-        inBounds(approve)
+        inBounds(languageEN)
+        inBounds(quickstart)
         XCTAssertGreaterThan(web.frame.width, web.frame.height)
         snapshot("03-landscape")
         device.orientation = .portrait
-        inBounds(chinese)
+        inBounds(languageEN)
         XCTAssertLessThan(web.frame.width, web.frame.height)
 
-        web.swipeUp()
-        let field = web.textFields["Poster headline"]
+        let submit = web.buttons["Try submitting"]
+        inBounds(submit)
+        for _ in 0..<4 {
+            if submit.isHittable { break }
+            web.swipeUp()
+        }
+        XCTAssertTrue(submit.isHittable)
+        submit.tap()
+        let warning = web.staticTexts["The preview needs a name. Try again."]
+        inBounds(warning)
+        let field = web.textFields.firstMatch
         inBounds(field)
         field.tap()
         let keyboard = safari.keyboards.firstMatch
@@ -58,32 +70,29 @@ final class ReviewTests: XCTestCase {
         XCTAssertTrue((field.value as? String)?.contains("73") == true)
         XCTAssertLessThanOrEqual(field.frame.maxY, keyboard.frame.minY)
         snapshot("04-keyboard")
-        web.staticTexts["Poster preview"].tap()
+        web.staticTexts["Preview only"].tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
-        approve.tap()
-        let undo = web.buttons["Undo review"]
-        let receipt = web.staticTexts["demo_review_approved"]
-        inBounds(undo)
-        XCTAssertTrue(receipt.waitForExistence(timeout: 5))
-        snapshot("05-approve")
+        submit.tap()
+        let reset = web.buttons["Reset"]
+        let receipt = web.staticTexts["“73” passed validation. Your app settings are unchanged."]
+        inBounds(receipt)
+        inBounds(reset)
+        XCTAssertFalse(warning.exists)
+        snapshot("05-submitted")
         device.orientation = .landscapeLeft
-        inBounds(undo)
+        inBounds(reset)
+        inBounds(receipt)
         XCTAssertGreaterThan(web.frame.width, web.frame.height)
-        XCTAssertTrue(receipt.exists, "Rotation lost the approval")
-        snapshot("06-approved-landscape")
+        XCTAssertEqual(field.value as? String, "73")
+        snapshot("06-submitted-landscape")
         device.orientation = .portrait
-        inBounds(undo)
+        inBounds(reset)
         XCTAssertLessThan(web.frame.width, web.frame.height)
-        let error = web.buttons["Test error capture"]
-        inBounds(error)
-        error.tap()
-        let exception = web.staticTexts["$exception"]
-        XCTAssertTrue(exception.waitForExistence(timeout: 5))
-        web.swipeUp()
-        XCTAssertTrue(exception.isHittable, "The error receipt is hidden")
-        XCTAssertFalse(web.staticTexts["Page performance"].exists)
-        XCTAssertFalse(web.staticTexts["LCP"].exists)
-        snapshot("07-error")
+        reset.tap()
+        XCTAssertTrue(receipt.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(reset.isEnabled)
+        XCTAssertFalse((field.value as? String)?.contains("73") == true)
+        snapshot("07-reset")
 
         print("Chinese heading frame", originalFrame)
         // Four CJK characters. Oversized boxes can pass accessibility text checks.

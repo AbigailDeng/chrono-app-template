@@ -12,7 +12,6 @@
   "deployment": "Deploy and verify",
   "deploymentDetail": "Prepare your repository, publish with chrono-cd, and verify your live app.",
   "projectLinks": "Project links",
-  "reviewDemo": "Open the campaign review demo",
   "create": "Use this template",
   "studio": "Open Studio",
   "openapi": "Public OpenAPI",

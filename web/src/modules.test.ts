@@ -5,7 +5,7 @@ import { errorKey } from './discussions.ts'
 import { markRead, readOrganizations, readReceipts, readUpdates, revision, tablePage } from './modules/data.ts'
 import { destination, recordVisit } from './modules/metrics.ts'
 
-const app = { name: 'Demo', layout: 'workspace', theme: 'nyx', permissionNamespace: 'demo' }
+const app = { name: 'Workspace', layout: 'workspace', theme: 'nyx', permissionNamespace: 'workspace' }
 const row = { id: 'id-4', title: 'A thread', ownerType: 'personal', ownerId: 'a:b', visibility: 'private',
   commentCount: 1, updatedAt: '2026-12-20T15:00:05Z', lastReplyAt: '2026-12-21T15:00:05Z' }
 const signal = new AbortController().signal
@@ -98,8 +98,11 @@ test('metrics never fall back across origins, credentials, stages or regions, an
     { VITE_POSTHOG_QA_KEY: 'phx_personal' }, { VITE_POSTHOG_PRODUCTION_ORIGIN: qa }, { VITE_POSTHOG_REGION: 'other' }]) {
     assert.equal(destination({ ...settings, ...overrides }, qa), null)
   }
-  for (const origin of ['http://qa.example.org', qa + '/path', 'bad']) {
+  for (const origin of ['http://qa.example.org', 'http://localhost.example.org', qa + '/', qa + '/path', 'bad']) {
     assert.equal(destination({ ...settings, VITE_POSTHOG_QA_ORIGIN: origin }, origin), null)
+  }
+  for (const origin of ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://[::1]:5173']) {
+    assert.equal(destination({ ...settings, VITE_POSTHOG_QA_ORIGIN: origin }, origin)?.token, 'phc_test_qa')
   }
   const live = { ...settings, VITE_ANALYTICS_ENV: 'production', VITE_POSTHOG_REGION: 'us' }
   assert.equal(destination(live, prod)?.token, 'phc_test_prod')
@@ -118,6 +121,10 @@ test('capture requires consent and builds a fixed, credential-free envelope for 
   await recordVisit(target, 'anon', 'activity', signal, async (url, init) => {
     sent++
     assert.equal(url, 'https://eu.i.posthog.com/i/v0/e/')
+    assert.equal(init?.signal, signal)
+    assert.equal(init?.method, 'POST')
+    assert.equal(init?.cache, 'no-store')
+    assert.deepEqual(init?.headers, { 'Content-Type': 'application/json' })
     assert.equal(init?.credentials, 'omit')
     assert.equal(init?.referrerPolicy, 'no-referrer')
     assert.equal(init?.redirect, 'error')

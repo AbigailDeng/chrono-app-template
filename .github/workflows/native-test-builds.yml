@@ -192,16 +192,16 @@ jobs:
             # CLI 12 can index AVDs under XDG_CONFIG_HOME while the emulator looks under HOME.
             export ANDROID_AVD_HOME="$RUNNER_TEMP/avd"
             mkdir "$ANDROID_AVD_HOME"
-            avdmanager create avd -n review -k "$image" -d pixel_6 <<< no
-            if [[ ! -s "$ANDROID_AVD_HOME/review.ini" || ! -s "$ANDROID_AVD_HOME/review.avd/config.ini" ]]; then
-              echo 'Missing review AVD index or configuration.' >&2
+            avdmanager create avd -n starter -k "$image" -d pixel_6 <<< no
+            if [[ ! -s "$ANDROID_AVD_HOME/starter.ini" || ! -s "$ANDROID_AVD_HOME/starter.avd/config.ini" ]]; then
+              echo 'Missing starter AVD index or configuration.' >&2
               exit 1
             fi
-            if ! emulator -list-avds | grep -Fx review; then
-              echo 'The emulator cannot find the review AVD.' >&2
+            if ! emulator -list-avds | grep -Fx starter; then
+              echo 'The emulator cannot find the starter AVD.' >&2
               exit 1
             fi
-            emulator -avd review -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader &
+            emulator -avd starter -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader &
             emu_pid=$!
             trap 'kill "$emu_pid" 2>/dev/null || true; wait "$emu_pid" 2>/dev/null || true' EXIT
             require_emulator() {
@@ -223,8 +223,8 @@ jobs:
               sleep 2
             done
             require_emulator
-            if ! adb -s "$device" emu avd name | tr -d '\r' | grep -Fx review; then
-              echo "Expected review on $device." >&2
+            if ! adb -s "$device" emu avd name | tr -d '\r' | grep -Fx starter; then
+              echo "Expected starter on $device." >&2
               exit 1
             fi
             adb -s "$device" shell settings put secure show_ime_with_hard_keyboard 1
@@ -234,7 +234,7 @@ jobs:
           else
             app="$QA_IOS_ID"
             defaults write com.apple.iphonesimulator ConnectHardwareKeyboard -bool false
-            device=$(xcrun simctl create Review 'iPhone 16')
+            device=$(xcrun simctl create Starter 'iPhone 16')
             xcrun simctl bootstatus "$device" -b
             ditto -x -k "$packages/mobile-qa.app.zip" "$RUNNER_TEMP/simulator"
             set -- "$RUNNER_TEMP"/simulator/*.app
@@ -244,7 +244,7 @@ jobs:
           fi
 
           failed=0
-          for flow in review navigation queue; do
+          for flow in starter navigation language; do
             if [[ "$TARGET" == android ]]; then
               adb -s "$device" shell am start -S -W -n "$app/.MainActivity"
             else

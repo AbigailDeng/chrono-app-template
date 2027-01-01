@@ -5,7 +5,7 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/native-qa.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 mkdir "$tmp/bin"
 export PATH="$tmp/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-export QA_IOS_ID=com.example.waypointreview.qa QA_ANDROID_ID=com.example.waypointreview.qa
+export QA_IOS_ID=com.example.chronomobile.qa QA_ANDROID_ID=com.example.chronomobile.qa
 export JAVA_HOME_17_X64="$tmp/jdk" NODE_ENV=production
 export REPO=example/test RUN_ID=42 ATTEMPT=2 EXPECTED_SHA=abcdef ANDROID_ID=emulator IOS_ID=simulator
 
@@ -44,7 +44,7 @@ case ${0##*/} in
         test "$0" = "$ANDROID_HOME/build-tools/36.0.0/aapt"
         test "$*" = "dump badging $APK"
         id=$QA_ANDROID_ID
-        if [ "$fault" = wrong-id ]; then id=com.example.waypointreview; fi
+        if [ "$fault" = wrong-id ]; then id=com.example.chronomobile; fi
         echo "package: name='$id' versionCode='1'" ;;
     gh)
         test "$*" = "run download $RUN_ID -R $REPO -n native-qa-$platform-$EXPECTED_SHA-$ATTEMPT"
@@ -64,25 +64,25 @@ case ${0##*/} in
         case "$*" in 'chgrp '*'/dev/kvm'|'chmod g+rw /dev/kvm') ;; *) exit 97 ;; esac ;;
     sdkmanager) test "$*" = 'emulator system-images;android-36;default;x86_64' ;;
     avdmanager)
-        test "$*" = 'create avd -n review -k system-images;android-36;default;x86_64 -d pixel_6'
+        test "$*" = 'create avd -n starter -k system-images;android-36;default;x86_64 -d pixel_6'
         read -r answer
         test "$answer" = no
         test "$fault" != create-error || exit 14
         # Without an explicit directory, CLI 12 can index under XDG while the emulator looks in HOME.
         avd=${ANDROID_AVD_HOME:-"$XDG_CONFIG_HOME/.android/avd"}
-        mkdir -p "$avd/review.avd"
-        [ "$fault" = no-index ] || echo "path=$avd/review.avd" > "$avd/review.ini"
-        [ "$fault" = no-config ] || echo abi.type=x86_64 > "$avd/review.avd/config.ini" ;;
+        mkdir -p "$avd/starter.avd"
+        [ "$fault" = no-index ] || echo "path=$avd/starter.avd" > "$avd/starter.ini"
+        [ "$fault" = no-config ] || echo abi.type=x86_64 > "$avd/starter.avd/config.ini" ;;
     emulator)
         avd=${ANDROID_AVD_HOME:-"$HOME/.android/avd"}
         test "$avd" = "$RUNNER_TEMP/avd"
         if [ "$*" = -list-avds ]; then
-            test -s "$avd/review.ini"
-            if [ "$fault" = wrong-name ]; then echo review-extra; else echo review; fi
+            test -s "$avd/starter.ini"
+            if [ "$fault" = wrong-name ]; then echo starter-extra; else echo starter; fi
             test "$fault" != list-error
             exit 0
         fi
-        test "$*" = '-avd review -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader'
+        test "$*" = '-avd starter -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader'
         echo "$$" > "$RUNNER_TEMP/pid"
         case "$fault" in exited|stale-boot) exit 19 ;; esac
         exec /bin/sleep 30 ;;
@@ -96,7 +96,7 @@ case ${0##*/} in
                 case "$fault" in exited|stale-boot) /bin/sleep 0.1 ;; esac
                 if [ "$fault" = exited ]; then echo 0; else printf '1\r\n'; fi ;;
             '-s emulator-5554 emu avd name')
-                if [ "$fault" = wrong-device ]; then echo other; else printf 'review\r\nOK\r\n'; fi ;;
+                if [ "$fault" = wrong-device ]; then echo other; else printf 'starter\r\nOK\r\n'; fi ;;
             '-s emulator-5554 shell settings put secure show_ime_with_hard_keyboard 1'|'-s emulator-5554 shell wm dismiss-keyguard') ;;
             "-s emulator-5554 install $RUNNER_TEMP/qa-packages/mobile-qa.apk") test -s "$4" ;;
             "simctl launch $IOS_ID $QA_IOS_ID"|"-s $ANDROID_ID shell am start -n $QA_ANDROID_ID/.MainActivity") ;;
@@ -155,7 +155,7 @@ for platform in ios android; do
                 two-apps) mkdir "${APP%/*}/Z.app" ;;
                 no-plist) rm "$plist" ;;
                 no-id) plutil -remove CFBundleIdentifier "$plist" ;;
-                wrong-id) plutil -replace CFBundleIdentifier -string com.example.waypointreview "$plist" ;;
+                wrong-id) plutil -replace CFBundleIdentifier -string com.example.chronomobile "$plist" ;;
                 wrong-type) plutil -replace CFBundlePackageType -string FMWK "$plist" ;;
                 device) plutil -replace DTPlatformName -string iphoneos "$plist" ;;
                 wrong-platform) plutil -replace CFBundleSupportedPlatforms -json '["iPhoneOS"]' "$plist" ;;
@@ -254,10 +254,10 @@ for fault in good create-error no-index no-config wrong-name list-error exited s
         [ "$rc" != 0 ] && ! grep -q ' install ' "$RUNNER_TEMP/device" 2>/dev/null || exit 1
         case "$fault" in
             create-error) test "$rc" = 14 ;;
-            no-index|no-config) grep -q 'Missing review AVD' "$tmp/log" ;;
-            wrong-name|list-error) grep -q 'cannot find the review AVD' "$tmp/log" ;;
+            no-index|no-config) grep -q 'Missing starter AVD' "$tmp/log" ;;
+            wrong-name|list-error) grep -q 'cannot find the starter AVD' "$tmp/log" ;;
             exited|stale-boot) grep -q 'exited before APK installation (status 19)' "$tmp/log" ;;
-            wrong-device) grep -q 'Expected review on emulator-5554' "$tmp/log" ;;
+            wrong-device) grep -q 'Expected starter on emulator-5554' "$tmp/log" ;;
         esac
     fi
     case "$fault" in

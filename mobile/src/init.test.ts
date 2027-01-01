@@ -32,8 +32,8 @@ test('a standalone copy uses the new brand, package, environment IDs and routes'
   assert.equal(qa.android?.softwareKeyboardLayoutMode, 'resize')
   assert.equal(qa.extra?.posthogQA, undefined)
   for (const file of [
-    'src/Controls.tsx', 'src/ReviewScreen.tsx', 'pnpm-lock.yaml', 'app.config.ts',
-    '.maestro/test.sh', '.maestro/review.yaml', '.maestro/navigation.yaml', '.maestro/queue.yaml',
+    'src/Controls.tsx', 'App.tsx', 'src/starter.ts', 'pnpm-lock.yaml', 'app.config.ts',
+    '.maestro/test.sh', '.maestro/starter.yaml', '.maestro/navigation.yaml', '.maestro/language.yaml',
   ]) {
     assert.equal(read(join(dest, file)), read(join(import.meta.dirname, '..', file)))
   }
@@ -41,12 +41,13 @@ test('a standalone copy uses the new brand, package, environment IDs and routes'
   assert.match(builds, /sh \.maestro\/test\.sh /)
   assert.match(builds, /org\.sample\.northstar\.qa/)
   assert.doesNotMatch(builds, /\.chrono-harness|\.\.\/\.github\//)
+  assert.ok(read(join(dest, 'NAVIGATION.md')).includes('northstar-qa://settings'))
   assert.equal(existsSync(join(dest, 'init.ts')), false)
   assert.equal(existsSync(join(dest, 'src/init.test.ts')), false)
   for (const file of ['README.md', 'README.zh.md']) {
     const guide = read(join(dest, file))
     assert.ok(guide.includes('远山 Studio QA | org.sample.northstar.qa | northstar-qa'))
-    assert.doesNotMatch(guide, /mobile\/init.ts|Waypoint/)
+    assert.doesNotMatch(guide, /mobile\/init.ts|Chrono Mobile/)
   }
 })
 
@@ -135,9 +136,9 @@ test('a dirty checkout never contributes private settings, generated files or sy
   assert.doesNotMatch(read(join(dest, '.env.example')), /private/)
   assert.throws(() => createProject([join(source, 'nested'), ...options], source), /outside/)
   for (const file of files) assert.equal(existsSync(join(dest, file)), false, file)
-  rmSync(join(source, 'src/review.ts'))
-  symlinkSync(join(source, '.env'), join(source, 'src/review.ts'))
-  assert.throws(() => createProject([join(root, 'linked'), ...options], source), /review.ts/)
+  rmSync(join(source, 'src/starter.ts'))
+  symlinkSync(join(source, '.env'), join(source, 'src/starter.ts'))
+  assert.throws(() => createProject([join(root, 'linked'), ...options], source), /starter.ts/)
   assert.equal(existsSync(join(root, 'linked')), false)
 })
 

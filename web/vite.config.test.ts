@@ -118,26 +118,38 @@ test('nested workspace pages link to localized parents and guests have no admin 
   }
 })
 
-test('the standalone review opens from Developer Center with a usable localized first draft', async () => {
+test('the configured home leads to Studio and the quickstart in the selected language', async () => {
   const { createServer: vite } = await import('vite')
   const { createElement } = await import('react')
   const { renderToStaticMarkup } = await import('react-dom/server')
+  const { isAppConfig } = await import('./src/config.ts')
+  const { resolveRoute } = await import('./src/locale.ts')
+  const config = JSON.parse(await readFile(new URL('../app.config.json', import.meta.url), 'utf8'))
+  assert.ok(isAppConfig(config))
   const server = await vite({
     server: { middlewareMode: true, watch: null, hmr: false },
     optimizeDeps: { noDiscovery: true, include: [] },
   })
   try {
     const { DeveloperCenter } = await server.ssrLoadModule('/src/DeveloperCenter.tsx')
-    const { Review } = await server.ssrLoadModule('/src/demo/Review.tsx')
+    const { AppPage } = await server.ssrLoadModule('/src/AppPage.tsx')
+    const { WorkspaceNavigation } = await server.ssrLoadModule('/src/WorkspaceNavigation.tsx')
     for (const locale of ['zh', 'en']) {
-      const links = renderToStaticMarkup(createElement(DeveloperCenter, { locale, theme: 'light' }))
-      assert.ok(links.includes('href="/' + locale + '/demo"'))
-      const html = renderToStaticMarkup(createElement(Review, { initialLocale: locale }))
-      assert.ok(html.includes(locale === 'zh' ? '去湖边，等一场日出' : 'Meet the morning by the lake'))
-      assert.ok(html.includes(locale === 'zh' ? '通过审核' : 'Approve'))
-      assert.doesNotMatch(html, /review-vitals|页面性能|Page performance|\b(LCP|INP|CLS|FCP|TTFB)\b/)
-      assert.equal(html.match(/aria-pressed=/g)?.length, 3)
-      assert.ok(html.includes('type="submit"'))
+      const route = resolveRoute(new URL('https://app.test/'), locale)
+      assert.deepEqual(route, { locale, page: 'overview', suffix: '/' })
+      const home = renderToStaticMarkup(createElement(AppPage, { config, locale }))
+      assert.ok(home.trim())
+      // Projects replace the home content. Keep navigation independent of its text and links.
+      const navigation = renderToStaticMarkup(createElement(WorkspaceNavigation, {
+        locale, page: route.page, name: config.name, modules: config.modules, title: '', tools: null,
+      }))
+      assert.ok(navigation.includes(renderToStaticMarkup(createElement('bdi', null, config.name))))
+      assert.ok(navigation.includes('href="/' + locale + '/studio"'))
+      assert.ok(navigation.includes('href="/' + locale + '/developers"'))
+      const links = renderToStaticMarkup(createElement(DeveloperCenter, { locale, theme: config.theme }))
+      assert.ok(links.includes('href="/' + locale + '/developers/quickstart"'))
+      assert.ok(links.includes(locale === 'zh' ? '从模板开始' : 'Start the quickstart'))
+      assert.ok(links.includes('href="/api/openapi.json"'))
     }
   } finally {
     await server.close()
